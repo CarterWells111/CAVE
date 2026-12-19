@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { View } from "react-native";
 
 import { useTheme } from "../../../../core/design/theme-provider";
-import { useReducedMotion } from "../../../../core/design/motion-preferences";
 import { ChoiceChip } from "../../../../core/ui/ChoiceChip";
 import type { JourneyAction as JourneyActionCallback } from "../journey-ui-contracts";
 import { JourneyStatusBanner } from "./JourneyStatusBanner";
@@ -29,11 +28,9 @@ export function JourneyChoice({
   testID
 }: JourneyChoiceProps) {
   const theme = useTheme();
-  const reducedMotion = useReducedMotion();
   const inFlightRef = useRef(false);
   const mountedRef = useRef(true);
   const [status, setStatus] = useState<"idle" | "loading" | "error">("idle");
-  const [focused, setFocused] = useState(false);
   const loading = status === "loading";
   const unavailable = disabled || !onSelect || loading;
   const semantics = mode === "single" ? "radio" : "checkbox";
@@ -73,62 +70,19 @@ export function JourneyChoice({
     inFlightRef.current = false;
   };
 
-  const needsAccessibilityAdapter =
-    (accessibilityLabel !== undefined && accessibilityLabel !== label) || loading;
-  const chip = (
-    <ChoiceChip
-      disabled={unavailable}
-      label={loading ? "正在更新" : label}
-      onPress={handlePress}
-      selected={selected}
-      semantics={semantics}
-      {...(!needsAccessibilityAdapter && testID !== undefined ? { testID } : {})}
-    />
-  );
-
   return (
     <View style={{ gap: theme.space.sm }}>
-      {needsAccessibilityAdapter ? (
-        <Pressable
-          accessible
-          accessibilityLabel={accessibilityLabel ?? label}
-          accessibilityRole={semantics}
-          accessibilityState={{
-            busy: loading,
-            checked: selected,
-            disabled: unavailable,
-            ...(semantics === "radio" ? { selected } : {})
-          }}
-          disabled={unavailable}
-          onBlur={() => setFocused(false)}
-          onFocus={() => setFocused(true)}
-          onPress={handlePress}
-          style={({ pressed }) => ({
-            alignSelf: "flex-start",
-            minHeight: theme.size.minimumTouchTarget,
-            minWidth: theme.size.minimumTouchTarget,
-            opacity: pressed ? 0.82 : 1,
-            outlineColor: theme.color.focus,
-            outlineOffset: theme.space.xs,
-            outlineWidth: focused ? theme.border.focusWidth : 0,
-            ...(reducedMotion ? {} : { transform: [{ scale: pressed ? 0.98 : 1 }] })
-          })}
-          testID={testID}
-        >
-          <View
-            accessibilityElementsHidden
-            importantForAccessibility="no-hide-descendants"
-            pointerEvents="none"
-          >
-            {chip}
-          </View>
-        </Pressable>
-      ) : chip}
-      {loading ? (
-        <Text style={{ ...theme.typography.caption, color: theme.color.textMuted }}>
-          正在更新
-        </Text>
-      ) : null}
+      <ChoiceChip
+        accessibilityLabel={accessibilityLabel ?? label}
+        disabled={disabled || !onSelect}
+        label={label}
+        loading={loading}
+        onPress={handlePress}
+        scaleOnPress
+        selected={selected}
+        semantics={semantics}
+        {...(testID !== undefined ? { testID } : {})}
+      />
       {status === "error" ? (
         <JourneyStatusBanner message={GENERIC_ACTION_ERROR} tone="error" />
       ) : null}

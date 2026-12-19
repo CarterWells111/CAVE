@@ -48,6 +48,21 @@ describe("approved DARK/PAPER WCAG pairings", () => {
   });
 });
 
+describe.each([["dark", color], ["light", lightTheme.color]] as const)("%s interactive text", (_name, colors) => {
+  it.each([
+    ["validation on page", colors.error, colors.background],
+    ["validation in card", colors.error, colors.surface],
+    ["validation in accent card", colors.error, colors.surfaceAccent],
+    ["recovery", colors.danger, colors.dangerSurface],
+    ["text action", colors.primary, colors.surface],
+    ["pressed text action", colors.primary, colors.surfacePressed],
+    ["pressed metadata", colors.textSecondary, colors.surfacePressed],
+    ["unavailable", colors.textSecondary, colors.disabledFill],
+  ])("keeps %s legible at 4.5:1", (_label, foreground, background) => {
+    expect(contrast(foreground, background)).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
 describe("approved LIGHT WCAG pairings", () => {
   const light = lightTheme.color;
 

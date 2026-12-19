@@ -40,10 +40,10 @@ export function PageHeader({ title, help, actions, onBack, backLabel = "返回",
   return <View style={{ alignItems: "center", flexDirection: "row", gap: theme.space.sm, minWidth: 0, width: "100%" }}>
     {onBack ? <IconTextAction icon="chevron-back" iconOnly label={backLabel} disabled={backDisabled} onPress={onBack} /> : null}
     <PageTitle>{title}</PageTitle>
-    <View style={{ alignItems: "center", flexDirection: "row", flexShrink: 0, gap: theme.space.xs }}>
+    {actions || help ? <View style={{ alignItems: "center", flexDirection: "row", flexShrink: 0, gap: theme.space.sm }}>
       {actions}
       {help ? <PageHelp title={title}>{help}</PageHelp> : null}
-    </View>
+    </View> : null}
   </View>;
 }
 

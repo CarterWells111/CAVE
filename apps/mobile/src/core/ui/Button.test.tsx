@@ -119,8 +119,8 @@ test("keeps its visible label and blocks duplicate activation while loading", ()
   expect(onPress).not.toHaveBeenCalled();
 });
 
-test("keeps loading label and status readable without dimming the whole control", () => {
-  render(<Button label="保存" loading onPress={jest.fn()} />);
+test.each([true, false])("keeps loading readable even when disabled=%s", (disabled) => {
+  render(<Button label="保存" loading disabled={disabled} onPress={jest.fn()} />);
 
   const button = screen.getByRole("button", { name: "保存" });
   const label = screen.getByText("保存");

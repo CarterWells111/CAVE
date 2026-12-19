@@ -3,10 +3,12 @@ import { AssistantUsageMeter } from "./assistant-usage-meter";
 import { getGatewayUrl, isAssistantPreview } from "../../config/gateway";
 import { AssistantRequestSchema, type AssistantRequest } from "@cave/contracts";
 import { useRouter } from "expo-router";
-import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from "react-native";
+import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, useWindowDimensions, View } from "react-native";
 import { SafeAreaInsetsContext } from "react-native-safe-area-context";
 import { useTheme } from "../../core/design/theme-provider";
+import { useReducedMotion } from "../../core/design/motion-preferences";
+import { contentHorizontalPadding } from "../../core/ui/Screen";
 import { TextAction } from "../../core/ui/text-action";
 import { HelpText, PageHelp, PageTitle } from "../../core/ui/page-header";
 import { IconTextAction } from "../../core/ui/icon-text-action";
@@ -19,7 +21,7 @@ import { useAssistantHistory, type AssistantHistoryState } from "./use-assistant
 import { useOptionalJournalAccess } from "../journal/runtime/JournalAccessProvider";
 import { collectAssistantQuestionContext } from "./assistant-question-context";
 import { createAttachmentChatRequest } from "./assistant-attachment-request";
-import { useChatAttachments } from "./use-chat-attachments";
+import { useChatAttachments, type ChatAttachments } from "./use-chat-attachments";
 import { AssistantAttachmentTray } from "./AssistantAttachmentTray";
 import { journalAssistantError } from "./AssistantJournalPicker";
 import { Button } from "../../core/ui/Button";
@@ -31,6 +33,47 @@ import { normalizeGrowthReviewResponse } from "./growth-review-output";
 import { JOURNAL_ASSISTANT_STARTER, JOURNAL_PERIOD_REVIEW_STARTER, type JournalAssistantEntry } from "./journal-assistant-entry";
 
 type AssistantChatProps = { journeyId: string; authorized: boolean; request?: AssistantRequester; initialDraft?: string; growthEntry?: GrowthReviewEntry; onGrowthEntryApplied?(id: number): void; journalEntry?: JournalAssistantEntry; onJournalEntryApplied?(id: number): void; historyRepository?: AssistantHistoryRepository };
+
+// The composer updates on every keystroke. Unchanged replies should not reformat or re-render.
+const ChatTranscript = memo(function ChatTranscript({ turns, busy, openDraft }: {
+  turns: AssistantHistoryState["turns"];
+  busy: boolean;
+  openDraft: ChatAttachments["openDraft"];
+}) {
+  const theme = useTheme();
+  const textStyle = { ...theme.typography.body, color: theme.color.text };
+  const caption = { ...theme.typography.caption, color: theme.color.textSecondary };
+  return <>{turns.map(({ question, response }, index) => {
+    const { journalDraft } = response;
+    const answer = [response.message, response.question, response.summary, ...response.observations.map(item => item.text)].filter(Boolean).join("\n\n");
+    return (
+      <View key={index} style={{ gap: theme.space.md }}>
+        <QuestionBubble question={question} />
+        <View style={{ gap: theme.space.sm }}>
+          <Text style={{ ...caption, color: theme.color.primary }}>{response.providerMode === "mock" ? "内界 AI · 模拟回复" : "内界 AI"}</Text>
+          <Text selectable style={textStyle}>{answer}</Text>
+          {journalDraft ? <View style={{ alignSelf: "flex-start", width: 240, maxWidth: "100%" }}>
+            <Button label={journalDraft.requestId.startsWith("period-review-") ? "预览/保存阶段回顾" : "预览/保存手记"} disabled={busy} onPress={() => openDraft(journalDraft)} />
+          </View> : null}
+          {response.sources.map(source => <Text key={source.id} selectable style={caption}>依据：{source.title}{source.url ? `\n${source.url}` : ""}</Text>)}
+        </View>
+      </View>
+    );
+  })}</>;
+});
+
+function QuestionBubble({ question }: { question: string }) {
+  const theme = useTheme();
+  return (
+    <View style={{
+      alignSelf: "flex-end", maxWidth: "90%", paddingHorizontal: theme.space.md, paddingVertical: theme.space.compact,
+      borderRadius: theme.radius.feature, borderBottomRightRadius: theme.radius.sm, borderCurve: "continuous",
+      backgroundColor: theme.color.surfaceAccent,
+    }}>
+      <Text selectable style={{ ...theme.typography.body, color: theme.color.text }}>{question}</Text>
+    </View>
+  );
+}
 
 export function AssistantChat(props: AssistantChatProps) {
   const sharedHistory = useOptionalAssistantHistory();
@@ -67,6 +110,9 @@ function AssistantChatView({ journeyId, authorized, request, initialDraft = "", 
   const pendingGrowth = useRef<AssistantRequest | null>(null);
   const growthPeriod = useRef<GrowthReviewPeriod | null>(null);
   const insets = useContext(SafeAreaInsetsContext);
+  const { width } = useWindowDimensions();
+  const gutter = contentHorizontalPadding(width);
+  const reducedMotion = useReducedMotion();
   const [sending, setSending] = useState<string | null>(null);
   const [autoApprovalPrompt, setAutoApprovalPrompt] = useState(false);
   const [attachmentPermission, setAttachmentPermission] = useState<"journal" | null>(null);
@@ -78,6 +124,7 @@ function AssistantChatView({ journeyId, authorized, request, initialDraft = "", 
   const contextAllowed = useRef(contextAccess.allowed);
   contextAllowed.current = contextAccess.allowed;
   const { draft, setDraft, turns } = history;
+  const canSend = Boolean(draft.trim()) && sending === null;
   const attachments = useChatAttachments(`${auth?.accountId ?? "local"}:${history.conversationRevision}`, turns);
   const attachmentsRef = useRef(attachments);
   attachmentsRef.current = attachments;
@@ -269,8 +316,8 @@ function AssistantChatView({ journeyId, authorized, request, initialDraft = "", 
     onGrowthEntryApplied?.(growthEntry.id);
   }, [growthEntry, history.conversationRevision, auth?.accountId, onGrowthEntryApplied]);
   return <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={{ flex: 1, backgroundColor: theme.color.background, paddingTop: insets?.top ?? 0 }}>
-    <View style={{ flex: 1, width: "100%", maxWidth: 760, alignSelf: "center" }}>
-      <View style={{ paddingHorizontal: 24, paddingVertical: 16, flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+    <View style={{ flex: 1, width: "100%", maxWidth: theme.size.readableContentMax, alignSelf: "center" }}>
+      <View style={{ paddingHorizontal: gutter, paddingVertical: theme.space.compact, flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
         <PageTitle>内界 AI</PageTitle>
         <View style={{ flexDirection: "row", alignItems: "center", flexShrink: 0, gap: theme.space.sm }}>
           {preview ? <Text style={caption}>本机模拟</Text> : null}
@@ -291,34 +338,34 @@ function AssistantChatView({ journeyId, authorized, request, initialDraft = "", 
           </PageHelp>
         </View>
       </View>
-      <ScrollView ref={scroll} keyboardShouldPersistTaps="handled" onContentSizeChange={() => { if (turns.length || sending) scroll.current?.scrollToEnd({ animated: true }); }} contentContainerStyle={{ flexGrow: 1, padding: 24, gap: 24 }}>
-        {turns.length === 0 && sending === null ? <View style={{ flex: 1, justifyContent: "center", gap: 20, paddingVertical: 24 }}>
-          <Text style={{ color: theme.color.primary, fontSize: 14, letterSpacing: 3 }}>CAVE · 留一点时间给自己</Text>
+      <ScrollView ref={scroll} keyboardShouldPersistTaps="handled" onContentSizeChange={() => { if (turns.length || sending) scroll.current?.scrollToEnd({ animated: !reducedMotion }); }} contentContainerStyle={{ flexGrow: 1, paddingHorizontal: gutter, paddingVertical: theme.space.md, gap: theme.space.lg }}>
+        {turns.length === 0 && sending === null ? <View style={{ flexGrow: 1, justifyContent: "center", gap: theme.space.md }}>
+          <Text style={{ ...theme.typography.caption, color: theme.color.primary, letterSpacing: 2 }}>CAVE · 留一点时间给自己</Text>
           <Text accessibilityRole="header" style={{ ...theme.typography.display, color: theme.color.text }}>今天，想从哪里聊起？</Text>
-          <View style={{ gap: 10, marginTop: 8 }}>{suggestions.map(suggestion => <Pressable key={suggestion.label} accessibilityRole="button" accessibilityLabel={suggestion.label} onPress={() => {
+          <View style={{ gap: theme.space.compact, marginTop: theme.space.xs }}>{suggestions.map(suggestion => <Pressable key={suggestion.label} accessibilityRole="button" accessibilityLabel={suggestion.label} onPress={() => {
             if (suggestion.label === "带我写一次日记") attachments.startNewJournal();
             input.current?.replaceText(suggestion.text, { focus: true }); setError(null);
-          }} style={({ pressed }) => ({ minHeight: 52, padding: 16, borderRadius: 18, backgroundColor: pressed ? theme.color.surfacePressed : theme.color.surface, flexDirection: "row", justifyContent: "space-between", gap: 12 })}>
-            <Text style={{ ...textStyle, flex: 1 }}>{suggestion.label}</Text><Text style={{ color: theme.color.primary, fontSize: 20 }}>↗</Text>
+          }} style={({ pressed }) => ({
+            minHeight: theme.size.primaryActionHeight, paddingHorizontal: theme.space.md, paddingVertical: theme.space.compact,
+            borderCurve: "continuous", borderRadius: theme.radius.control, borderWidth: theme.border.width, borderColor: theme.color.borderSoft,
+            backgroundColor: pressed ? theme.color.surfacePressed : theme.color.surface, flexDirection: "row", alignItems: "center", gap: theme.space.compact,
+          })}>
+            <Text style={{ ...textStyle, flex: 1 }}>{suggestion.label}</Text>
+            <Feather accessible={false} name="arrow-up-right" size={theme.size.icon} color={theme.color.primary} />
           </Pressable>)}</View>
         </View> : null}
-        {turns.map((turn, index) => <View key={index} style={{ gap: 20 }}>
-          <View style={{ alignSelf: "flex-end", maxWidth: "90%", padding: 16, borderRadius: 20, backgroundColor: theme.color.surfaceAccent }}><Text selectable style={textStyle}>{turn.question}</Text></View>
-          <View style={{ gap: 10 }}><Text style={{ ...caption, color: theme.color.primary }}>{turn.response.providerMode === "mock" ? "内界 AI · 模拟回复" : "内界 AI"}</Text>
-            <Text selectable style={textStyle}>{[turn.response.message, turn.response.question, turn.response.summary, ...turn.response.observations.map(item => item.text)].filter(Boolean).join("\n\n")}</Text>
-            {turn.response.journalDraft ? <View style={{ alignSelf: "flex-start", width: 240, maxWidth: "100%" }}>
-              <Button label={turn.response.journalDraft.requestId.startsWith("period-review-") ? "预览/保存阶段回顾" : "预览/保存手记"} disabled={sending !== null} onPress={() => attachments.openDraft(turn.response.journalDraft!)} />
-            </View> : null}
-            {turn.response.sources.map(source => <Text key={source.id} selectable style={caption}>依据：{source.title}{source.url ? `\n${source.url}` : ""}</Text>)}
-          </View>
-        </View>)}
-        {sending !== null ? <View style={{ gap: 16 }}><View style={{ alignSelf: "flex-end", padding: 16, borderRadius: 20, backgroundColor: theme.color.surfaceAccent }}><Text selectable style={textStyle}>{sending}</Text></View><Text accessibilityLiveRegion="polite" style={caption}>内界 AI · 正在思考…</Text><TextAction label="停止等待" onPress={stop} /></View> : null}
+        {turns.length > 0 ? <ChatTranscript turns={turns} busy={sending !== null} openDraft={attachments.openDraft} /> : null}
+        {sending !== null ? <View style={{ gap: theme.space.md }}>
+          <QuestionBubble question={sending} />
+          <Text accessibilityLiveRegion="polite" style={caption}>内界 AI · 正在思考…</Text>
+          <TextAction label="停止等待" onPress={stop} />
+        </View> : null}
       </ScrollView>
-      <View style={{ paddingHorizontal: 20, paddingTop: 12, paddingBottom: 12, gap: 10 }}>
+      <View style={{ paddingHorizontal: gutter, paddingVertical: theme.space.compact, gap: theme.space.sm }}>
         {error ? <Text accessibilityRole="alert" selectable style={{ ...caption, color: theme.color.danger }}>{error}</Text> : null}
         {history.error ? <View style={{ gap: 4 }}><Text accessibilityRole="alert" selectable style={{ ...caption, color: theme.color.danger }}>{history.error}</Text><TextAction label="重试保存对话" onPress={() => { void history.retry(); }} /></View> : null}
         {!authorized ? <TextAction label="成年声明后开始聊天" onPress={() => router.push({ pathname: "/journey/adult-gate", params: { entry: "ai" } })} /> : !preview && !auth?.accountId ? <TextAction label="登录以使用在线 AI" onPress={() => router.push({ pathname: "/auth/email", params: { returnTo: "/(tabs)/ai" } })} /> : null}
-        <View style={{ backgroundColor: theme.color.surface, borderColor: theme.color.border, borderWidth: 1, borderRadius: 24, padding: 14, gap: 12 }}>
+        <View style={{ backgroundColor: theme.color.surface, borderColor: theme.color.border, borderWidth: theme.border.width, borderRadius: theme.radius.sheet, borderCurve: "continuous", padding: theme.space.compact, gap: theme.space.sm }}>
           <AssistantAttachmentTray attachments={attachments} disabled={sending !== null} onReview={() => {
             if (!input.current?.getText().trim()) input.current?.replaceText("我想回顾这篇手记之后的变化，请先问我一个简单的问题，帮我整理一条后续补充。", { focus: true });
             else input.current?.focus();
@@ -331,7 +378,23 @@ function AssistantChatView({ journeyId, authorized, request, initialDraft = "", 
               <Feather name={contextAccess.allowed ? "check-circle" : "book-open"} size={16} color={contextAccess.allowed ? theme.color.primary : theme.color.textSecondary} />
               <Text style={{ ...caption, color: contextAccess.allowed ? theme.color.primary : theme.color.textSecondary }}>帮我批准</Text>
             </Pressable> : null}
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginLeft: "auto" }}><AssistantUsageMeter revision={usageRevision} preview={preview} /><Pressable accessibilityRole="button" accessibilityLabel="发送消息" accessibilityState={{ disabled: !draft.trim() || sending !== null }} disabled={!draft.trim() || sending !== null} onPress={begin} style={{ width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", backgroundColor: draft.trim() && sending === null ? theme.color.primary : theme.color.disabled }}><Text style={{ fontSize: 24, color: theme.color.onPrimary }}>↑</Text></Pressable></View>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: theme.space.sm, marginLeft: "auto" }}>
+              <AssistantUsageMeter revision={usageRevision} preview={preview} />
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="发送消息"
+                accessibilityState={{ disabled: !canSend, busy: sending !== null }}
+                disabled={!canSend}
+                onPress={begin}
+                style={({ pressed }) => ({
+                  width: theme.size.minimumTouchTarget, height: theme.size.minimumTouchTarget,
+                  borderRadius: theme.radius.pill, alignItems: "center", justifyContent: "center",
+                  backgroundColor: !canSend ? theme.color.disabled : pressed ? theme.color.primaryPressed : theme.color.primary,
+                })}
+              >
+                <Feather accessible={false} name="arrow-up" size={theme.size.iconLarge} color={canSend ? theme.color.onPrimary : theme.color.textSecondary} />
+              </Pressable>
+            </View>
           </View>
         </View>
       </View>

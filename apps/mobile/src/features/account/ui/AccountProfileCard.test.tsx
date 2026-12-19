@@ -83,7 +83,7 @@ test.each([
   />);
   expect(screen.getByTestId("account-profile-card")).toHaveStyle({
     backgroundColor: selectedTheme.color.surface,
-    borderColor: selectedTheme.color.border,
+    borderColor: selectedTheme.color.borderSoft,
   });
   expect(screen.getByText("内界用户")).toHaveStyle({ color: selectedTheme.color.text });
   expect(screen.getByText("person@example.com")).toHaveStyle({ color: selectedTheme.color.textSecondary });

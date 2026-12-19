@@ -1,4 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
+import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -25,6 +26,7 @@ export function LongTermBottomNav({
   navigate,
 }: LongTermBottomNavProps) {
   const theme = useTheme();
+  const [focusedTab, setFocusedTab] = useState<LongTermTab | null>(null);
   return (
     <SafeAreaView
       edges={["bottom"]}
@@ -37,7 +39,7 @@ export function LongTermBottomNav({
         style={{
           alignItems: "stretch",
           backgroundColor: theme.color.surface,
-          borderTopColor: theme.color.border,
+          borderTopColor: theme.color.borderSoft,
           borderTopWidth: theme.border.width,
           flexDirection: "row",
           gap: theme.space.xs,
@@ -56,31 +58,37 @@ export function LongTermBottomNav({
               accessibilityState={{ disabled, selected }}
               disabled={disabled}
               key={tab}
+              onBlur={() => setFocusedTab(null)}
+              onFocus={() => setFocusedTab(tab)}
               onPress={() => navigate(tab)}
-              style={{
+              style={({ pressed }) => ({
                 alignItems: "center",
-                backgroundColor: theme.color.surface,
+                backgroundColor: pressed ? theme.color.surfacePressed : theme.color.surface,
+                borderCurve: "continuous",
+                borderRadius: theme.radius.control,
                 borderWidth: 0,
                 flex: 1,
-                gap: theme.space.none,
                 justifyContent: "center",
                 minHeight: theme.size.minimumTouchTarget,
                 minWidth: theme.size.minimumTouchTarget,
-                opacity: disabled ? 0.55 : 1,
-                paddingHorizontal: theme.space.xs,
-                paddingVertical: theme.space.none
-              }}
+                opacity: disabled ? 0.75 : 1,
+                outlineColor: theme.color.focus,
+                outlineOffset: -theme.border.focusOffset,
+                outlineWidth: focusedTab === tab ? theme.border.focusWidth : 0,
+              })}
             >
               <View
                 style={{ alignItems: "center", paddingVertical: theme.space.xs, width: "100%" }}
                 testID={`long-term-tab-content-${tab}`}
               >
-                <Ionicons
-                  accessible={false}
-                  color={selected ? theme.color.primary : theme.color.textSecondary}
-                  name={icon}
-                  size={selected ? theme.size.iconLarge : theme.size.icon}
-                />
+                <View style={{ minHeight: theme.size.iconLarge, justifyContent: "center" }}>
+                  <Ionicons
+                    accessible={false}
+                    color={selected ? theme.color.primary : theme.color.textSecondary}
+                    name={icon}
+                    size={selected ? theme.size.iconLarge : theme.size.icon}
+                  />
+                </View>
                 <Text style={{ ...theme.typography.label, color: selected ? theme.color.primary : theme.color.textSecondary, flexShrink: 1, textAlign: "center", width: "100%" }}>
                   {label}
                 </Text>

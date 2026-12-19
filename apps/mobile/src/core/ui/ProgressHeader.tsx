@@ -52,18 +52,18 @@ const HeaderAction = forwardRef<View, HeaderActionProps>(function HeaderAction({
         maxWidth: "100%",
         minHeight: theme.size.minimumTouchTarget,
         minWidth: theme.size.minimumTouchTarget,
-        opacity: unavailable ? 0.55 : pressed ? 0.82 : 1,
+        opacity: pressed ? 0.82 : 1,
         outlineColor: theme.color.focus,
         outlineOffset: theme.border.focusOffset,
         outlineWidth: focused ? theme.border.focusWidth : 0,
         paddingHorizontal: theme.space.sm,
       })}
     >
-      <Text style={{ ...theme.typography.button, color: theme.color.textSecondary, flexShrink: 1, flexWrap: "wrap", maxWidth: "100%", textAlign: "center" }}>
+      <Text style={{ ...theme.typography.button, color: unavailable ? theme.color.textSecondary : theme.color.primary, flexShrink: 1, flexWrap: "wrap", maxWidth: "100%", textAlign: "center" }}>
         {label}
       </Text>
       {busy ? <Text style={{ ...theme.typography.numericLabel, color: theme.color.textSecondary }}>加载中</Text> : null}
-      {disabled && !busy ? <Text style={{ ...theme.typography.numericLabel, color: theme.color.disabledText }}>不可用</Text> : null}
+      {disabled && !busy ? <Text style={{ ...theme.typography.numericLabel, color: theme.color.textSecondary }}>不可用</Text> : null}
     </Pressable>
   );
 });

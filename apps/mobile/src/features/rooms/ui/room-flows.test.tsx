@@ -122,6 +122,32 @@ test("invite tools issue and copy a new link only when pressed", async () => {
   expect(issueInvite).toHaveBeenCalledTimes(1);
 });
 
+test("leaving a room invalidates its pending clipboard action", async () => {
+  const api = createFakeRoomServer().forAccount("alice");
+  const first = await api.create("pause");
+  const second = await api.create("adjust");
+  let finish!: (token: string) => void;
+  const issueInvite = jest.fn(() => new Promise<string>(resolve => { finish = resolve; }));
+  const client = { ...api, issueInvite };
+  const view = render(<RoomDetailPage api={client} roomId={first.id} />);
+  fireEvent.press(await screen.findByRole("button", { name: "签发并复制加入链接" }));
+  view.rerender(<RoomDetailPage api={client} roomId={second.id} />);
+  await act(async () => { finish("synthetic"); });
+  expect(Clipboard.setStringAsync).not.toHaveBeenCalled();
+});
+
+test("leaving during creation prevents a late redirect", async () => {
+  const api = createFakeRoomServer().forAccount("alice");
+  const room = await api.create("pause");
+  let finish!: (result: typeof room) => void;
+  const create = jest.fn(() => new Promise<typeof room>(resolve => { finish = resolve; }));
+  const view = render(<RoomNewPage api={{ ...api, create }} />);
+  fireEvent.press(screen.getByRole("button", { name: "同意云端保存，创建房间" }));
+  view.unmount();
+  await act(async () => { finish(room); });
+  expect(mockReplace).not.toHaveBeenCalled();
+});
+
 test("ending still requires destructive confirmation and disables room tasks", async () => {
   const api = createFakeRoomServer().forAccount("alice");
   const room = await api.create("pause");

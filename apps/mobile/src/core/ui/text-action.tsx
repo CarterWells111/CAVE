@@ -10,22 +10,25 @@ export type TextActionProps = {
   onPress: () => void;
   disabled?: boolean;
   loading?: boolean;
+  loadingLabel?: string;
   underlined?: boolean;
   testID?: string;
 };
 
 export const TextAction = forwardRef<View, TextActionProps>(function TextAction(
-  { label, accessibilityLabel, onPress, disabled = false, loading = false, underlined = false, testID },
+  { label, accessibilityLabel, onPress, disabled = false, loading = false, loadingLabel, underlined = false, testID },
   ref,
 ) {
   const theme = useTheme();
   const reducedMotion = useReducedMotion();
   const [focused, setFocused] = useState(false);
   const unavailable = disabled || loading;
+  const inactive = disabled && !loading;
+  const visibleLabel = loading && loadingLabel ? loadingLabel : label;
   return (
     <Pressable
       ref={ref}
-      accessibilityLabel={accessibilityLabel ?? label}
+      accessibilityLabel={accessibilityLabel ?? visibleLabel}
       accessibilityRole="button"
       accessibilityState={{ busy: loading, disabled: unavailable }}
       disabled={unavailable}
@@ -35,12 +38,15 @@ export const TextAction = forwardRef<View, TextActionProps>(function TextAction(
       style={({ pressed }) => ({
         alignItems: "center",
         alignSelf: "flex-start",
+        backgroundColor: pressed ? theme.color.surfacePressed : "transparent",
         borderCurve: "continuous",
         borderRadius: theme.radius.label,
+        flexShrink: 1,
         justifyContent: "center",
+        maxWidth: "100%",
         minHeight: theme.size.minimumTouchTarget,
         minWidth: theme.size.minimumTouchTarget,
-        opacity: disabled ? 0.65 : pressed && !reducedMotion ? 0.72 : 1,
+        opacity: pressed && !reducedMotion ? 0.82 : 1,
         outlineColor: theme.color.focus,
         outlineOffset: theme.border.focusOffset,
         outlineWidth: focused ? theme.border.focusWidth : 0,
@@ -49,11 +55,11 @@ export const TextAction = forwardRef<View, TextActionProps>(function TextAction(
       })}
       testID={testID}
     >
-      <Text style={{ ...theme.typography.button, color: disabled ? theme.color.disabledText : theme.color.textSecondary, flexShrink: 1, flexWrap: "wrap", textDecorationLine: underlined ? "underline" : "none" }}>
-        {label}
+      <Text style={{ ...theme.typography.button, color: inactive ? theme.color.textSecondary : theme.color.primary, flexShrink: 1, flexWrap: "wrap", textDecorationLine: underlined ? "underline" : "none" }}>
+        {visibleLabel}
       </Text>
-      {loading ? <Text style={{ ...theme.typography.numericLabel, color: theme.color.textSecondary }}>加载中</Text> : null}
-      {disabled && !loading ? <Text style={{ ...theme.typography.numericLabel, color: theme.color.disabledText }}>不可用</Text> : null}
+      {loading && !loadingLabel ? <Text style={{ ...theme.typography.numericLabel, color: theme.color.textSecondary }}>加载中</Text> : null}
+      {inactive ? <Text style={{ ...theme.typography.numericLabel, color: theme.color.textSecondary }}>不可用</Text> : null}
     </Pressable>
   );
 });

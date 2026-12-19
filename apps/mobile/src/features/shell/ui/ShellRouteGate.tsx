@@ -1,8 +1,7 @@
 import { Redirect } from "expo-router";
 import { type PropsWithChildren, useCallback, useEffect, useRef, useState } from "react";
-import { Text } from "react-native";
 
-import { useTheme } from "../../../core/design/theme-provider";
+import { LoadingScreen } from "../../../core/ui/LoadingStatus";
 import { ErrorState } from "../../../core/ui/ErrorState";
 import { Screen } from "../../../core/ui/Screen";
 import {
@@ -23,7 +22,6 @@ function AuthorizedShellRouteGate({
   children,
   shellState
 }: PropsWithChildren<Pick<JourneyRuntimeContextValue, "shellState">>) {
-  const theme = useTheme();
   const mountedRef = useRef(true);
   const requestRef = useRef(0);
   const [state, setState] = useState<GateState>("loading");
@@ -64,11 +62,5 @@ function AuthorizedShellRouteGate({
       </Screen>
     );
   }
-  return (
-    <Screen contentContainerStyle={{ justifyContent: "center" }}>
-      <Text accessibilityLiveRegion="polite" style={{ ...theme.typography.body, color: theme.color.text }}>
-        正在读取本机状态…
-      </Text>
-    </Screen>
-  );
+  return <LoadingScreen message="正在读取本机状态…" />;
 }

@@ -73,6 +73,21 @@ test("does not activate while disabled", () => {
   expect(screen.getByText("不可用")).toBeTruthy();
 });
 
+test("reserves a consistent text inset before and after selection", () => {
+  const renderChip = (selected: boolean) => (
+    <ChoiceChip label="慢慢考虑" semantics="radio" selected={selected} onPress={jest.fn()} />
+  );
+  const { rerender } = render(renderChip(false));
+  const horizontalInset = () => {
+    const { paddingHorizontal, borderWidth } = screen.getByRole("radio").props.style;
+    return paddingHorizontal + borderWidth;
+  };
+  const inset = horizontalInset();
+  rerender(renderChip(true));
+  expect(horizontalInset()).toBe(inset);
+  expect(screen.getByText("慢慢考虑")).toHaveStyle({ fontSize: theme.typography.body.fontSize });
+});
+
 test("shows color and non-color pressed signals", () => {
   render(
     <ChoiceChip

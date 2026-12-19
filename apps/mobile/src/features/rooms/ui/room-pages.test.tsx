@@ -82,6 +82,96 @@ test("room permits skipped questions and waits for explicit report consent", asy
   expect((await api.get(room.id)).myAnswers).toEqual({});
 });
 
+test("switching rooms clears consent and a slow previous read cannot replace the next room", async () => {
+  const api = createFakeRoomServer().forAccount("synthetic");
+  const first = await api.create("pause");
+  const next = await api.create("adjust");
+  let finish!: (room: typeof first) => void;
+  const slow = new Promise<typeof first>(resolve => { finish = resolve; });
+  const get = jest.fn(api.get).mockResolvedValueOnce(first).mockReturnValueOnce(slow);
+  const client = { ...api, get };
+  const view = render(<RoomDetailPage api={client} roomId={first.id} />);
+  fireEvent.press(await screen.findByRole("checkbox"));
+  fireEvent.press(screen.getByRole("button", { name: "刷新状态" }));
+  view.rerender(<RoomDetailPage api={client} roomId={next.id} />);
+  expect(screen.getByText("正在读取房间…")).toBeTruthy();
+  const title = ROOM_SCENARIOS.find(item => item.id === next.scenarioId)!.title;
+  await screen.findByText(title);
+  await act(async () => { finish(first); });
+  expect(screen.getByText(title)).toBeTruthy();
+  expect(screen.getByRole("button", { name: "完成我的回答" })).toBeDisabled();
+});
+
+test.each(["ended", "ROOM_NOT_FOUND"])("a late answer cannot reopen a room after %s", async (status) => {
+  const api = createFakeRoomServer().forAccount("synthetic");
+  const room = await api.create("pause");
+  let finish!: (result: typeof room) => void;
+  const saveAnswer = jest.fn(() => new Promise<typeof room>(resolve => { finish = resolve; }));
+  const get = jest.fn(api.get);
+  render(<RoomDetailPage api={{ ...api, get, saveAnswer }} roomId={room.id} />);
+  fireEvent.changeText(await screen.findByLabelText("期待的回答"), "新的答案");
+  fireEvent.press(screen.getByRole("button", { name: "保存这题到云端" }));
+  await api.end(room.id);
+  if (status === "ROOM_NOT_FOUND") get.mockRejectedValueOnce(new RoomApiError("ROOM_NOT_FOUND", 404));
+  fireEvent.press(screen.getByRole("button", { name: "刷新状态" }));
+  await screen.findByText(/房间已终止/u);
+  await act(async () => { finish({ ...room, myAnswers: { expectation: "新的答案" } }); });
+  expect(screen.getByText(/房间已终止/u)).toBeTruthy();
+  expect(screen.queryByLabelText("期待的回答")).toBeNull();
+});
+
+test.each([new RoomApiError("HTTP_404", 404), new RoomApiError("NETWORK_ERROR", 0)])("a transient read failure (%s) keeps the draft and retry available", async error => {
+  const api = createFakeRoomServer().forAccount("synthetic");
+  const room = await api.create("pause");
+  const get = jest.fn(api.get).mockResolvedValueOnce(room).mockRejectedValueOnce(error);
+  render(<RoomDetailPage api={{ ...api, get }} roomId={room.id} />);
+  fireEvent.changeText(await screen.findByLabelText("期待的回答"), "仍在编辑");
+  fireEvent.press(screen.getByRole("button", { name: "刷新状态" }));
+  await screen.findByText("房间暂时无法读取，请重试。");
+  expect(screen.getByLabelText("期待的回答").props.value).toBe("仍在编辑");
+  expect(screen.getByRole("button", { name: "刷新状态" })).toBeEnabled();
+});
+
+test("a stale refresh of the same room cannot replace a saved answer", async () => {
+  const api = createFakeRoomServer().forAccount("synthetic");
+  const room = await api.create("pause");
+  let finish!: (result: typeof room) => void;
+  const slow = new Promise<typeof room>(resolve => { finish = resolve; });
+  const get = jest.fn(api.get).mockResolvedValueOnce(room).mockReturnValueOnce(slow);
+  render(<RoomDetailPage api={{ ...api, get }} roomId={room.id} />);
+  const answer = await screen.findByLabelText("期待的回答");
+  fireEvent.press(screen.getByRole("button", { name: "刷新状态" }));
+  fireEvent.changeText(answer, "新的答案");
+  fireEvent.press(screen.getByRole("button", { name: "保存这题到云端" }));
+  await screen.findByText(/1\/4 题已保存/u);
+  await act(async () => { finish(room); });
+  expect(answer.props.value).toBe("新的答案");
+  expect(screen.getByText(/1\/4 题已保存/u)).toBeTruthy();
+});
+
+test.each(["已提交后继续编辑", ""])("keeps subsequent edits (%s) and prevents conflicting saves while a room write is pending", async (next) => {
+  const api = createFakeRoomServer().forAccount("synthetic");
+  const room = await api.create("pause");
+  let finish!: (result: typeof room) => void;
+  const saveAnswer = jest.fn(() => new Promise<typeof room>(resolve => { finish = resolve; }));
+  render(<RoomDetailPage api={{ ...api, saveAnswer }} roomId={room.id} />);
+  const answer = await screen.findByLabelText("期待的回答");
+  fireEvent.changeText(answer, "已提交");
+  fireEvent.press(screen.getByRole("button", { name: "保存这题到云端" }));
+  fireEvent.changeText(answer, next);
+  fireEvent.changeText(screen.getByLabelText("担忧的回答"), "下一题");
+  const secondSave = within(screen.getByTestId("room-question-concern")).getByRole("button", { name: "保存这题到云端" });
+  expect(secondSave).toBeDisabled();
+  fireEvent.press(secondSave);
+  fireEvent.press(screen.getByRole("checkbox"));
+  expect(screen.getByRole("button", { name: "完成我的回答" })).toBeDisabled();
+  await act(async () => { finish({ ...room, myAnswers: { expectation: "已提交" } }); });
+  expect(answer.props.value).toBe(next);
+  expect(secondSave).toBeEnabled();
+  expect(screen.getByRole("button", { name: "完成我的回答" })).toBeEnabled();
+  expect(saveAnswer).toHaveBeenCalledTimes(1);
+});
+
 test("shared report shows three sections and offers explicit export, AI and journal actions", async () => {
   const server = createFakeRoomServer();
   const alice = server.forAccount("alice");

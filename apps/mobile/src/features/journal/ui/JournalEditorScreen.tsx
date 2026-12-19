@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Text, TextInput, View } from "react-native";
 import { useTheme } from "../../../core/design/theme-provider";
 import { Button } from "../../../core/ui/Button";
@@ -8,14 +8,10 @@ import { SecondaryButton } from "../../../core/ui/secondary-button";
 import { HelpText } from "../../../core/ui/page-header";
 import { TextAction } from "../../../core/ui/text-action";
 import type { JournalService } from "../application/journal-service";
-import { customJournalTopic, journalTopicLabel, MAX_CUSTOM_JOURNAL_TOPIC_LENGTH, type JournalHighlight, type JournalRecord, type JournalSource, type JournalTopic } from "../domain/journal-record";
+import { customJournalTopic, JOURNAL_TOPICS, journalTopicLabel, MAX_CUSTOM_JOURNAL_TOPIC_LENGTH, type JournalHighlight, type JournalRecord, type JournalSource, type JournalTopic } from "../domain/journal-record";
 import { localJournalToday, normalizeJournalDate } from "../domain/journal-date";
 import { JournalDateField } from "./JournalDateField";
 import { JournalEditorHeader } from "./JournalEditorHeader";
-
-const topicOptions: Array<{ value: JournalTopic; label: string }> = [
-  { value: "intimate-relationship", label: "亲密关系" }, { value: "self-boundaries", label: "自我边界" }, { value: "sexual-health", label: "健康性生活" }
-];
 
 export function JournalEditorScreen({ service, onSaved, initial, onBack, onStartAiJournal, renderAssistant, draftKeyOverride }: Readonly<{
   service: JournalService; onSaved(id: string): void; onBack?(): void; onStartAiJournal?(): void;
@@ -73,10 +69,19 @@ export function JournalEditorScreen({ service, onSaved, initial, onBack, onStart
     writeQueue.current = writeQueue.current.catch(() => undefined).then(() => service.saveDraft(draftKey, draft));
     void writeQueue.current.then(() => setDraftStatus("草稿已保存在本机"), () => setDraftStatus("草稿保存失败，请保持此页并重试保存。"));
   }, [ready, title, occurredAt, kind, highlight, body, topics, service, draftKey]);
-  const field = { backgroundColor: theme.color.surface, borderColor: theme.color.border, borderRadius: theme.radius.md, borderWidth: 1, color: theme.color.text, padding: theme.space.md } as const;
+  const topicButtons = useMemo(() => {
+    const selected = new Set(topics);
+    const custom = new Set([...availableCustomTopics, ...topics.filter(item => item.startsWith("custom:"))]);
+    return [...JOURNAL_TOPICS, ...custom].map(value => <SecondaryButton
+      key={value} inline={!value.startsWith("custom:")} label={journalTopicLabel(value)} selected={selected.has(value)} disabled={!ready || saving}
+      onPress={() => setTopics(items => items.includes(value) ? items.filter(item => item !== value) : [...items, value])}
+    />);
+  }, [availableCustomTopics, topics, ready, saving]);
+  const field = { ...theme.typography.body, backgroundColor: theme.color.surface, borderColor: theme.color.border, borderRadius: theme.radius.md, borderWidth: theme.border.width, color: theme.color.text, padding: theme.space.md } as const;
   const addCustomTopic = () => {
+    if (!ready || savingRef.current) return;
     const label = customTopicInput.trim();
-    const existing = topicOptions.find((option) => option.label === label)?.value;
+    const existing = JOURNAL_TOPICS.find(topic => journalTopicLabel(topic) === label);
     const value = existing ?? customJournalTopic(label);
     if (!value) { setCustomTopicError(`请输入不超过 ${MAX_CUSTOM_JOURNAL_TOPIC_LENGTH} 个字的专题名称。`); return; }
     setTopics((items) => items.includes(value) ? items : [...items, value]);
@@ -127,15 +132,14 @@ export function JournalEditorScreen({ service, onSaved, initial, onBack, onStart
     <Card accessible={false}>
       <Text accessibilityRole="header" style={{ ...theme.typography.heading, color: theme.color.text }}>专题（选填，由你决定）</Text>
       <View style={{ gap: theme.space.sm }}>
-        <TextAction label="自定义专题" onPress={() => setShowCustomTopicInput((shown) => !shown)} />
+        <TextAction disabled={!ready || saving} label="自定义专题" onPress={() => setShowCustomTopicInput((shown) => !shown)} />
         {showCustomTopicInput ? <View style={{ gap: theme.space.sm }}>
           <TextInput editable={ready && !saving} accessibilityLabel="自定义专题名称" placeholder="输入专题名称" placeholderTextColor={theme.color.textMuted} selectionColor={theme.color.primary} value={customTopicInput} onChangeText={(value) => { setCustomTopicInput(value); setCustomTopicError(""); }} onSubmitEditing={addCustomTopic} style={field} />
           <TextAction disabled={!ready || saving} label="添加专题" onPress={addCustomTopic} />
           {customTopicError ? <Text accessibilityRole="alert" style={{ color: theme.color.danger }}>{customTopicError}</Text> : null}
         </View> : null}
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.space.sm }}>
-          {topicOptions.map((option) => <SecondaryButton inline key={option.value} label={`${topics.includes(option.value) ? "✓ " : ""}${option.label}`} onPress={() => setTopics((items) => items.includes(option.value) ? items.filter((item) => item !== option.value) : [...items, option.value])} />)}
-          {[...new Set([...availableCustomTopics, ...topics.filter((item) => item.startsWith("custom:"))])].map((value) => <SecondaryButton key={value} label={`${topics.includes(value) ? "✓ " : ""}${journalTopicLabel(value)}`} onPress={() => setTopics((items) => items.includes(value) ? items.filter((item) => item !== value) : [...items, value])} />)}
+          {topicButtons}
         </View>
       </View>
     </Card>

@@ -27,7 +27,7 @@ export type ProfileScreenProps = Readonly<{
 
 export function ProfileScreen({ account, growth, growthState, onOpenGrowth, onRetryGrowth, onOpenSettings }: ProfileScreenProps) {
   const theme = useTheme();
-  return <View style={{ flexGrow: 1, gap: theme.space.xl, minWidth: 0, width: "100%" }}>
+  return <View style={{ flexGrow: 1, gap: theme.space.lg, minWidth: 0, width: "100%" }}>
     <PageHeader title="我的" actions={<IconTextAction icon="settings-outline" iconOnly label="设置" onPress={onOpenSettings} />}
       help={<>
         <HelpText>成长记录显示手记、阶段回顾、学习旅程和 AI 交流随时间的变化，可选择 1 周、一个月、半年或所有记录。</HelpText>

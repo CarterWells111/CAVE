@@ -241,7 +241,7 @@ export function PresetPracticePage({
         <HelpText>这里使用本机预设分支，不使用 AI，也不会录音。镜前练习和不太理想的回应都可以跳过。</HelpText>
       </>} />
       <View style={{ alignItems: "center", flexDirection: "row", flexWrap: "wrap", gap: theme.space.sm, justifyContent: "space-between" }}>
-        <Text style={{ ...theme.typography.caption, color: theme.color.info }}>预设对话，不使用 AI</Text>
+        <Text style={{ ...theme.typography.caption, color: theme.color.textSecondary }}>预设对话，不使用 AI</Text>
         {context === "standalone" ? <Text style={{ ...theme.typography.caption, color: theme.color.textMuted }}>独立练习</Text> : null}
       </View>
 

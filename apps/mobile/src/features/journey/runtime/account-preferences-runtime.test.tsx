@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-
 import { Text } from "react-native";
 import { useEffect } from "react";
 import { DatabaseRecoveryRequiredError } from "../../../core/storage/database";
+import { createJourneyDraft } from "../domain/types";
 
 import { InMemoryCommunicationCardRepository, InMemoryJourneyDraftRepository } from "../infrastructure/in-memory-journey-repositories";
 import { composeJourneyRuntime } from "./journey-runtime";
@@ -22,9 +23,9 @@ function Probe() {
   renderedStatuses.push(adult.status);
   return <Text>{adult.status}:{captured?.snapshot?.addressPreference ?? "none"}</Text>;
 }
-function setup(declared = false) {
+function setup(declared = false, drafts = new InMemoryJourneyDraftRepository()) {
   const runtime = composeJourneyRuntime({
-    mode: "expo-go-demo", persistence: "memory-only", drafts: new InMemoryJourneyDraftRepository(), cards: new InMemoryCommunicationCardRepository(),
+    mode: "expo-go-demo", persistence: "memory-only", drafts, cards: new InMemoryCommunicationCardRepository(),
     clipboard: { setStringAsync: async () => undefined }, createId: () => "test", now: () => "2026-09-04T10:00:00.000Z",
     adultDeclaration: { hasAdultDeclaration: async () => declared, recordAdultDeclaration: async () => { declared = true; }, deleteAdultDeclaration: async () => { declared = false; }, hasPendingLocalDataDeletion: async () => false },
   });
@@ -53,6 +54,26 @@ test("startup still opens the public homepage for a new user", async () => {
   mockPreferences = { ...mockPreferences, owner: null, preferences: { ageConfirmed: false, addressPreference: null } };
   setup();
   expect(await screen.findByText("public:none")).toBeTruthy();
+});
+
+test("restores the draft once on a returning launch and rechecks it after an owner change", async () => {
+  const drafts = new InMemoryJourneyDraftRepository();
+  await drafts.saveActive({
+    ...createJourneyDraft({ id: "remembered", now: "2026-09-01T10:00:00.000Z" }),
+    ageConfirmed: true, prefaceRead: true, currentPage: "overnight",
+  });
+  const { runtime, rerender } = setup(true, drafts);
+  const initialize = jest.spyOn(runtime.service, "initialize");
+  const pending = jest.spyOn(runtime.adultDeclaration, "hasPendingLocalDataDeletion");
+  await screen.findByText("authorized:妳");
+  expect(captured?.snapshot).toMatchObject({ id: "remembered", prefaceRead: true, currentPage: "overnight" });
+  expect(initialize).toHaveBeenCalledTimes(1);
+  expect(pending).toHaveBeenCalledTimes(2);
+  mockPreferences = { ...mockPreferences, owner: "account-b", preferences: { ageConfirmed: true, addressPreference: "你" } };
+  rerender();
+  expect(captured).toBeNull();
+  await screen.findByText("authorized:你");
+  expect(initialize).toHaveBeenCalledTimes(2);
 });
 
 test("a failed preference load offers retry instead of waiting forever", async () => {

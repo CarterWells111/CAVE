@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
 
 import { darkTheme } from "../../../core/design/theme";
 import { ThemeProvider } from "../../../core/design/theme-provider";
@@ -97,6 +97,28 @@ test("uses a themed surface and a calendar control instead of an ISO text field"
   expect(clearDraft).toHaveBeenCalledWith("new:freeform");
  });
 
+test("locks topic controls while loading the draft and saving the record", async () => {
+  let finishDraft!: () => void;
+  const createRecord = jest.fn(() => new Promise(() => undefined));
+  render(<JournalEditorScreen service={{
+    loadDraft: () => new Promise(resolve => { finishDraft = () => resolve({
+      title: "", occurredAt: "2026-09-07", highlight: { kind: "feeling", text: "" }, body: "散步", topics: ["custom:友情"],
+    }); }),
+    listRecords: async () => [], saveDraft: async () => undefined, createRecord,
+  } as never} onSaved={jest.fn()} />);
+  const preset = screen.getByRole("button", { name: "自我边界" });
+  expect(preset).toBeDisabled();
+  expect(within(preset).queryByText("不可用")).toBeNull();
+  expect(screen.getByRole("button", { name: "自定义专题" })).toBeDisabled();
+  await act(async () => { finishDraft(); });
+  fireEvent.press(screen.getByRole("button", { name: "自我边界", disabled: false }));
+  await act(async () => undefined);
+  fireEvent.press(screen.getByRole("button", { name: "保存到本机" }));
+  expect(screen.getByRole("button", { name: "自我边界", selected: true })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "友情", selected: true })).toBeDisabled();
+  expect(createRecord).toHaveBeenCalledWith(expect.objectContaining({ topics: ["custom:友情", "self-boundaries"] }));
+});
+
 test("adds a custom topic to the saved record", async () => {
   const createRecord = jest.fn(async () => ({ id: "saved" }));
   const onSaved = jest.fn();
@@ -114,7 +136,9 @@ test("adds a custom topic to the saved record", async () => {
   fireEvent.press(screen.getByRole("button", { name: "自定义专题" }));
   fireEvent.changeText(screen.getByLabelText("自定义专题名称"), "  友情  ");
   fireEvent.press(screen.getByRole("button", { name: "添加专题" }));
-  expect(screen.getByRole("button", { name: "✓ 友情" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "友情", selected: true })).toHaveStyle({ backgroundColor: darkTheme.color.primary });
+  fireEvent.press(screen.getByRole("button", { name: "自我边界", selected: false }));
+  fireEvent.press(screen.getByRole("button", { name: "自我边界", selected: true }));
   fireEvent.press(screen.getByRole("button", { name: "保存到本机" }));
   await waitFor(() => expect(onSaved).toHaveBeenCalledWith("saved"));
   expect(createRecord).toHaveBeenCalledWith(expect.objectContaining({ topics: ["custom:友情"] }));

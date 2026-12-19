@@ -4,7 +4,7 @@ import { Text, View } from "react-native";
 import { useTheme } from "../../../core/design/theme-provider";
 import { ActionRow } from "../../../core/ui/action-row";
 import { PageHeader } from "../../../core/ui/page-header";
-import { StatusBanner } from "../../../core/ui/StatusBanner";
+import { LoadingStatus } from "../../../core/ui/LoadingStatus";
 
 export type ShellLoadState = "loading" | "ready" | "error";
 
@@ -22,7 +22,7 @@ export type ActiveJourneyMetadataItem = ShellMetadataItem & Readonly<{
 export function ShellFrame({ children, title, help }: { children: ReactNode; title: string; help?: ReactNode }) {
   const theme = useTheme();
   return (
-    <View style={{ flexGrow: 1, gap: theme.space.xl, minWidth: 0, width: "100%" }}>
+    <View style={{ flexGrow: 1, gap: theme.space.lg, minWidth: 0, width: "100%" }}>
       <PageHeader title={title} help={help} />
       {children}
     </View>
@@ -30,7 +30,7 @@ export function ShellFrame({ children, title, help }: { children: ReactNode; tit
 }
 
 export function ShellLoading() {
-  return <StatusBanner message="正在读取这台设备上的内容…" variant="info" />;
+  return <LoadingStatus message="正在读取这台设备上的内容…" />;
 }
 
 export function SectionHeading({ children }: { children: string }) {

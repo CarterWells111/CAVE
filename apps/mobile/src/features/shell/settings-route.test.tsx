@@ -184,6 +184,11 @@ test("the standalone journey welcome keeps its brand content below the device to
     screen.getByTestId("journey-welcome-scroll").props.contentContainerStyle,
   );
   expect(contentStyle.paddingTop).toBe(47);
+  const scroll = screen.getByTestId("journey-welcome-scroll");
+  fireEvent(scroll, "layout", { nativeEvent: { layout: { height: 380, width: 320 } } });
+  fireEvent(scroll, "contentSizeChange", 320, 650);
+  expect(scroll.props.scrollEnabled).toBe(true);
+  expect(screen.getByTestId("welcome-brand-names")).toHaveStyle({ flexWrap: "wrap", justifyContent: "center" });
 });
 
 

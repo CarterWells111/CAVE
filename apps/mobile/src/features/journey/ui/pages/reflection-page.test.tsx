@@ -331,7 +331,9 @@ test("announces a reduced-motion flip and keeps the immersive card control touch
 
   await waitFor(() => expect(announce).toHaveBeenCalledWith("我能说不、暂停或离开吗，已展开"));
   const choice = screen.getByRole("radio", { name: "拒绝或离开：可以" });
-  expect(StyleSheet.flatten(choice.props.style)).toEqual(expect.objectContaining({ minHeight: 44, minWidth: 44 }));
+  const { minHeight, minWidth } = StyleSheet.flatten(choice.props.style);
+  expect(minHeight).toBeGreaterThanOrEqual(44);
+  expect(minWidth).toBeGreaterThanOrEqual(44);
   announce.mockRestore();
 });
 

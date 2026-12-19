@@ -1,34 +1,12 @@
-import { View, type ViewProps, type ViewStyle } from "react-native";
+import { View, type ViewProps } from "react-native";
 
 import { useTheme } from "../design/theme-provider";
-import type { AppTheme } from "../design/theme";
 
 export type CardVariant = "default" | "muted" | "accent";
 
 export type CardProps = ViewProps & {
   variant?: CardVariant;
 };
-
-function getVariantStyles(theme: AppTheme): Record<CardVariant, ViewStyle> {
-  return {
-  default: {
-    backgroundColor: theme.color.surface,
-    borderColor: theme.color.border,
-    borderStyle: "solid",
-  },
-  muted: {
-    backgroundColor: theme.color.surfaceMuted,
-    borderColor: theme.color.border,
-    borderStyle: "dashed",
-  },
-  accent: {
-    backgroundColor: theme.color.surfaceAccent,
-    borderColor: theme.color.primary,
-    borderStyle: "solid",
-    borderWidth: theme.border.focusWidth,
-  },
-  };
-}
 
 export function Card({
   accessible = true,
@@ -39,7 +17,8 @@ export function Card({
   ...props
 }: CardProps) {
   const theme = useTheme();
-  const variantStyles = getVariantStyles(theme);
+  const accent = variant === "accent";
+  const muted = variant === "muted";
   return (
     <View
       {...props}
@@ -47,13 +26,15 @@ export function Card({
       accessibilityRole={accessibilityRole}
       style={[
         {
+          backgroundColor: accent ? theme.color.surfaceAccent : muted ? theme.color.surfaceMuted : theme.color.surface,
+          borderColor: accent ? theme.color.primary : muted ? theme.color.border : theme.color.borderSoft,
           borderCurve: "continuous",
           borderRadius: theme.radius.lg,
-          borderWidth: theme.border.width,
+          borderStyle: muted ? "dashed" : "solid",
+          borderWidth: accent ? theme.border.selectedWidth : theme.border.width,
           gap: theme.space.md,
-          padding: theme.space.lg,
+          padding: accent ? theme.space.lg : theme.space.card,
         },
-        variantStyles[variant],
         style,
       ]}
     >

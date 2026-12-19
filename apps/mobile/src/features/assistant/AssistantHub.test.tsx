@@ -82,6 +82,21 @@ test("ordinary chat sends immediately with recent turns, without diary or journe
   expect(mockCollect).not.toHaveBeenCalled();
 });
 
+test("typing the next message does not reformat previous replies", async () => {
+  const readObservations = jest.fn(() => response.observations);
+  const reply = { ...response, get observations() { return readObservations(); } };
+  render(<AssistantChat authorized journeyId="first-overnight" request={async () => reply} />);
+  sendStarter();
+  await screen.findByText(response.message);
+  expect(readObservations).toHaveBeenCalled();
+  readObservations.mockClear();
+  fireEvent.changeText(screen.getByLabelText("聊天消息"), "想");
+  fireEvent.changeText(screen.getByLabelText("聊天消息"), "想继续");
+  expect(composerDraft()).toBe("想继续");
+  expect(readObservations).not.toHaveBeenCalled();
+  expect(screen.getByText(response.message)).toBeTruthy();
+});
+
 test("journey suggestion cannot attach journey content before context access is allowed", async () => {
   const request = jest.fn<Promise<AssistantResponse>, [AssistantRequest, AbortSignal]>(async () => response);
   render(<AssistantChat authorized journeyId="first-overnight" request={request} />);

@@ -1,4 +1,5 @@
-import { Text, View } from "react-native";
+import { useState } from "react";
+import { Text, useWindowDimensions, View } from "react-native";
 
 import { useTheme } from "../../../../core/design/theme-provider";
 import type { AppTheme } from "../../../../core/design/theme";
@@ -7,7 +8,8 @@ import { Button } from "../../../../core/ui/Button";
 import { Card } from "../../../../core/ui/Card";
 import { EchoBackground } from "../../../../core/ui/echo-background";
 import { IconTextAction } from "../../../../core/ui/icon-text-action";
-import type { FirstRunBrandLayout } from "../first-run-layout";
+import { Screen } from "../../../../core/ui/Screen";
+import { resolveFirstRunLayout, type FirstRunBrandLayout } from "../first-run-layout";
 
 type ActionResult = void | Promise<void>;
 
@@ -20,6 +22,37 @@ export type WelcomePageProps = {
   onResume?: () => ActionResult;
   reducedMotion?: boolean;
 };
+
+export function WelcomeScreen({ testID, ...props }: Omit<WelcomePageProps, "brandPaddingTop" | "layout"> & { testID: string }) {
+  const { fontScale, height, width } = useWindowDimensions();
+  const [viewport, setViewport] = useState<{ height: number; width: number } | null>(null);
+  const [contentHeight, setContentHeight] = useState(0);
+  const layout = resolveFirstRunLayout({
+    fontScale,
+    height: viewport?.height ?? height,
+    width: viewport?.width ?? width,
+  });
+  return (
+    <Screen
+      alwaysBounceVertical={false}
+      contentContainerStyle={{ paddingVertical: layout.screenPaddingVertical }}
+      contentSafeAreaTop
+      onLayout={({ nativeEvent }) => setViewport({
+        height: nativeEvent.layout.height,
+        width: nativeEvent.layout.width,
+      })}
+      onContentSizeChange={(_, nextHeight) => setContentHeight(nextHeight)}
+      scrollEnabled={viewport !== null && contentHeight > viewport.height + 1}
+      testID={testID}
+    >
+      <WelcomePage
+        {...props}
+        brandPaddingTop={layout.brandPaddingTop}
+        layout={layout.brandLayout}
+      />
+    </Screen>
+  );
+}
 
 export function WelcomePage({
   brandPaddingTop,
@@ -92,6 +125,8 @@ function createStyles(theme: AppTheme) {
   brandNames: { alignItems: "center" as const, gap: theme.space.xs },
   inlineBrandNames: {
     flexDirection: "row" as const,
+    flexWrap: "wrap" as const,
+    justifyContent: "center" as const,
     gap: theme.space.md,
   },
   eyebrow: { ...theme.typography.numericLabel, color: theme.color.textSecondary, flexShrink: 1, textAlign: "center" as const },

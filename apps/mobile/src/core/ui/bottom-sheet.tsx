@@ -72,7 +72,7 @@ export function BottomSheet({
 
   return (
     <Modal
-      animationType={shouldReduceMotion ? "none" : "slide"}
+      animationType={shouldReduceMotion ? "none" : "fade"}
       onDismiss={handleModalDismiss}
       onRequestClose={handleRequestClose}
       onShow={handleShow}
@@ -82,16 +82,20 @@ export function BottomSheet({
     >
       <KeyboardAvoidingView
         behavior={process.env.EXPO_OS === "ios" ? "padding" : undefined}
-        style={{ flex: 1, justifyContent: "flex-end" }}
+        style={{ flex: 1, justifyContent: "flex-end", backgroundColor: theme.color.scrim }}
       >
         <SafeAreaView
           edges={["bottom"]}
           style={{
+            alignSelf: "center",
             backgroundColor: theme.color.canvasRaised,
+            borderColor: theme.color.borderSoft,
             borderCurve: "continuous",
+            borderTopWidth: theme.border.width,
             borderTopLeftRadius: theme.radius.sheet,
             borderTopRightRadius: theme.radius.sheet,
             maxHeight: "78%",
+            maxWidth: theme.size.readableContentMax,
             width: "100%",
           }}
           testID="bottom-sheet-safe-area"
@@ -104,7 +108,8 @@ export function BottomSheet({
             testID="bottom-sheet-panel"
           >
             {!hideHeader ? (
-              <View style={{ alignItems: "center", flexDirection: "row", gap: theme.space.sm, justifyContent: "space-between" }}>
+              <View style={{ alignItems: "center", flexDirection: "row", gap: theme.space.sm, justifyContent: "space-between",
+                paddingBottom: theme.space.compact, borderBottomColor: theme.color.borderSoft, borderBottomWidth: theme.border.width }}>
                 <Text ref={titleRef} accessibilityRole="header" style={{ ...theme.typography.heading, color: theme.color.text, flex: 1, flexShrink: 1 }}>
                   {title}
                 </Text>

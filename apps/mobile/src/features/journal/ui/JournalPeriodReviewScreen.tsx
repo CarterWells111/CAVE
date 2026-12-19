@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
 import { useTheme } from "../../../core/design/theme-provider";
 import { Button } from "../../../core/ui/Button";
@@ -41,8 +41,12 @@ export function JournalPeriodReviewScreen({ service, onSaved, now = systemNow, o
     void service.listRecords().then((items) => { if (active) { setRecords(items); setLoaded(true); } }, () => { if (active) setError("记录读取失败，请返回后重试。"); });
     return () => { active = false; };
   }, [service]);
-  const visible = records.filter((record) => isJournalDateInRange(record.occurredAt, startDate, endDate));
-  const field = { backgroundColor: theme.color.surface, borderColor: theme.color.border, borderRadius: theme.radius.md, borderWidth: 1, color: theme.color.text, padding: theme.space.md } as const;
+  const visible = useMemo(() => records.filter(record => isJournalDateInRange(record.occurredAt, startDate, endDate)),
+    [records, startDate, endDate]);
+  const toggle = useCallback((id: string) => {
+    setSelected(items => items.includes(id) ? items.filter(item => item !== id) : [...items, id]);
+  }, []);
+  const field = { ...theme.typography.body, backgroundColor: theme.color.surface, borderColor: theme.color.border, borderRadius: theme.radius.md, borderWidth: theme.border.width, color: theme.color.text, padding: theme.space.md } as const;
   const save = async () => {
     if (saving) return;
     setSaving(true); setError(null);
@@ -63,16 +67,7 @@ export function JournalPeriodReviewScreen({ service, onSaved, now = systemNow, o
       <Text style={{ color: theme.color.textMuted }}>{startDate} — {endDate}</Text>
     </View>
     {loaded && visible.length === 0 ? <EmptyState title="这段时间还没有记录" message="可以更换日期范围，或先写下一句话。" /> : null}
-    <View style={{ gap: theme.space.sm }}>
-      <Text style={{ ...theme.typography.body, color: theme.color.textMuted }}>只勾选你愿意引用的记录。</Text>
-      {visible.map((record) => <ReviewRecordChoice key={record.id} record={record} checked={selected.includes(record.id)}
-        onPress={() => setSelected((items) => items.includes(record.id) ? items.filter((id) => id !== record.id) : [...items, record.id])} />)}
-    </View>
-    {onOpen && selected.length ? <View style={{ gap: theme.space.sm }}>
-      <Text accessibilityRole="header" style={{ ...theme.typography.heading, color: theme.color.text }}>已引用的原记录</Text>
-      {selected.map((id) => <ActionRow key={id} title={records.find((record) => record.id === id)?.title ?? "记录"} subtitle="查看原记录"
-        accessibilityLabel={`查看原记录：${records.find((record) => record.id === id)?.title ?? "记录"}`} onPress={() => onOpen(id)} />)}
-    </View> : null}
+    <ReviewRecords records={visible} selected={selected} onToggle={toggle} onOpen={onOpen} />
     <Card accessible={false}>
       <Text accessibilityRole="header" style={{ ...theme.typography.heading, color: theme.color.text }}>我的阶段小结</Text>
       <View style={{ gap: theme.space.xs }}>
@@ -87,15 +82,41 @@ export function JournalPeriodReviewScreen({ service, onSaved, now = systemNow, o
   </Screen>;
 }
 
-function ReviewRecordChoice({ record, checked, onPress }: { record: JournalRecordSummary; checked: boolean; onPress(): void }) {
+const ReviewRecords = memo(function ReviewRecords({ records, selected, onToggle, onOpen }: {
+  records: readonly JournalRecordSummary[];
+  selected: readonly string[];
+  onToggle(id: string): void;
+  onOpen: ((id: string) => void) | undefined;
+}) {
+  const theme = useTheme();
+  const titles = useMemo(() => new Map(records.map(record => [record.id, record.title])), [records]);
+  const checked = new Set(selected);
+  return <>
+    <View style={{ gap: theme.space.sm }}>
+      <Text style={{ ...theme.typography.body, color: theme.color.textMuted }}>只勾选你愿意引用的记录。</Text>
+      {records.map(record => <ReviewRecordChoice key={record.id} record={record} checked={checked.has(record.id)} onToggle={onToggle} />)}
+    </View>
+    {onOpen && selected.length ? <View style={{ gap: theme.space.sm }}>
+      <Text accessibilityRole="header" style={{ ...theme.typography.heading, color: theme.color.text }}>已引用的原记录</Text>
+      {selected.map(id => {
+        const title = titles.get(id) ?? "记录";
+        return <ActionRow key={id} title={title} subtitle="查看原记录" accessibilityLabel={`查看原记录：${title}`} onPress={() => onOpen(id)} />;
+      })}
+    </View> : null}
+  </>;
+});
+
+const ReviewRecordChoice = memo(function ReviewRecordChoice({ record, checked, onToggle }: {
+  record: JournalRecordSummary; checked: boolean; onToggle(id: string): void;
+}) {
   const theme = useTheme();
   const [focused, setFocused] = useState(false);
   return <Pressable accessibilityRole="checkbox" accessibilityLabel={`${record.title} · ${record.highlight.text}`} accessibilityState={{ checked }}
-    onPress={onPress} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
+    onPress={() => onToggle(record.id)} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
     style={({ pressed }) => ({ backgroundColor: pressed ? theme.color.surfacePressed : checked ? theme.color.surfaceAccent : theme.color.surface,
       borderRadius: theme.radius.md, minHeight: theme.size.minimumTouchTarget, padding: theme.space.md, gap: theme.space.xs,
       outlineColor: theme.color.focus, outlineOffset: theme.border.focusOffset, outlineWidth: focused ? theme.border.focusWidth : 0 })}>
     <Text style={{ ...theme.typography.body, color: theme.color.text }}>{checked ? "✓ " : ""}{record.title}</Text>
     <Text numberOfLines={2} style={{ ...theme.typography.caption, color: theme.color.textMuted }}>{record.highlight.text}</Text>
   </Pressable>;
-}
+});

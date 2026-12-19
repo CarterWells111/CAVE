@@ -4,6 +4,7 @@ import { Image, Pressable, Text, View } from "react-native";
 import { useTheme } from "../../../core/design/theme-provider";
 import { Button } from "../../../core/ui/Button";
 import { Card } from "../../../core/ui/Card";
+import { LoadingStatus } from "../../../core/ui/LoadingStatus";
 
 export type AccountProfileCardProps = {
   status: "signedOut" | "loading" | "ready" | "error";
@@ -73,13 +74,7 @@ export function AccountProfileCard({
   if (status === "loading") {
     return (
       <Card testID="account-profile-card">
-        <Text
-          accessibilityState={{ busy: true }}
-          accessibilityLiveRegion="polite"
-          style={{ ...theme.typography.body, color: theme.color.textSecondary }}
-        >
-          正在读取账号资料…
-        </Text>
+        <LoadingStatus message="正在读取账号资料…" />
       </Card>
     );
   }

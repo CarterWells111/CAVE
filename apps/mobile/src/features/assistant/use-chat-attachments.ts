@@ -129,13 +129,13 @@ export function useChatAttachments(scope: string, turns: { question: string; res
     lastGenerated.current = response.journalDraft;
     return response;
   };
-  const openDraft = (value: GeneratedDraft) => {
+  const openDraft = useCallback((value: GeneratedDraft) => {
     const draft = journal.controller.getSnapshot().draft;
     const latest = lastGenerated.current;
     const editable = draft?.requestId === value.requestId && latest && JSON.stringify(latest) === JSON.stringify(value);
     setHistoricalDraft(editable ? null : { scope, value });
     setSheet("draft");
-  };
+  }, [journal.controller, scope]);
   const copyHistoricalDraft = () => {
     if (!historicalDraft || historicalDraft.scope !== scope || !journal.available || historicalDraft.value.requestId.startsWith("period-review-")) return;
     const value = historicalDraft.value;

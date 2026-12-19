@@ -26,6 +26,7 @@ export const IconTextAction = forwardRef<View, IconTextActionProps>(function Ico
   const theme = useTheme();
   const [focused, setFocused] = useState(false);
   const unavailable = disabled || loading;
+  const color = disabled && !loading ? theme.color.disabledText : theme.color.primary;
 
   return (
     <Pressable
@@ -39,14 +40,15 @@ export const IconTextAction = forwardRef<View, IconTextActionProps>(function Ico
       onPress={onPress}
       style={({ pressed }) => ({
         alignItems: "center",
+        backgroundColor: pressed ? theme.color.surfacePressed : iconOnly ? theme.color.surface : "transparent",
         borderCurve: "continuous",
-        borderRadius: theme.radius.label,
+        borderRadius: iconOnly ? theme.radius.pill : theme.radius.label,
         flexDirection: "row",
+        flexShrink: iconOnly ? 0 : 1,
         gap: theme.space.xs,
         justifyContent: "center",
         minHeight: theme.size.minimumTouchTarget,
         minWidth: theme.size.minimumTouchTarget,
-        opacity: unavailable ? 0.65 : pressed ? 0.72 : 1,
         outlineColor: theme.color.focus,
         outlineOffset: theme.border.focusOffset,
         outlineWidth: focused ? theme.border.focusWidth : 0,
@@ -55,8 +57,8 @@ export const IconTextAction = forwardRef<View, IconTextActionProps>(function Ico
       })}
       testID={testID}
     >
-      <Ionicons accessible={false} color={unavailable ? theme.color.disabledText : theme.color.textSecondary} name={icon} size={theme.size.icon} />
-      {!iconOnly ? <Text style={{ ...theme.typography.button, color: unavailable ? theme.color.disabledText : theme.color.textSecondary }}>
+      <Ionicons accessible={false} color={color} name={icon} size={iconOnly ? theme.size.iconLarge : theme.size.icon} />
+      {!iconOnly ? <Text style={{ ...theme.typography.button, color, flexShrink: 1 }}>
         {label}
       </Text> : null}
     </Pressable>
