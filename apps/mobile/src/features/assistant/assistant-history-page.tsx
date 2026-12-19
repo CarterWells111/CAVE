@@ -4,6 +4,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { useTheme } from "../../core/design/theme-provider";
 import { Button } from "../../core/ui/Button";
+import { LoadingStatus } from "../../core/ui/LoadingStatus";
 import { IconTextAction } from "../../core/ui/icon-text-action";
 import { HelpText, PageHeader } from "../../core/ui/page-header";
 import { TextAction } from "../../core/ui/text-action";
@@ -81,7 +82,7 @@ export function AssistantHistoryPage({ conversations, activeId, loading, busy, e
           </>}
         </View> : <>
           <IconTextAction icon="add-outline" label="新对话" disabled={busy} onPress={() => { reset(); onNew(); }} />
-          {loading ? <Text accessibilityLiveRegion="polite" style={caption}>正在读取对话历史…</Text> : conversations.length === 0 ? <View style={{ paddingVertical: theme.space.xl }}>
+          {loading ? <LoadingStatus message="正在读取对话历史…" /> : conversations.length === 0 ? <View style={{ paddingVertical: theme.space.xl }}>
             <Text style={textStyle}>还没有对话历史</Text>
           </View> : conversations.map(conversation => <Pressable
             key={conversation.id}

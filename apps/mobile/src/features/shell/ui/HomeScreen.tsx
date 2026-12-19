@@ -31,14 +31,14 @@ export function HomeScreen({
     : account?.status === "loading" ? "正在检查账号状态…"
       : account?.status === "ready" ? `查看${account.displayName ?? "内界用户"}的账号` : "打开账号";
   return (
-    <View style={{ gap: theme.space.xl, minWidth: 0 }}>
+    <View style={{ gap: theme.space.lg, minWidth: 0 }}>
       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: theme.space.md }}>
-        <Text selectable style={{ ...theme.typography.heading, color: theme.color.text, letterSpacing: 2 }}>CAVE 内界</Text>
+        <Text selectable style={{ ...theme.typography.heading, color: theme.color.primary, letterSpacing: 2 }}>CAVE 内界</Text>
         {account ? (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={accountLabel}
-            accessibilityState={{ disabled: account.status === "loading" }}
+            accessibilityState={{ busy: account.status === "loading", disabled: account.status === "loading" }}
             disabled={account.status === "loading"}
             onFocus={() => setAccountFocused(true)}
             onBlur={() => setAccountFocused(false)}
@@ -46,20 +46,21 @@ export function HomeScreen({
             style={({ pressed }) => ({
               minHeight: theme.size.minimumTouchTarget, minWidth: theme.size.minimumTouchTarget,
               justifyContent: "center", borderRadius: theme.radius.pill,
-              paddingHorizontal: theme.space.md, backgroundColor: pressed ? theme.color.surfacePressed : theme.color.surface,
-              borderWidth: 1, borderColor: theme.color.border, flexShrink: 1,
+              paddingHorizontal: theme.space.md, paddingVertical: theme.space.sm,
+              backgroundColor: pressed ? theme.color.surfacePressed : theme.color.surface,
+              borderWidth: theme.border.width, borderColor: theme.color.borderSoft, flexShrink: 1,
               outlineColor: theme.color.focus, outlineOffset: theme.border.focusOffset,
               outlineWidth: accountFocused ? theme.border.focusWidth : 0,
             })}
           >
-            <Text style={{ ...theme.typography.caption, color: theme.color.textSecondary, flexShrink: 1 }}>
+            <Text style={{ ...theme.typography.caption, color: account.status === "loading" ? theme.color.textSecondary : theme.color.primary, flexShrink: 1 }}>
               {account.status === "signedOut" ? "登录" : account.status === "loading" ? "账号加载中" : account.displayName ?? "我的"}
             </Text>
           </Pressable>
         ) : null}
       </View>
-      <View style={{ gap: theme.space.sm }}>
-        <Text selectable style={{ ...theme.typography.numericLabel, color: theme.color.brandSoft, letterSpacing: 2 }}>跟随自己的节奏</Text>
+      <View style={{ gap: theme.space.xs }}>
+        <Text selectable style={{ ...theme.typography.caption, color: theme.color.textSecondary, letterSpacing: 2 }}>跟随自己的节奏</Text>
         <PageHeader title="选择一段旅程" help={<>
           <HelpText>没有固定顺序，从此刻想探索的地方开始。</HelpText>
           <HelpText>旅程 01—06 均可阅读参考内容；医学与性健康内容仍待专业复核。旅程 04 的个人偏好卡仅保存在本机，不会自动分享。第一次过夜是可选的独立情景体验。</HelpText>

@@ -11,6 +11,7 @@ type ButtonProps = {
   accessibilityLabel?: string | undefined;
   disabled?: boolean | undefined;
   loading?: boolean | undefined;
+  loadingLabel?: string;
   role?: AccessibilityRole | undefined;
   selected?: boolean | undefined;
   state?: AccessibilityState | undefined;
@@ -23,6 +24,7 @@ export const Button = forwardRef<View, ButtonProps>(function Button({
   accessibilityLabel,
   disabled = false,
   loading = false,
+  loadingLabel,
   role = "button",
   selected,
   state,
@@ -32,6 +34,9 @@ export const Button = forwardRef<View, ButtonProps>(function Button({
   const reducedMotion = useReducedMotion();
   const [focused, setFocused] = useState(false);
   const unavailable = disabled || loading;
+  const inactive = disabled && !loading;
+  const labelColor = inactive ? theme.color.text : theme.color.onPrimary;
+  const visibleLabel = loading && loadingLabel ? loadingLabel : label;
   const accessibilityState: AccessibilityState = {
     ...state,
     busy: loading,
@@ -48,7 +53,7 @@ export const Button = forwardRef<View, ButtonProps>(function Button({
   return (
     <Pressable
       ref={ref}
-      accessibilityLabel={accessibilityLabel ?? label}
+      accessibilityLabel={accessibilityLabel ?? visibleLabel}
       accessibilityRole={role}
       accessibilityState={accessibilityState}
       disabled={unavailable}
@@ -61,14 +66,12 @@ export const Button = forwardRef<View, ButtonProps>(function Button({
       }}
       style={({ pressed }) => ({
         alignItems: "center",
-        backgroundColor: disabled
+        backgroundColor: inactive
           ? theme.color.disabledFill
-          : loading
-            ? theme.color.primary
-          : pressed
+          : pressed && !loading
             ? theme.color.primaryPressed
             : theme.color.primary,
-        borderColor: theme.color.primary,
+        borderColor: inactive ? theme.color.border : theme.color.primary,
         borderCurve: "continuous",
         borderRadius: theme.radius.control,
         borderWidth: selected ? theme.border.selectedWidth : theme.border.width,
@@ -80,11 +83,11 @@ export const Button = forwardRef<View, ButtonProps>(function Button({
         maxWidth: "100%",
         minHeight: theme.size.primaryActionHeight,
         minWidth: theme.size.minimumTouchTarget,
-        opacity: disabled ? 0.55 : pressed ? (reducedMotion ? 0.9 : 0.82) : 1,
+        opacity: loading ? 1 : inactive ? 0.8 : pressed ? (reducedMotion ? 0.9 : 0.82) : 1,
         outlineColor: theme.color.focus,
         outlineOffset: theme.border.focusOffset,
         outlineWidth: focused ? theme.border.focusWidth : 0,
-        paddingHorizontal: theme.space.lg,
+        paddingHorizontal: theme.space.md,
         paddingVertical: theme.space.compact,
         width: "100%"
       })}
@@ -93,16 +96,16 @@ export const Button = forwardRef<View, ButtonProps>(function Button({
       <Text
         style={{
           ...theme.typography.button,
-          color: disabled ? theme.color.disabledText : theme.color.onPrimary,
+          color: labelColor,
           flexShrink: 1,
           flexWrap: "wrap",
           maxWidth: "100%",
           textAlign: "center"
         }}
       >
-        {label}
+        {visibleLabel}
       </Text>
-      {loading ? (
+      {loading && !loadingLabel ? (
         <Text
           style={{
             ...theme.typography.caption,
@@ -115,13 +118,13 @@ export const Button = forwardRef<View, ButtonProps>(function Button({
           加载中
         </Text>
       ) : null}
-      {disabled && !loading ? (
-        <Text style={{ ...theme.typography.caption, color: theme.color.disabledText }}>
+      {inactive ? (
+        <Text style={{ ...theme.typography.caption, color: labelColor, flexShrink: 1 }}>
           不可用
         </Text>
       ) : null}
       {selected ? (
-        <Text style={{ ...theme.typography.caption, color: disabled ? theme.color.disabledText : theme.color.onPrimary }}>
+        <Text style={{ ...theme.typography.caption, color: labelColor, flexShrink: 1 }}>
           ✓ 已选中
         </Text>
       ) : null}

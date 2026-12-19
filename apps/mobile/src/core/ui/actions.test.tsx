@@ -47,6 +47,26 @@ test("accent SecondaryButton uses the theme's primary contrast colors", () => {
   expect(screen.getByText("友情")).toHaveStyle({ color: theme.color.onPrimary });
 });
 
+test("an inline selection stays named, checked visually and selected for assistive technology", () => {
+  const { rerender } = render(<SecondaryButton inline selected label="友情" onPress={jest.fn()} />);
+  const action = screen.getByRole("button", { name: "友情", selected: true });
+  expect(action).toHaveStyle({ backgroundColor: theme.color.primary });
+  expect(screen.getByText("✓")).toHaveStyle({ color: theme.color.onPrimary });
+  rerender(<SecondaryButton inline selected={false} label="友情" onPress={jest.fn()} />);
+  expect(screen.getByRole("button", { name: "友情", selected: false })).toHaveStyle({ backgroundColor: theme.color.surface });
+  expect(screen.queryByText("✓")).toBeNull();
+  rerender(<SecondaryButton inline disabled selected label="友情" onPress={jest.fn()} />);
+  expect(screen.getByRole("button", { name: "友情", selected: true })).toBeDisabled();
+  expect(screen.queryByText("不可用")).toBeNull();
+});
+
+test("accent action status remains legible if the caller locks the button while loading", () => {
+  render(<SecondaryButton accent disabled loading label="重试" onPress={jest.fn()} />);
+  expect(screen.getByRole("button", { name: "重试" })).toHaveStyle({ backgroundColor: theme.color.primary, opacity: 1 });
+  expect(screen.getByText("加载中")).toHaveStyle({ color: theme.color.onPrimary });
+  expect(screen.queryByText("不可用")).toBeNull();
+});
+
 test("SecondaryButton and TextAction expose the approved focus treatment", () => {
   render(<><SecondaryButton label="返回" onPress={jest.fn()} /><TextAction label="来源与说明" onPress={jest.fn()} underlined /></>);
   for (const label of ["返回", "来源与说明"]) {
@@ -76,6 +96,13 @@ test("TextAction blocks loading activation with busy semantics and visible statu
   expect(screen.getByText("加载中")).toBeTruthy();
   fireEvent.press(action);
   expect(onPress).not.toHaveBeenCalled();
+});
+
+test("text actions give immediate pressed feedback with reduced motion enabled", () => {
+  render(<TextAction label="了解更多" onPress={jest.fn()} />);
+  const action = screen.getByRole("button", { name: "了解更多" });
+  fireEvent(action, "responderGrant", { nativeEvent: {}, persist: jest.fn() });
+  expect(action).toHaveStyle({ backgroundColor: theme.color.surfacePressed });
 });
 
 test("TextAction can expose a clearer VoiceOver label than its visible copy", () => {

@@ -1,5 +1,5 @@
 import { randomUUID } from "expo-crypto";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AssistantResponse } from "@cave/contracts";
 
 import type { AssistantConversation, AssistantHistoryRepository } from "./history/assistant-history-repository";
@@ -12,15 +12,15 @@ export function useAssistantHistory({ repository, ownerAccountId, journeyId, ini
   initialDraft: string;
   onClear?(): void;
 }) {
-  const fallback = useRef<AssistantHistoryRepository>(new InMemoryAssistantHistoryRepository());
-  const storage = ownerAccountId && repository ? repository : fallback.current;
+  const [fallback] = useState(() => new InMemoryAssistantHistoryRepository());
+  const storage: AssistantHistoryRepository = ownerAccountId && repository ? repository : fallback;
   const owner = ownerAccountId ?? "local-preview";
   const [conversations, setConversations] = useState<AssistantConversation[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [conversationRevision, setConversationRevision] = useState(0);
   const [draft, setDraft] = useState(initialDraft);
   const [freshJourneyId, setFreshJourneyId] = useState(journeyId);
-  const [loading, setLoading] = useState(storage !== fallback.current);
+  const [loading, setLoading] = useState(storage !== fallback);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const records = useRef(conversations);
@@ -56,7 +56,7 @@ export function useAssistantHistory({ repository, ownerAccountId, journeyId, ini
       setConversationRevision(value => value + 1);
       onClearRef.current?.();
     });
-    if (storage !== fallback.current) {
+    if (storage !== fallback) {
       const load = storage.list(owner).then(saved => {
         if (!active || loadEpoch !== writeEpoch.current) return;
         // A reply can arrive before loading finishes; retain that new conversation.
@@ -72,7 +72,7 @@ export function useAssistantHistory({ repository, ownerAccountId, journeyId, ini
       // Pending saves must still observe deletion after this account leaves the screen.
       void queue.current.then(() => unsubscribe?.(), () => unsubscribe?.());
     };
-  }, [owner, storage, publish]);
+  }, [fallback, owner, storage, publish]);
 
   const persist = (conversation: AssistantConversation) => {
     const saveEpoch = writeEpoch.current;
@@ -191,7 +191,7 @@ export function useAssistantHistory({ repository, ownerAccountId, journeyId, ini
       if (mounted.current) setError("暂时无法保存或读取对话历史，请重试。");
     } finally { if (mounted.current) setLoading(false); }
   };
-  const current = conversations.find(item => item.id === activeId);
+  const current = useMemo(() => conversations.find(item => item.id === activeId), [conversations, activeId]);
   const subscribeToClear = useCallback((listener: () => void) => (
     storage.subscribeToOwnerClear?.(owner, listener) ?? (() => undefined)
   ), [owner, storage]);

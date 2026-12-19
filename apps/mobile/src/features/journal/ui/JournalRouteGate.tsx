@@ -8,6 +8,7 @@ import { Screen } from "../../../core/ui/Screen";
 import { TextAction } from "../../../core/ui/text-action";
 import { useJournalAccess } from "../runtime/JournalAccessProvider";
 import { backOrHome } from "../../shell/ui/safe-navigation";
+import { JournalLoadingScreen } from "./JournalLoadingScreen";
 
 export function JournalRouteGate({ children }: PropsWithChildren) {
   const access = useJournalAccess();
@@ -91,11 +92,5 @@ export function JournalRouteGate({ children }: PropsWithChildren) {
       </Screen>
     );
   }
-  return (
-    <Screen>
-      <Text accessibilityLiveRegion="polite" selectable style={{ ...theme.typography.body, color: theme.color.textSecondary }}>
-        正在读取当前账号的本机手记…
-      </Text>
-    </Screen>
-  );
+  return <JournalLoadingScreen message="正在读取当前账号的本机手记…" />;
 }

@@ -4,7 +4,11 @@ import RoomChoiceRoute from "../../../../app/rooms/choose";
 const mockPush = jest.fn();
 const mockPrepareFirstOvernight = jest.fn(async (_runtime: unknown) => { void _runtime; return "/journey/body-knowledge"; });
 let mockScenario = "first-overnight";
-jest.mock("expo-router", () => ({ useLocalSearchParams: () => ({ scenario: mockScenario }), useRouter: () => ({ push: mockPush }) }));
+jest.mock("expo-router", () => ({
+  useLocalSearchParams: () => ({ scenario: mockScenario }),
+  useRouter: () => ({ push: mockPush }),
+  useFocusEffect: (callback: () => void) => jest.requireActual("react").useEffect(callback, [callback]),
+}));
 jest.mock("../../journey/runtime/JourneyRuntimeProvider", () => ({ useOptionalJourneyRuntime: () => ({ service: {} }) }));
 jest.mock("../../shell/application/journey-entry", () => ({ prepareFirstOvernight: (runtime: unknown) => mockPrepareFirstOvernight(runtime) }));
 

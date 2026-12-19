@@ -103,7 +103,6 @@ export const JourneyAction = forwardRef<View, JourneyActionProps>(function Journ
     : visibleState.status === "success"
       ? visibleState.message
       : undefined;
-  const visibleLabel = loading ? loadingLabel : label;
 
   return (
     <View style={{ gap: theme.space.sm }}>
@@ -111,23 +110,25 @@ export const JourneyAction = forwardRef<View, JourneyActionProps>(function Journ
         ref={ref}
         {...(accessibilityLabel ? { accessibilityLabel } : {})}
         disabled={disabled || !onAction}
-        label={visibleLabel}
+        label={label}
         loading={loading}
+        loadingLabel={loadingLabel}
         onPress={handlePress}
         {...(testID ? { testID } : {})}
       /> : <Button
         ref={ref}
         accessibilityLabel={accessibilityLabel}
         disabled={disabled || !onAction}
-        label={visibleLabel}
+        label={label}
         loading={loading}
+        loadingLabel={loadingLabel}
         onPress={handlePress}
         role={role}
         selected={selected}
         state={state}
         testID={testID}
       />}
-      {selected ? (
+      {compact && selected ? (
         <View
           accessibilityElementsHidden
           importantForAccessibility="no-hide-descendants"

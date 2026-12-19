@@ -13,12 +13,16 @@ const palette = {
   paperSecondary: "#745F69",
 } as const;
 
+// The muted safety tone is for borders. Body-size alerts need a brighter ink on dark surfaces.
+const alertText = "#F29FA7";
+
 export const color = Object.freeze({
   ...palette,
   background: palette.canvasBase,
   surfaceMuted: palette.surfaceSubtle,
   surfaceAccent: palette.surfaceRaised,
   surfacePressed: "#352730",
+  scrim: "rgba(10, 6, 9, 0.58)",
   textMuted: palette.textSecondary,
   primary: palette.brandSoft,
   onPrimary: palette.canvasBase,
@@ -29,8 +33,8 @@ export const color = Object.freeze({
   info: palette.infoMuted,
   success: palette.brandSoft,
   warning: palette.lightWarm,
-  error: palette.safetyMuted,
-  danger: palette.safetyMuted,
+  error: alertText,
+  danger: alertText,
   dangerSurface: palette.surfaceSubtle,
   onDanger: palette.text,
 } as const);

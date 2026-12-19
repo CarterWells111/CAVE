@@ -66,7 +66,7 @@ test("preserves a custom accessibility label and disables a missing action", () 
   expect(screen.getByText("屏幕上的选项", { includeHiddenElements: true })).toBeTruthy();
 });
 
-test("exposes exactly one accessible choice when a custom label wraps the core chip", () => {
+test("exposes exactly one accessible choice with a custom label on the core chip", () => {
   render(
     <JourneyChoice
       accessibilityLabel="亲吻：到时决定"
@@ -82,22 +82,27 @@ test("exposes exactly one accessible choice when a custom label wraps the core c
   expect(screen.queryByRole("radio", { name: "到时决定" })).toBeNull();
 });
 
-test("keeps one accessible choice with busy state while an update is pending", async () => {
+test("keeps the same visible choice with one busy message while an update is pending", async () => {
   const pending = deferred<void>();
   render(
     <JourneyChoice label="当时再决定" onSelect={() => pending.promise} selected={false} />
   );
 
-  fireEvent.press(screen.getByRole("checkbox", { name: "当时再决定" }));
+  const choice = screen.getByRole("checkbox", { name: "当时再决定" });
+  fireEvent.press(choice);
 
   expect(screen.getAllByRole("checkbox")).toHaveLength(1);
+  expect(screen.getByRole("checkbox")).toBe(choice);
+  expect(screen.getByText("当时再决定")).toBeTruthy();
+  expect(screen.getAllByText("正在更新", { includeHiddenElements: true })).toHaveLength(1);
+  expect(screen.queryByText("不可用", { includeHiddenElements: true })).toBeNull();
   expect(screen.getByRole("checkbox", { name: "当时再决定" }).props.accessibilityState)
     .toEqual(expect.objectContaining({ busy: true, checked: false, disabled: true }));
 
   await act(async () => pending.resolve());
 });
 
-test("gives the custom-label adapter a non-color focus indicator", () => {
+test("gives a custom-labelled chip a non-color focus indicator", () => {
   render(
     <JourneyChoice
       accessibilityLabel="亲吻：期待"
@@ -118,7 +123,7 @@ test("gives the custom-label adapter a non-color focus indicator", () => {
   });
 });
 
-test("removes the custom adapter's pressed scale when iOS reduced motion is active", () => {
+test("keeps the custom-labelled chip static when iOS reduced motion is active", () => {
   render(
     <JourneyChoice
       accessibilityLabel="亲吻：期待"

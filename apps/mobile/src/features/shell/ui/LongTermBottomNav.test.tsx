@@ -71,6 +71,20 @@ test("renders only the supplied main tab destinations", () => {
   expect(screen.queryByRole("tab", { name: "练习" })).toBeNull();
 });
 
+test("shows focus and press feedback without switching tabs until release", () => {
+  const navigate = jest.fn();
+  render(<LongTermBottomNav activeTab="journal" navigate={navigate} />);
+  const tab = screen.getByRole("tab", { name: "房间" });
+  fireEvent(tab, "focus");
+  expect(tab).toHaveStyle({ outlineWidth: darkTheme.border.focusWidth, outlineColor: darkTheme.color.focus });
+  fireEvent(tab, "blur");
+  expect(tab).toHaveStyle({ outlineWidth: 0 });
+  fireEvent(tab, "responderGrant", { nativeEvent: {}, persist: jest.fn() });
+  expect(tab).toHaveStyle({ backgroundColor: darkTheme.color.surfacePressed });
+  expect(screen.getByRole("tab", { name: "内界手记", selected: true })).toBeTruthy();
+  expect(navigate).not.toHaveBeenCalled();
+});
+
 test("keeps all current destinations visible but inert while journey navigation is locked", () => {
   const navigate = jest.fn();
   render(<LongTermBottomNav disabled navigate={navigate} />);

@@ -26,12 +26,12 @@ export function ErrorState({ title, message, actionLabel, onAction }: ErrorState
       style={{
         alignItems: "center",
         backgroundColor: theme.color.dangerSurface,
-        borderColor: theme.color.danger,
+        borderColor: theme.color.safetyMuted,
         borderCurve: "continuous",
         borderRadius: theme.radius.lg,
         borderWidth: theme.border.width,
-        gap: theme.space.lg,
-        padding: theme.space.lg,
+        gap: theme.space.md,
+        padding: theme.space.card,
       }}
     >
       <View
@@ -40,7 +40,7 @@ export function ErrorState({ title, message, actionLabel, onAction }: ErrorState
         <Text
           selectable
           accessibilityRole="header"
-          style={{ color: theme.color.danger, ...theme.typography.heading }}
+          style={{ color: theme.color.error, ...theme.typography.heading, textAlign: "center" }}
         >
           {title}
         </Text>
@@ -61,24 +61,25 @@ export function ErrorState({ title, message, actionLabel, onAction }: ErrorState
           onBlur={() => setActionFocused(false)}
           onFocus={() => setActionFocused(true)}
           onPress={onAction}
-          style={{
+          style={({ pressed }) => ({
             alignItems: "center",
-            backgroundColor: theme.color.surface,
-            borderColor: theme.color.danger,
+            backgroundColor: pressed ? theme.color.surfacePressed : theme.color.surface,
+            borderColor: theme.color.safetyMuted,
             borderCurve: "continuous",
             borderRadius: theme.radius.md,
             borderWidth: theme.border.width,
             justifyContent: "center",
+            maxWidth: "100%",
             minHeight: theme.size.minimumTouchTarget,
             minWidth: theme.size.minimumTouchTarget,
             outlineColor: actionFocused ? theme.color.focus : "transparent",
-            outlineOffset: theme.border.focusWidth,
+            outlineOffset: theme.border.focusOffset,
             outlineStyle: "solid",
             outlineWidth: actionFocused ? theme.border.focusWidth : 0,
             paddingHorizontal: theme.space.lg,
-          }}
+          })}
         >
-          <Text style={{ color: theme.color.text, ...theme.typography.label }}>{actionLabel}</Text>
+          <Text style={{ color: theme.color.text, ...theme.typography.button, textAlign: "center" }}>{actionLabel}</Text>
         </Pressable>
       ) : null}
     </View>

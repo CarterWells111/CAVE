@@ -130,6 +130,16 @@ test("wires the real tab viewport measurement while keeping scroll disabled", ()
   expect(ReactNative.StyleSheet.flatten(screen.getByTestId("welcome-brand-names").props.style).flexDirection).toBe("row");
 });
 
+test("keeps the action reachable when large text or a short viewport causes overflow", () => {
+  render(<HomeRoute />);
+  const scroll = screen.getByTestId("first-run-home-scroll");
+  fireEvent(scroll, "layout", { nativeEvent: { layout: { height: 400, width: 320 } } });
+  fireEvent(scroll, "contentSizeChange", 320, 530);
+  expect(scroll.props.scrollEnabled).toBe(true);
+  fireEvent(scroll, "contentSizeChange", 320, 400);
+  expect(scroll.props.scrollEnabled).toBe(false);
+});
+
 test("keeps the first-entry brand page below the same device top inset as the journey route", () => {
   render(
     <SafeAreaProvider initialMetrics={{

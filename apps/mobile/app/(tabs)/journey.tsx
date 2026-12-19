@@ -1,6 +1,5 @@
 import { useRouter } from "expo-router";
-import { useState } from "react";
-import { Text, useWindowDimensions, View } from "react-native";
+import { Text, View } from "react-native";
 
 import { useTheme } from "../../src/core/design/theme-provider";
 import { TextAction } from "../../src/core/ui/text-action";
@@ -8,8 +7,7 @@ import { Screen } from "../../src/core/ui/Screen";
 import { useAccountProfile } from "../../src/features/account/runtime/AccountProfileProvider";
 import { getResumePath } from "../../src/features/journey/application/journey-navigation";
 import { type JourneyRuntimeContextValue, useOptionalJourneyRuntime } from "../../src/features/journey/runtime/JourneyRuntimeProvider";
-import { WelcomePage } from "../../src/features/journey/ui/pages/WelcomePage";
-import { resolveFirstRunLayout } from "../../src/features/journey/ui/first-run-layout";
+import { WelcomeScreen } from "../../src/features/journey/ui/pages/WelcomePage";
 import { HomeScreen } from "../../src/features/shell/ui/HomeScreen";
 import { useJourneyMapAccess } from "../../src/features/shell/ui/use-journey-map-access";
 
@@ -20,13 +18,6 @@ export default function HomeRoute() {
 
 function FirstRunHomeRoute({ runtime }: { runtime: JourneyRuntimeContextValue | null }) {
   const router = useRouter();
-  const { fontScale, height, width } = useWindowDimensions();
-  const [viewport, setViewport] = useState<{ height: number; width: number } | null>(null);
-  const layout = resolveFirstRunLayout({
-    fontScale,
-    height: viewport?.height ?? height,
-    width: viewport?.width ?? width,
-  });
   const snapshot = runtime?.snapshot ?? null;
   const resumeAvailable = snapshot?.ageConfirmed === true;
   const resume = () => {
@@ -38,26 +29,13 @@ function FirstRunHomeRoute({ runtime }: { runtime: JourneyRuntimeContextValue | 
   };
 
   return (
-    <Screen
-      alwaysBounceVertical={false}
-      contentContainerStyle={{ paddingVertical: layout.screenPaddingVertical }}
-      contentSafeAreaTop
-      onLayout={({ nativeEvent }) => setViewport({
-        height: nativeEvent.layout.height,
-        width: nativeEvent.layout.width,
-      })}
-      scrollEnabled={false}
+    <WelcomeScreen
       testID="first-run-home-scroll"
-    >
-      <WelcomePage
-        brandPaddingTop={layout.brandPaddingTop}
-        layout={layout.brandLayout}
-        onOpenSettings={() => router.push("/settings")}
-        onResume={resume}
-        onStart={() => router.push("/journey/adult-gate")}
-        resumeAvailable={resumeAvailable}
-      />
-    </Screen>
+      onOpenSettings={() => router.push("/settings")}
+      onResume={resume}
+      onStart={() => router.push("/journey/adult-gate")}
+      resumeAvailable={resumeAvailable}
+    />
   );
 }
 

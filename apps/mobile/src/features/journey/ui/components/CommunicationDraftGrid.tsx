@@ -226,7 +226,7 @@ export function CommunicationDraftGrid({ dense = false, disabled = false, onEdit
             {editingError}
           </Text>
         ) : null}
-        <Button label={saving ? "正在保存编辑…" : "保存编辑"} loading={saving} onPress={() => { void saveEdit(); }} />
+        <Button label="保存编辑" loadingLabel="正在保存编辑…" loading={saving} onPress={() => { void saveEdit(); }} />
         <SecondaryButton disabled={saving} label="取消" onPress={closeEditor} />
       </BottomSheet>
     </>

@@ -11,10 +11,11 @@ import {
 import { Text, View } from "react-native";
 
 import { InMemoryAppearancePreferencesRepository } from "../../../core/design/appearance-preferences";
-import { ThemeProvider } from "../../../core/design/theme-provider";
+import { ThemeProvider, useTheme } from "../../../core/design/theme-provider";
 import { DatabaseRecoveryRequiredError } from "../../../core/storage/database";
 import { Button } from "../../../core/ui/Button";
 import { ErrorState } from "../../../core/ui/ErrorState";
+import { Screen } from "../../../core/ui/Screen";
 import { SecondaryButton } from "../../../core/ui/secondary-button";
 import { StartupScreen } from "../../../core/ui/StartupScreen";
 import { useOptionalAccountPreferences } from "../../account/runtime/AccountPreferencesProvider";
@@ -76,12 +77,13 @@ const publicAppearancePreferences = new InMemoryAppearancePreferencesRepository(
 class DraftRecoveryRequiredError extends Error {}
 
 function DraftRecoveryScreen({ onReset }: { onReset(): Promise<void> }) {
+  const theme = useTheme();
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
   const inFlight = useRef(false);
   return <View style={{ gap: 16 }}>
     <ErrorState title="本机旅程需要恢复" message="当前本机草稿版本无法继续使用。重置后可以安全重新开始。" />
-    {failed ? <Text accessibilityRole="alert">重置失败，请重试。</Text> : null}
+    {failed ? <Text accessibilityRole="alert" style={{ ...theme.typography.body, color: theme.color.danger }}>重置失败，请重试。</Text> : null}
     <Button label="重置本机旅程" loading={pending} onPress={() => {
       if (inFlight.current) return;
       inFlight.current = true;
@@ -176,6 +178,12 @@ function PublicBoundary({ children }: PropsWithChildren) {
   );
 }
 
+function RecoveryBoundary({ children }: PropsWithChildren) {
+  return <PublicBoundary>
+    <Screen contentSafeAreaTop contentContainerStyle={{ justifyContent: "center" }}>{children}</Screen>
+  </PublicBoundary>;
+}
+
 function RecoveryDeleteScreen({
   mode,
   onDelete
@@ -184,11 +192,12 @@ function RecoveryDeleteScreen({
   onDelete(): Promise<void>;
 }) {
   const [confirming, setConfirming] = useState(false);
+  const theme = useTheme();
 
   if (mode === "deleting") {
     return (
       <View accessibilityLiveRegion="assertive">
-        <Text accessibilityRole="alert">正在删除本机数据…</Text>
+        <Text accessibilityRole="alert" style={{ ...theme.typography.body, color: theme.color.text }}>正在删除本机数据…</Text>
       </View>
     );
   }
@@ -213,7 +222,7 @@ function RecoveryDeleteScreen({
       />
       {confirming ? (
         <>
-          <Text accessibilityRole="alert">
+          <Text accessibilityRole="alert" style={{ ...theme.typography.body, color: theme.color.danger }}>
             请再次确认：全部本机数据会被删除，并且无法恢复。
           </Text>
           <Button
@@ -263,6 +272,8 @@ export function JourneyRuntimeProvider({
   const [runtimeAttempt, setRuntimeAttempt] = useState(0);
   const createRuntimeRef = useRef(createRuntime);
   const runtimePromiseRef = useRef<Promise<JourneyRuntime> | null>(null);
+  // Only the first reconciliation may reuse the draft read for legacy preferences.
+  const restoredAtStartup = useRef<JourneyRuntime | null>(null);
   const adultConfirmationRef = useRef<Promise<void> | null>(null);
   const deletionPromiseRef = useRef<Promise<void> | null>(null);
 
@@ -316,6 +327,7 @@ export function JourneyRuntimeProvider({
   }, []);
 
   useEffect(() => {
+    restoredAtStartup.current = null;
     runtimePromiseRef.current ??= Promise.resolve().then(createRuntimeRef.current);
     const runtimePromise = runtimePromiseRef.current;
     let active = true;
@@ -339,6 +351,7 @@ export function JourneyRuntimeProvider({
           if (deletionPending) await accountPreferences.clear();
         }
         if (active) {
+          if (accountPreferences !== null && declared && !deletionPending) restoredAtStartup.current = runtime;
           setState({ status: accountPreferences === null && declared && !deletionPending ? "authorized" : "public", runtime });
         }
       } catch (error) {
@@ -384,6 +397,8 @@ export function JourneyRuntimeProvider({
     const isCurrent = () => active && deletionPromiseRef.current === null;
     const operation = preferenceOperations.current.then(async () => {
       if (!isCurrent()) return;
+      const alreadyRestored = restoredAtStartup.current === preferenceRuntime;
+      restoredAtStartup.current = null;
       if (!preferenceAdult) {
         await preferenceRuntime.adultDeclaration.deleteAdultDeclaration();
         await preferenceRuntime.service.applyAccountPreferences({ ageConfirmed: false, addressPreference: preferencesRef.current!.preferences.addressPreference });
@@ -391,8 +406,10 @@ export function JourneyRuntimeProvider({
         return;
       }
       if (await preferenceRuntime.adultDeclaration.hasPendingLocalDataDeletion()) return;
-      const recovery = await preferenceRuntime.service.initialize();
-      if (recovery !== "ready") throw new DraftRecoveryRequiredError();
+      if (!alreadyRestored) {
+        const recovery = await preferenceRuntime.service.initialize();
+        if (recovery !== "ready") throw new DraftRecoveryRequiredError();
+      }
       if (!isCurrent()) return;
       if (preferenceRuntime.service.getSnapshot() !== null || await preferenceRuntime.shellState.load() === null) {
         await preferenceRuntime.service.confirmAdult();
@@ -459,18 +476,14 @@ export function JourneyRuntimeProvider({
   }
   if (state.status === "error") {
     return (
-      <PublicBoundary>
-        <View accessibilityRole="alert" style={{ gap: 16 }}>
-          <Text accessibilityRole="header">无法启动旅程运行时</Text>
-          <Text>错误代码：{state.code}</Text>
-          <Button label="重试启动" onPress={retryRuntimeCreation} />
-        </View>
-      </PublicBoundary>
+      <RecoveryBoundary>
+        <ErrorState title="无法启动旅程运行时" message={`错误代码：${state.code}`} actionLabel="重试启动" onAction={retryRuntimeCreation} />
+      </RecoveryBoundary>
     );
   }
   if (state.status === "authorization-error") {
     return (
-      <PublicBoundary>
+      <RecoveryBoundary>
         <AuthorizationErrorScreen
           onRetry={() => {
             if (preferencesRef.current !== null) {
@@ -480,7 +493,7 @@ export function JourneyRuntimeProvider({
             } else void setAuthorizationFromMarker(state.runtime).catch(() => undefined);
           }}
         />
-      </PublicBoundary>
+      </RecoveryBoundary>
     );
   }
   if (
@@ -492,27 +505,27 @@ export function JourneyRuntimeProvider({
       ? "recovery"
       : state.status === "deleting" ? "deleting" : "error";
     return (
-      <PublicBoundary>
+      <RecoveryBoundary>
         <RecoveryDeleteScreen
           mode={mode}
           onDelete={() => deleteRuntimeData(state.runtime)}
         />
-      </PublicBoundary>
+      </RecoveryBoundary>
     );
   }
 
   if (state.status === "draft-recovery-required") {
-    return <PublicBoundary>
+    return <RecoveryBoundary>
       <DraftRecoveryScreen onReset={async () => {
         await state.runtime.service.resetJourney();
         setState({ status: "loading" });
         setRuntimeAttempt((attempt) => attempt + 1);
       }} />
-    </PublicBoundary>;
+    </RecoveryBoundary>;
   }
 
   if (!hasPresentedHome && preferences?.error) {
-    return <PublicBoundary><AuthorizationErrorScreen onRetry={preferences.retry} /></PublicBoundary>;
+    return <RecoveryBoundary><AuthorizationErrorScreen onRetry={preferences.retry} /></RecoveryBoundary>;
   }
   if (!hasPresentedHome && !startupReady) return <StartupScreen />;
 

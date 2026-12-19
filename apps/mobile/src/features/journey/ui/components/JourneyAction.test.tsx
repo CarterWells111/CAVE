@@ -91,7 +91,7 @@ test("maps selected role and caller state while keeping a visible non-color mark
   fireEvent(action, "focus");
   expect(action.props.style.outlineColor).toBe(theme.color.focus);
   expect(action.props.style.outlineWidth).toBe(theme.border.focusWidth);
-  expect(screen.getByText("✓ 已选中")).toBeTruthy();
+  expect(screen.getAllByText("✓ 已选中", { includeHiddenElements: true })).toHaveLength(1);
 });
 
 test("uses a generic safe error without exposing a rejected promise", async () => {
@@ -125,6 +125,7 @@ test("keeps the core loading treatment while exposing busy and disabled semantic
     expect.objectContaining({ disabled: false, loading: true })
   );
   const action = screen.getByRole("button", { name: "正在保存…" });
+  expect(screen.queryByText("加载中")).toBeNull();
   expect(action).toHaveProp(
     "accessibilityState",
     expect.objectContaining({ busy: true, disabled: true })
@@ -258,6 +259,7 @@ test("compact secondary actions retain the async lock and visible retry error", 
   render(<JourneyAction compact label="暂不查看" loadingLabel="正在记录…" errorMessage="记录失败，请重试。" onAction={onAction} />);
   fireEvent.press(screen.getByRole("button", { name: "暂不查看" }));
   const busy = screen.getByRole("button", { name: "正在记录…" });
+  expect(screen.queryByText("加载中")).toBeNull();
   expect(busy).toBeDisabled();
   fireEvent.press(busy);
   expect(onAction).toHaveBeenCalledTimes(1);

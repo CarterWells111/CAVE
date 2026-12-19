@@ -1,8 +1,9 @@
-import { Stack } from "expo-router";
+import { DarkTheme, DefaultTheme, Stack, ThemeProvider as NavigationThemeProvider } from "expo-router";
 import Constants from "expo-constants";
 import { type PropsWithChildren, useMemo } from "react";
 
 import { MotionPreferencesProvider } from "../src/core/design/motion-preferences";
+import { useTheme } from "../src/core/design/theme-provider";
 import { AccountProfileProvider } from "../src/features/account/runtime/AccountProfileProvider";
 import { AccountPreferencesProvider } from "../src/features/account/runtime/AccountPreferencesProvider";
 import { AuthProvider } from "../src/features/auth/runtime/AuthProvider";
@@ -36,12 +37,31 @@ function AuthBoundary({ children }: PropsWithChildren) {
   );
 }
 
+function AppNavigator() {
+  const { color, name } = useTheme();
+  const navigationTheme = useMemo(() => {
+    const base = name === "dark" ? DarkTheme : DefaultTheme;
+    return {
+      ...base,
+      colors: {
+        ...base.colors, background: color.background, card: color.surface, text: color.text,
+        border: color.border, primary: color.primary, notification: color.danger,
+      },
+    };
+  }, [color, name]);
+  return (
+    <NavigationThemeProvider value={navigationTheme}>
+      <Stack screenOptions={{ headerShown: false }} />
+    </NavigationThemeProvider>
+  );
+}
+
 export default function RootLayout() {
   return (
     <MotionPreferencesProvider>
       <AcceptanceBoundary>
         <AuthBoundary>
-          <Stack screenOptions={{ headerShown: false }} />
+          <AppNavigator />
         </AuthBoundary>
       </AcceptanceBoundary>
     </MotionPreferencesProvider>

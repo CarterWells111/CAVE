@@ -1,9 +1,10 @@
 import { useRouter } from "expo-router";
-import { type PropsWithChildren, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, type PropsWithChildren, useEffect, useMemo, useRef, useState } from "react";
 import { Text, View } from "react-native";
 
 import { useTheme } from "../../../core/design/theme-provider";
 import { Button } from "../../../core/ui/Button";
+import { LoadingStatus } from "../../../core/ui/LoadingStatus";
 import { Screen } from "../../../core/ui/Screen";
 import { HelpText, PageHeader } from "../../../core/ui/page-header";
 import { useAuth } from "../../auth/runtime/AuthProvider";
@@ -43,7 +44,7 @@ export function RoomAccess({ children, returnTo }: PropsWithChildren<{ returnTo:
   const theme = useTheme();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState(false);
-  if (adult.status === "authorized" && auth.status === "signedIn") return children;
+  if (adult.status === "authorized" && auth.status === "signedIn") return <Fragment key={auth.accountId}>{children}</Fragment>;
   return <Screen contentSafeAreaTop>
     <View style={{ gap: theme.space.md }}>
       <PageHeader title="双人房间" help={<HelpText>双人房间需要每位参与者自行声明成年，并使用自己的账号登录。完成后会回到当前房间入口。</HelpText>} />
@@ -55,9 +56,9 @@ export function RoomAccess({ children, returnTo }: PropsWithChildren<{ returnTo:
         }} />
       </> : <>
         <Text selectable style={{ ...theme.typography.body, color: theme.color.textSecondary }}>每位参与者都要使用自己的账号登录。登录后会回到当前房间入口。</Text>
-        {auth.status === "loading" ? <Text>正在检查账号…</Text> : <Button label="登录后继续" onPress={() => router.push({ pathname: "/auth/email", params: { returnTo } })} />}
+        {auth.status === "loading" ? <LoadingStatus message="正在检查账号…" /> : <Button label="登录后继续" onPress={() => router.push({ pathname: "/auth/email", params: { returnTo } })} />}
       </>}
-      {error ? <Text accessibilityRole="alert" selectable>确认失败，请重试。</Text> : null}
+      {error ? <Text accessibilityRole="alert" selectable style={{ ...theme.typography.body, color: theme.color.danger }}>确认失败，请重试。</Text> : null}
     </View>
   </Screen>;
 }

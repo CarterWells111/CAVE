@@ -7,6 +7,7 @@ import { ErrorState } from "../../../core/ui/ErrorState";
 import { HelpText, PageHeader } from "../../../core/ui/page-header";
 import { TextAction } from "../../../core/ui/text-action";
 import { Screen } from "../../../core/ui/Screen";
+import { JournalLoadingScreen } from "./JournalLoadingScreen";
 import type { JournalService } from "../application/journal-service";
 import type { JournalEntry, JournalRecord } from "../domain/journal-record";
 import { formatJournalDate } from "../domain/journal-date";
@@ -71,7 +72,7 @@ export function JournalDetailScreen({ id, service, onAdd, onBack, onDeleted, onE
     /></Screen>;
   }
   if (failed) return <Screen><PageHeader title="内界手记" onBack={onBack} backLabel="返回手记列表" /><ErrorState title="无法打开这条手记" message="它可能已经被删除，或本机存储暂时不可用。" actionLabel="重试" onAction={load} /></Screen>;
-  if (value === null || value.record.id !== id || value.service !== service) return <Screen><Text accessibilityLiveRegion="polite" style={{ ...theme.typography.body, color: theme.color.text }}>正在读取本机手记…</Text></Screen>;
+  if (value === null || value.record.id !== id || value.service !== service) return <JournalLoadingScreen message="正在读取本机手记…" />;
   const { record, entries, revisions } = value;
   const deleteRecord = () => Alert.alert("永久删除这条记录？", "删除后无法恢复。", [
     { text: "取消", style: "cancel" },

@@ -27,7 +27,7 @@ export function StatusBanner({
     StatusVariant,
     { backgroundColor: string; icon: string; tone: string }
   > = {
-    info: { backgroundColor: theme.color.surfaceMuted, icon: "ⓘ", tone: theme.color.info },
+    info: { backgroundColor: theme.color.surfaceMuted, icon: "ⓘ", tone: theme.color.textSecondary },
     success: { backgroundColor: theme.color.surfaceMuted, icon: "✓", tone: theme.color.success },
     warning: { backgroundColor: theme.color.surfaceMuted, icon: "!", tone: theme.color.warning },
     error: { backgroundColor: theme.color.dangerSurface, icon: "×", tone: theme.color.error },
@@ -46,11 +46,13 @@ export function StatusBanner({
     <View
       style={{
         backgroundColor: presentation.backgroundColor,
-        borderColor: presentation.tone,
+        borderColor: isError ? theme.color.safetyMuted : theme.color.borderSoft,
+        borderCurve: "continuous",
         borderRadius: theme.radius.md,
         borderWidth: theme.border.width,
         gap: theme.space.sm,
-        padding: theme.space.md
+        paddingHorizontal: theme.space.md,
+        paddingVertical: theme.space.compact
       }}
       testID={testID}
     >
@@ -62,7 +64,7 @@ export function StatusBanner({
         style={{ alignItems: "flex-start", flexDirection: "row", gap: theme.space.sm }}
       >
         <Text
-          style={{ ...theme.typography.heading, color: presentation.tone }}
+          style={{ ...theme.typography.heading, color: presentation.tone, minWidth: theme.size.icon, textAlign: "center" }}
         >
           {presentation.icon}
         </Text>
@@ -82,14 +84,16 @@ export function StatusBanner({
             alignSelf: "flex-start",
             backgroundColor: pressed ? theme.color.surfacePressed : theme.color.surface,
             borderColor: theme.color.interactiveBorder,
+            borderCurve: "continuous",
             borderRadius: theme.radius.md,
             borderWidth: theme.border.width,
             justifyContent: "center",
+            maxWidth: "100%",
             minHeight: theme.size.minimumTouchTarget,
             minWidth: theme.size.minimumTouchTarget,
             opacity: pressed ? 0.82 : 1,
             outlineColor: theme.color.focus,
-            outlineOffset: theme.space.xs,
+            outlineOffset: theme.border.focusOffset,
             outlineWidth: actionFocused ? theme.border.focusWidth : 0,
             paddingHorizontal: theme.space.md
           })}

@@ -1,22 +1,19 @@
 import { createRequire } from "node:module";
-import { readdirSync } from "node:fs";
-import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-const virtualStore = join(import.meta.dirname, "..", "node_modules", ".pnpm");
-const packageDirectory = readdirSync(virtualStore).find(
-  (name) => name.startsWith("node-forge@1.4.0") && name.includes("patch_hash"),
-);
+const mobileRequire = createRequire(new URL("../apps/mobile/package.json", import.meta.url));
+const expoRequire = createRequire(mobileRequire.resolve("expo/package.json"));
+const cliRequire = createRequire(expoRequire.resolve("@expo/cli/package.json"));
+const forge = cliRequire("node-forge");
 
-if (!packageDirectory) throw new Error("patched node-forge@1.4.0 is not installed");
+describe("Expo CLI node-forge RSA verification", () => {
+  it("uses the upstream fix in the CLI and certificate toolchain", () => {
+    const certificates = createRequire(cliRequire.resolve("@expo/code-signing-certificates/package.json"));
+    expect(cliRequire("node-forge/package.json").version).toBe("1.4.1");
+    expect(certificates.resolve("node-forge")).toBe(cliRequire.resolve("node-forge"));
+  });
 
-const requireForge = createRequire(join(
-  virtualStore, packageDirectory, "node_modules", "node-forge", "package.json",
-));
-const forge = requireForge("node-forge");
-
-describe("patched node-forge RSA verification", () => {
   it("accepts a valid DigestInfo and rejects an extra nested element", () => {
     const { publicKey, privateKey } = forge.pki.rsa.generateKeyPair({ bits: 1024, e: 0x10001 });
     const digest = forge.md.sha256.create().update("CAVE signing check").digest().getBytes();
