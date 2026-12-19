@@ -21,7 +21,7 @@ describe("audited transitive dependency compatibility", () => {
     const queryStringEntry = routerRequire.resolve("query-string");
     const malformedInput = "%80".repeat(2_000);
 
-    expect(manifest.version).toBe("0.5.0");
+    expect(manifest.version).toBe("0.5.1");
     expect(() => execFileSync(process.execPath, [
       "-e",
       `require(${JSON.stringify(queryStringEntry)}).parse(${JSON.stringify(`value=${malformedInput}`)})`,

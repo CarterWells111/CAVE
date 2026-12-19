@@ -51,9 +51,9 @@ corepack pnpm security:audit
 
 两个精确豁免 `GHSA-w3rx-r6r6-pgpr` 与 `GHSA-5p2g-fcmc-qvqq` 都来自 `react-native -> Metro -> image-size@1.2.1` 的资源构建链，不进入移动端 JavaScript 运行时。上游截至 2026-09-05 仍无修复版本；仓库通过 `patches/image-size@1.2.1.patch` 阻断 ICNS 的零长度条目以及 JXL/HEIF 共用 box 解析器中的零尺寸循环，并由 `tests/image-size-security.test.ts` 在隔离子进程及一秒超时内验证 ICNS 与 JXL 恶意样本终止及合法 JXL 尾框行为。豁免只能与该补丁和测试同时存在；上游发布修复版后应优先升级并同时删除补丁及两个豁免。
 
-`GHSA-86w9-cpqp-85rv` 涉及 Expo CLI 的签名证书工具链中 `node-forge@1.4.0` 的 RSA PKCS#1 v1.5 签名验证。上游截至 2026-10-02 [尚无已发布修复版](https://github.com/advisories/GHSA-86w9-cpqp-85rv)，其[修复 PR](https://github.com/digitalbazaar/forge/pull/1152)仍待合并。仓库采用同一处内层 `DigestAlgorithm` 字段数量校验，保存在 `patches/node-forge@1.4.0.patch`；`tests/node-forge-security.test.ts` 验证合法签名仍可通过、带额外内层元素的签名被拒绝。审计仅对这个精确 GHSA ID 豁免，因为 npm 公告无法识别本地补丁；补丁、锁文件和回归测试必须同时保留。上游发布修复版后应升级并移除补丁与豁免。
+Expo CLI 及其证书工具链统一使用 `node-forge@1.4.1`。仓库已移除旧版本的本地补丁与 `GHSA-86w9-cpqp-85rv` 豁免。`tests/node-forge-security.test.ts` 从实际安装的 Expo CLI 加载依赖，核对两条依赖链使用同一版本并验证签名处理行为。
 
-`decode-uri-component@0.5.0` 与 `uuid@11.1.1` 通过精确 override 消除 `GHSA-vcc3-ghjq-m6fr` 和 `GHSA-w5hq-g745-h8pq`。前者经 Expo Router 进入查询串运行路径；由于安全版改为 ESM 默认导出，而 Expo Router 当前依赖的 `query-string@7.1.3` 和 Jest 29 仍按 CommonJS 加载它，`patches/decode-uri-component@0.5.0.patch` 保持修复算法不变，仅恢复 CommonJS 包装。后者仅经 Expo config-plugins 的 `xcode` 进入 iOS 配置构建链。`tests/dependency-advisory-compatibility.test.ts` 同时验证畸形 URL 有界返回以及 `xcode` 所需的 CommonJS `uuid.v4()` API。
+`decode-uri-component@0.5.1` 与 `uuid@11.1.1` 通过精确 override 消除 `GHSA-vcc3-ghjq-m6fr` 和 `GHSA-w5hq-g745-h8pq`。前者经 Expo Router 进入查询串运行路径；由于安全版改为 ESM 默认导出，而 Expo Router 当前依赖的 `query-string@7.1.3` 和 Jest 29 仍按 CommonJS 加载它，`patches/decode-uri-component@0.5.1.patch` 保持修复算法不变，仅恢复 CommonJS 包装。后者仅经 Expo config-plugins 的 `xcode` 进入 iOS 配置构建链。`tests/dependency-advisory-compatibility.test.ts` 同时验证畸形 URL 有界返回以及 `xcode` 所需的 CommonJS `uuid.v4()` API。
 
 2026-10-07 的四条未豁免公告通过精确 override 修复，覆盖锁文件中的全部调用链：
 
@@ -64,7 +64,7 @@ corepack pnpm security:audit
 | compression | 1.8.2 | [GHSA-vc2v-76pw-4v95](https://github.com/expressjs/compression/security/advisories/GHSA-vc2v-76pw-4v95) |
 | sharp | 0.35.5 | [GHSA-wq5f-xc86-pv6w](https://github.com/lovell/sharp/security/advisories/GHSA-wq5f-xc86-pv6w) |
 
-Sharp override 同时覆盖 Astro 的生产可选依赖和 Miniflare 的开发依赖，平台二进制使用 0.35.5、libvips 包使用 1.3.4。现有六个本地补丁、四条精确 GHSA 豁免、审计启动器和 high 阈值保持原样。
+Sharp override 同时覆盖 Astro 的生产可选依赖和 Miniflare 的开发依赖，平台二进制使用 0.35.5、libvips 包使用 1.3.4。当前工作区保留五个本地补丁和三条精确 GHSA 豁免。审计仍使用 high 阈值。
 
 `tests/production-dependency-compatibility.test.ts` 沿实际调用方解析依赖，验证 React DevTools 所需的普通 editor 参数解析及引用、PostCSS source map 与合法 indexed map、Expo 的 bundle/map gzip 响应与普通路径跳过压缩，以及 Astro 的内存 PNG → WebP 缩放和 Sharp 内置 librsvg 2.63.2。测试使用合成数据和本机 HTTP，不执行 shell 载荷或网络拒绝服务。React DevTools 的发布 bundle 含内嵌解析器，override 更新其声明依赖；这些检查验证安全门禁和当前构建接口兼容，不能据此声称已替换所有内嵌代码或证明生产运行时存在可利用漏洞。
 
@@ -98,4 +98,4 @@ corepack pnpm verify:internal
 `http-cache-semantics` 精确升级到 4.3.0，不增加 [GHSA-ch52-4w7c-c8xp](https://github.com/advisories/GHSA-ch52-4w7c-c8xp) 豁免。公告只列出 <=4.2.0，因此 npm 审计在升级后不再报告它，但实测 4.3.0 仍可复现相同问题；不能单凭审计版本范围认定修复。`patches/http-cache-semantics@4.3.0.patch` 在 evaluateRequest 中复用 maxAge 的安全禁止条件，拒绝 no-store / private / no-cache 及共享 Set-Cookie（未明确允许 public 或 immutable）/ proxy-revalidate 响应绕过重新验证。同一测试通过 Astro 的实际安装链验证安全响应不能被请求 max-stale 绕过，普通 public 新鲜和自然过期缓存仍正常工作。上游真正修复后升级并移除本地补丁。
 
 
-`zod` 4.x 统一使用 4.6.6，修复 [GHSA-mrhx-c7xc-m3w5](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5)。[上游修复](https://github.com/colinhacks/zod/commit/a0ebf970f2d752e5f58527cd2942ff48be4f46bd)在处理集合元素前检查其已有的长度或大小上限。Expo CLI 57.0.32 是锁图中唯一的 Zod 3 消费者；仅对此固定 CLI 版本定向使用 4.6.6，避免将它泛化为所有 Zod 3 消费者的升级。`tests/zod-security.test.ts` 加载实际 CLI 的 DevToolsPlugin 与 MCP schema 模块，验证合法和畸形插件、各类工具输出、可选与严格参数、只读数组及错误消息，并验证有上限集合在遍历元素前拒绝越界输入。本次没有新增审计豁免，也不将该检查解释为对无上限输入的通用资源限制。上游 CLI 自身采用修复版后，应复核并移除这一固定版本 override。
+`zod` 4.x 统一使用 4.6.6，修复 [GHSA-mrhx-c7xc-m3w5](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5)。[上游修复](https://github.com/colinhacks/zod/commit/a0ebf970f2d752e5f58527cd2942ff48be4f46bd)在处理集合元素前检查其已有的长度或大小上限。Expo CLI 57.0.35 已移除对 Zod 3 的直接依赖，仓库也已移除针对旧 CLI 的 override。`tests/zod-security.test.ts` 使用 CLI 的 `@expo/schema-utils` 和插件 schema 验证只读输入、合法与畸形插件、输出和错误消息。MCP 命令测试按新版接口传入移动端的 Zod，验证参数类型、严格模式和 JSON Schema 导出。集合测试验证有上限的输入在遍历前拒绝越界值。

@@ -42,48 +42,51 @@ const plugin = (): Plugin => ({
     ] },
   ] },
 });
-const schemas = cliRequire(join(cliRoot, "build/src/start/server/DevToolsPlugin.schema.js")) as {
-  PluginSchema: Schema<Plugin>;
-  DevToolsPluginOutputSchema: Schema;
+const { validate, ValidationError } = cliRequire("@expo/schema-utils") as {
+  validate(schema: unknown, value: unknown): void;
+  ValidationError: new (...args: never[]) => Error;
 };
-const { createMCPDevToolsExtensionSchema } = cliRequire(join(cliRoot, "build/src/start/server/createMCPDevToolsExtensionSchema.js")) as {
-  createMCPDevToolsExtensionSchema(value: Plugin): Schema;
+const schemas = cliRequire(join(cliRoot, "build/src/start/server/devtools/DevToolsPlugin.schema.js")) as {
+  PluginSchema: unknown;
+  DevToolsPluginOutputSchema: unknown;
+};
+const { createMCPDevToolsExtensionSchema } = cliRequire(join(cliRoot, "build/src/start/server/mcp/createMCPDevToolsExtensionSchema.js")) as {
+  createMCPDevToolsExtensionSchema(value: Plugin, zod: ZodApi): Schema;
 };
 
 describe("patched Zod dependency and Expo CLI compatibility", () => {
   it("uses the published patch for every current consumer without a global Zod3 override or new audit ignore", () => {
     const astroRequire = createRequire(createRequire(new URL("../apps/web/package.json", import.meta.url)).resolve("astro/package.json"));
     for (const consumer of [
-      mobileRequire, cliRequire, astroRequire,
+      mobileRequire, astroRequire,
       createRequire(new URL("../apps/gateway/package.json", import.meta.url)),
       createRequire(new URL("../packages/contracts/package.json", import.meta.url)),
       createRequire(new URL("../packages/content/package.json", import.meta.url)),
     ]) expect(consumer("zod/package.json").version).toBe("4.6.6");
-    expect(cliRequire("./package.json").version).toBe("57.0.32");
+    expect(cliRequire("./package.json").version).toBe("57.0.35");
+    expect(cliRequire("./package.json").dependencies).not.toHaveProperty("zod");
     const workspace = parse(readFileSync(new URL("../pnpm-workspace.yaml", import.meta.url), "utf8")) as {
       overrides: Record<string, string>; auditConfig: { ignoreGhsas: string[] };
     };
     expect(workspace.overrides["zod@>=4 <4.6.6"]).toBe("4.6.6");
-    expect(workspace.overrides["@expo/cli@57.0.32>zod"]).toBe("4.6.6");
+    expect(Object.keys(workspace.overrides).some(key => /^@expo\/cli@.*>zod$/.test(key))).toBe(false);
     expect(workspace.overrides.zod).toBeUndefined();
     expect(workspace.auditConfig.ignoreGhsas).not.toContain("GHSA-mrhx-c7xc-m3w5");
   });
 
   it("preserves actual CLI plugin validation, readonly environments and downstream error messages", () => {
     const valid = plugin();
-    expect(schemas.PluginSchema.parse(valid)).toEqual(valid);
-    expect(Object.isFrozen(schemas.PluginSchema.parse(valid).cliExtensions.commands[0]!.environments)).toBe(true);
+    Object.freeze(valid.cliExtensions.commands[0]!.environments);
+    expect(() => validate(schemas.PluginSchema, valid)).not.toThrow();
+    expect(valid).toEqual(plugin());
     for (const invalid of [
       { ...valid, packageName: "" },
       { ...valid, cliExtensions: { ...valid.cliExtensions, commands: [] } },
       { ...valid, cliExtensions: { ...valid.cliExtensions, commands: [{ name: "inspect", title: "Inspect", environments: ["unknown"] }] } },
     ]) {
-      const result = schemas.PluginSchema.safeParse(invalid);
-      expect(result.success).toBe(false);
-      if (!result.success) {
-        expect(result.error.message).not.toBe("");
-        expect(result.error.issues.map(issue => issue.message).join(", ")).not.toBe("");
-      }
+      const check = () => validate(schemas.PluginSchema, invalid);
+      expect(check).toThrow(ValidationError);
+      expect(check).toThrow(/packageName|cliExtensions/);
     }
   });
 
@@ -93,27 +96,27 @@ describe("patched Zod dependency and Expo CLI compatibility", () => {
       { type: "image", url: "https://example.invalid/image" },
       { type: "audio", url: "https://example.invalid/audio" },
     ];
-    expect(schemas.DevToolsPluginOutputSchema.parse(valid)).toEqual(valid);
+    expect(() => validate(schemas.DevToolsPluginOutputSchema, valid)).not.toThrow();
     for (const invalid of [
       [{ type: "image", url: "not-a-url" }],
       [{ type: "text", text: "Synthetic result", level: "unknown" }],
       [{ type: "video", url: "https://example.invalid/video" }],
     ]) {
-      const result = schemas.DevToolsPluginOutputSchema.safeParse(invalid);
-      expect(result.success).toBe(false);
-      if (!result.success) expect(result.error.issues.map(issue => issue.message).join(", ")).not.toBe("");
+      const check = () => validate(schemas.DevToolsPluginOutputSchema, invalid);
+      expect(check).toThrow(ValidationError);
+      expect(check).toThrow(/url|level|type/);
     }
   });
 
   it("preserves the CLI's strict MCP command schema, typed optional arguments and JSON schema export", () => {
-    const input = createMCPDevToolsExtensionSchema(plugin());
+    const input = createMCPDevToolsExtensionSchema(plugin(), z);
     expect(input.safeParse({ command: "inspect", text: "ok", count: 1, confirmed: true }).success).toBe(true);
     expect(input.safeParse({ command: "inspect" }).success).toBe(true);
     for (const invalid of [{ command: "unknown" }, { command: "inspect", count: "bad" }, { command: "inspect", extra: true }]) {
       expect(input.safeParse(invalid).success).toBe(false);
     }
     expect(z.toJSONSchema(input)).toMatchObject({ additionalProperties: false, required: ["command"] });
-    expect(() => createMCPDevToolsExtensionSchema({ ...plugin(), cliExtensions: { ...plugin().cliExtensions, commands: [] } }))
+    expect(() => createMCPDevToolsExtensionSchema({ ...plugin(), cliExtensions: { ...plugin().cliExtensions, commands: [] } }, z))
       .toThrow("no commands defined");
   });
 });

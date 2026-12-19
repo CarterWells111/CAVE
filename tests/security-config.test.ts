@@ -54,23 +54,23 @@ describe("repository security configuration", () => {
       new URL("../patches/image-size@1.2.1.patch", import.meta.url),
       "utf8"
     );
-    const nodeForgePatch = readFileSync(
-      new URL("../patches/node-forge@1.4.0.patch", import.meta.url),
-      "utf8"
-    );
 
     expect(parsed.overrides).toMatchObject({
-      "decode-uri-component": "0.5.0",
+      "decode-uri-component": "0.5.1",
+      "node-forge@>=1 <1.4.1": "1.4.1",
+      "cross-spawn@>=7 <7.1.1": "7.1.1",
+      "undici@>=8 <9": "8.12.2",
+      "vite@>=8.2.0 <8.2.6": "8.2.6",
+      "ws@>=7 <7.5.14": "7.5.14",
+      "ws@>=8 <8.23.0": "8.23.0",
       postcss: "8.5.26",
       uuid: "11.1.1",
       "http-cache-semantics": "4.3.0",
     });
     expect(workspace).toContain('image-size@1.2.1: "patches/image-size@1.2.1.patch"');
-    expect(workspace).toContain('node-forge@1.4.0: "patches/node-forge@1.4.0.patch"');
     expect(parsed.auditConfig?.ignoreGhsas).toEqual([
       "GHSA-w3rx-r6r6-pgpr",
       "GHSA-5p2g-fcmc-qvqq",
-      "GHSA-86w9-cpqp-85rv",
       "GHSA-vfj7-8cjw-p6xm",
     ]);
     expect(workspace).toContain('braces@3.0.3: "patches/braces@3.0.3.patch"');
@@ -80,7 +80,6 @@ describe("repository security configuration", () => {
     expect(workspace).not.toContain("ignoreUnfixable");
     expect(imageSizePatch).toContain("box.size <= 0");
     expect(imageSizePatch).toContain("imageHeader[1] <= 0");
-    expect(nodeForgePatch).toContain("obj.value[0].value.length");
   });
 
   it("allows only the three audited native postinstall packages with exact booleans", () => {
