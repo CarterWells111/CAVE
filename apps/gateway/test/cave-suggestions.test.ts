@@ -18,6 +18,39 @@ const prompt = "角色指令不得回显。这段文字仅供测试，不能出�
 const valid = ["有没有自然一点的沟通开场白？", "怎么确认彼此的期待？", "能举个具体的例子吗？"];
 const choose = (raw: unknown) => selectSuggestions(chat, reply, raw, prompt);
 
+it("rejects implied assistant prompts but keeps short user turns", () => {
+  const good = ["如果期待不一样呢？", "能陪我练一次沟通吗？", "怎么确认彼此的期待？"];
+  expect(choose(good)).toEqual(good);
+  const request = "能帮我梳理一下期待吗？";
+  expect(choose([request, ...good.slice(0, 2)])).toEqual([request, ...good.slice(0, 2)]);
+  for (const bad of ["准备好沟通了吗？", "需要帮忙梳理期待吗？", "先试着说说自己的期待，好吗？",
+    "想从哪方面聊沟通？", "要不要一起看看怎么沟通？", "用户该怎么表达期待？"]) {
+    expect(choose([bad, ...good.slice(1)]), bad).toEqual([...good.slice(1), fallbackSuggestions(chat, reply)[0]]);
+  }
+});
+
+it("lets a sigh lead to three low-pressure requests without a repeated keyword", () => {
+  const request = { ...chat, messages: [{ ...initial, content: "唉……" }] };
+  const items = ["我想慢慢说", "你能先听我说吗？", "让我缓一缓吧"];
+  expect(selectSuggestions(request, "我在。", items, prompt)).toEqual(items);
+  expect(selectSuggestions(request, "我在。", ["能陪我准备面试吗？", ...items.slice(1)], prompt))
+    .not.toContain("能陪我准备面试吗？");
+});
+
+it("treats conversational variants of the same question as one intent", () => {
+  const items = choose(["期待不一样怎么沟通？", "那期待不一样咋沟通呢？", valid[2]]);
+  expect(items).toEqual(["期待不一样怎么沟通？", valid[2], fallbackSuggestions(chat, reply)[0]]);
+});
+
+it("keeps three distinct ways of following up on time alone", () => {
+  const request = { ...chat, messages: [{ ...initial, content: "我想独处，又怕对方觉得我在疏远。" }] };
+  const answer = "可以说清独处的需要，约好之后一起做点什么，让对方知道你在乎。";
+  const items = ["怎么说才不会让对方觉得我在疏远？", "独处完再一起做点什么，怎么约比较自然？", "除了说出来，我还能怎么表达在乎？"];
+  expect(selectSuggestions(request, answer, items, prompt)).toEqual(items);
+  const angles = ["独处多久，怎么跟他商量？", "要是他还是误会呢？", "帮我写句能直接发给他的话吧"];
+  expect(selectSuggestions(request, "解释想独处的原因，也能减少误会。", angles, prompt)).toEqual(angles);
+});
+
 it("keeps boundary education on topic when a warning sign is named", () => {
   const request = { ...chat, messages: [{ ...initial, content: "怎样分辨关系中是否被越界？" }] };
   const result = selectSuggestions(request, "对方威胁你是越界的信号。你不必感到羞耻。", undefined, prompt);

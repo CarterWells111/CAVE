@@ -96,7 +96,13 @@ it("requests next messages only on opt-in and keeps them separate from memory ex
   const result = await send({ ...chat, includeSuggestions: true }, signal);
   expect(result).toMatchObject({ status: "ok", message: reply, references: [ref], suggestions });
   expect(complete).toHaveBeenCalledOnce();
-  expect(complete.mock.calls[0]![0]).toContain("suggestions");
+  const prompt = complete.mock.calls[0]![0];
+  expect(prompt).toContain("suggestions");
+  expect(prompt).toContain("贴近用户本轮的语气");
+  expect(prompt).toContain("“我”指用户，“你”指助手");
+  expect(prompt).toContain("省略主语追问");
+  expect(prompt).toContain("三句从不同角度");
+  expect(prompt).toContain("不要代用户陈述经历");
   expect(JSON.parse(complete.mock.calls[0]![1]).includeSuggestions).toBe(true);
   expect(validateMemoryProposal).toHaveBeenCalledWith(proposal, [memory]);
   expect(JSON.stringify(result.proposal)).not.toContain(suggestions[0]);
