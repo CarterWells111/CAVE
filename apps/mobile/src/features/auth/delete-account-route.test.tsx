@@ -2,6 +2,9 @@ import { act, render } from "@testing-library/react-native";
 
 import DeleteAccountRoute from "../../../app/auth/delete-account";
 
+const mockBack = jest.fn();
+const mockReplace = jest.fn();
+let mockHasHistory = false;
 const mockClearCurrentAccount = jest.fn(async () => undefined);
 const mockClearDeletedAccountData = jest.fn(async () => undefined);
 const mockEnsureDeletionCleanup = jest.fn(async () => false);
@@ -24,7 +27,7 @@ let capturedProps: Record<string, unknown> | undefined;
 
 jest.mock("expo-router", () => ({
   Redirect: () => null,
-  useRouter: () => ({ back: jest.fn(), replace: jest.fn() }),
+  useRouter: () => ({ back: mockBack, canGoBack: () => mockHasHistory, replace: mockReplace }),
 }));
 
 jest.mock("./runtime/AuthProvider", () => ({
@@ -48,6 +51,9 @@ jest.mock("./ui/DeleteAccountScreen", () => ({
 
 beforeEach(() => {
   capturedProps = undefined;
+  mockAuth.status = "signedIn";
+  mockAuth.accountId = "account-a";
+  mockHasHistory = false;
   mockDeletionAccountId = "account-a";
   jest.clearAllMocks();
 });
@@ -80,5 +86,27 @@ test("refuses a stale account deletion capability before touching either account
   await expect((capturedProps?.onDeleteAccount as (grant: string, key: string) => Promise<void>)("grant", "key"))
     .rejects.toThrow("account-deletion-unavailable");
   expect(mockClearDeletedAccountData).not.toHaveBeenCalled();
+  expect(mockAuth.deleteAccount).not.toHaveBeenCalled();
+});
+
+test.each(["signedOut", "loading"])("does not expose deletion controls when %s", status => {
+  mockAuth.status = status;
+  render(<DeleteAccountRoute />);
+  expect(capturedProps).toBeUndefined();
+  expect(mockAuth.requestAccountDeletionChallenge).not.toHaveBeenCalled();
+  expect(mockAuth.deleteAccount).not.toHaveBeenCalled();
+});
+
+test.each([true, false])("cancel respects history and safely exits a cold link, history=%s", hasHistory => {
+  mockHasHistory = hasHistory;
+  render(<DeleteAccountRoute />);
+  (capturedProps?.onBack as () => void)();
+  if (hasHistory) {
+    expect(mockBack).toHaveBeenCalledTimes(1);
+    expect(mockReplace).not.toHaveBeenCalled();
+  } else {
+    expect(mockBack).not.toHaveBeenCalled();
+    expect(mockReplace).toHaveBeenCalledWith("/(tabs)");
+  }
   expect(mockAuth.deleteAccount).not.toHaveBeenCalled();
 });

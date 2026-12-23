@@ -26,7 +26,7 @@ export function onboardingHref(
 }
 
 export function hasJourneyOnboarding(draft: JourneyDraft | null | undefined): boolean {
-  return draft?.ageConfirmed === true && draft.addressPreference !== null && draft.prefaceRead;
+  return draft?.ageConfirmed === true && draft.prefaceRead;
 }
 
 export function scenarioResumeHref(draft: JourneyDraft | null): Href {

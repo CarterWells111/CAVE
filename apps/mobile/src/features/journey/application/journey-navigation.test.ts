@@ -130,7 +130,7 @@ test("allows only the persisted progress-jump target after onboarding is complet
   expect(canAccessJourneyPage(welcomed, "reflection")).toBe(false);
   expect(getResumePath(welcomed)).toBe("/journey/final-preparation");
   expect(canAccessJourneyPage({ ...welcomed, prefaceRead: false }, "final-preparation")).toBe(false);
-  expect(canAccessJourneyPage({ ...welcomed, addressPreference: null }, "final-preparation")).toBe(false);
+  expect(canAccessJourneyPage({ ...welcomed, addressPreference: null }, "final-preparation")).toBe(true);
   expect(canAccessJourneyPage({ ...welcomed, ageConfirmed: false }, "final-preparation")).toBe(false);
 });
 

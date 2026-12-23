@@ -22,10 +22,10 @@ test.each(["dark", "light"] as const)("paints the whole login page and inputs us
   await repository.save(mode);
   const theme = mode === "dark" ? darkTheme : lightTheme;
   render(<ThemeProvider repository={repository}><EmailAuthScreen
-    adultAuthorized onBack={jest.fn()} onDeleteAccount={jest.fn()} onLogout={jest.fn()}
+    onBack={jest.fn()} onSettings={jest.fn()}
     onRequestEmail={jest.fn(async () => challenge)} onVerifyCode={jest.fn()} status="signedOut"
   /></ThemeProvider>);
-  await screen.findByLabelText("邮箱地址");
+  await screen.findByLabelText("邮箱地址", {}, { timeout: 5000 });
   expect(StyleSheet.flatten(screen.UNSAFE_getByType(ScrollView).props.style)).toEqual(expect.objectContaining({ backgroundColor: theme.color.background, flex: 1 }));
   expect(screen.getByLabelText("邮箱地址")).toHaveStyle({ backgroundColor: theme.color.surface, color: theme.color.text });
   expect(screen.getByLabelText("邮箱地址")).toHaveProp("keyboardAppearance", mode);
@@ -38,10 +38,8 @@ test("explains account sync and private history and completes an email code flow
   const requestEmail = jest.fn(async () => challenge);
   const verifyCode = jest.fn(async () => undefined);
   render(<EmailAuthScreen
-    adultAuthorized
     onBack={jest.fn()}
-    onDeleteAccount={jest.fn()}
-    onLogout={jest.fn()}
+    onSettings={jest.fn()}
     onRequestEmail={requestEmail}
     onVerifyCode={verifyCode}
     status="signedOut"
@@ -67,10 +65,8 @@ test("verifies the normalized email snapshot that started the challenge", async 
   const requestEmail = jest.fn(() => requested.promise);
   const verifyCode = jest.fn(async () => undefined);
   render(<EmailAuthScreen
-    adultAuthorized
     onBack={jest.fn()}
-    onDeleteAccount={jest.fn()}
-    onLogout={jest.fn()}
+    onSettings={jest.fn()}
     onRequestEmail={requestEmail}
     onVerifyCode={verifyCode}
     status="signedOut"
@@ -107,10 +103,8 @@ test("development diagnostics omit private messages and arbitrary input", async 
     token: privateToken,
   });
   render(<EmailAuthScreen
-    adultAuthorized
     onBack={jest.fn()}
-    onDeleteAccount={jest.fn()}
-    onLogout={jest.fn()}
+    onSettings={jest.fn()}
     onRequestEmail={jest.fn(async () => { throw failure; })}
     onVerifyCode={jest.fn()}
     status="signedOut"
@@ -140,10 +134,8 @@ test.each([
 ])("shows an actionable message for authentication failure %#", async (failure, message) => {
   const warning = jest.spyOn(console, "warn").mockImplementation(() => undefined);
   render(<EmailAuthScreen
-    adultAuthorized
     onBack={jest.fn()}
-    onDeleteAccount={jest.fn()}
-    onLogout={jest.fn()}
+    onSettings={jest.fn()}
     onRequestEmail={jest.fn(async () => { throw failure; })}
     onVerifyCode={jest.fn()}
     status="signedOut"
@@ -163,13 +155,9 @@ function deferredChallenge() {
 }
 
 test("allows email sign-in before adulthood is declared", () => {
-  const onAdultGate = jest.fn();
   render(<EmailAuthScreen
-    adultAuthorized={false}
-    onAdultGate={onAdultGate}
     onBack={jest.fn()}
-    onDeleteAccount={jest.fn()}
-    onLogout={jest.fn()}
+    onSettings={jest.fn()}
     onRequestEmail={jest.fn()}
     onVerifyCode={jest.fn()}
     status="signedOut"
@@ -178,19 +166,18 @@ test("allows email sign-in before adulthood is declared", () => {
   expect(screen.getByLabelText("邮箱地址")).toBeTruthy();
 });
 
-test("offers device logout and separate cloud-account deletion when signed in", () => {
+test.each(["offline", "signedIn"] as const)("links to settings without logout or deletion when %s", status => {
   render(<EmailAuthScreen
-    adultAuthorized
     onBack={jest.fn()}
-    onDeleteAccount={jest.fn()}
-    onLogout={jest.fn()}
+    onSettings={jest.fn()}
     onRequestEmail={jest.fn()}
     onVerifyCode={jest.fn()}
-    status="offline"
+    status={status}
   />);
-  expect(screen.getByText("已登录（当前离线）")).toBeTruthy();
-  expect(screen.getByRole("button", { name: "从这台设备退出登录" })).toBeTruthy();
-  expect(screen.getByRole("button", { name: "删除云端账户" })).toBeTruthy();
+  expect(screen.getByText(status === "offline" ? "已登录（当前离线）" : "已登录")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /退出登录/u })).toBeNull();
+  expect(screen.queryByRole("button", { name: /删除/u })).toBeNull();
+  expect(screen.getByRole("button", { name: "前往设置" })).toBeTruthy();
 });
 
 
@@ -205,7 +192,7 @@ test("centers email and code input text and recalibrates the resend countdown on
     return { remove };
   });
   const requestEmail = jest.fn(async () => challenge);
-  const view = render(<EmailAuthScreen adultAuthorized onBack={jest.fn()} onDeleteAccount={jest.fn()} onLogout={jest.fn()}
+  const view = render(<EmailAuthScreen onBack={jest.fn()} onSettings={jest.fn()}
     onRequestEmail={requestEmail} onVerifyCode={jest.fn()} status="signedOut" />);
   expect(screen.getByLabelText("邮箱地址")).toHaveStyle({ paddingVertical: 0, textAlignVertical: "center", includeFontPadding: false });
   fireEvent.changeText(screen.getByLabelText("邮箱地址"), "person@example.com");
@@ -227,7 +214,7 @@ test("centers email and code input text and recalibrates the resend countdown on
 test("logs in with a password without requesting an OTP", async () => {
   const requestEmail = jest.fn();
   const onPasswordLogin = jest.fn(async () => undefined);
-  render(<EmailAuthScreen adultAuthorized onBack={jest.fn()} onDeleteAccount={jest.fn()} onLogout={jest.fn()}
+  render(<EmailAuthScreen onBack={jest.fn()} onSettings={jest.fn()}
     onRequestEmail={requestEmail} onVerifyCode={jest.fn()} onPasswordLogin={onPasswordLogin} status="signedOut" />);
   fireEvent.press(screen.getByRole("button", { name: "密码登录" }));
   fireEvent.changeText(screen.getByLabelText("邮箱地址"), " Person@Example.com ");
@@ -241,7 +228,7 @@ test("logs in with a password without requesting an OTP", async () => {
 test("requires a password for registration and sends it only with the verification submission", async () => {
   const onRegister = jest.fn(async () => undefined);
   const onVerifyCode = jest.fn();
-  render(<EmailAuthScreen adultAuthorized onBack={jest.fn()} onDeleteAccount={jest.fn()} onLogout={jest.fn()}
+  render(<EmailAuthScreen onBack={jest.fn()} onSettings={jest.fn()}
     onRequestEmail={jest.fn(async () => challenge)} onVerifyCode={onVerifyCode} onRegister={onRegister} status="signedOut" />);
   fireEvent.press(screen.getByRole("button", { name: "注册 / 设置初始密码" }));
   fireEvent.changeText(screen.getByLabelText("邮箱地址"), "person@example.com");
@@ -253,4 +240,54 @@ test("requires a password for registration and sends it only with the verificati
   fireEvent.press(screen.getByRole("button", { name: "注册并登录" }));
   await waitFor(() => expect(onRegister).toHaveBeenCalledWith(challenge.challengeId, "123456", "person@example.com", "long password"));
   expect(onVerifyCode).not.toHaveBeenCalled();
+});
+
+test("validates the address, preserves it across modes and clears revealed credentials", () => {
+  const onRequestEmail = jest.fn();
+  render(<EmailAuthScreen onBack={jest.fn()} onSettings={jest.fn()} onRequestEmail={onRequestEmail}
+    onVerifyCode={jest.fn()} status="signedOut" />);
+  const email = screen.getByLabelText("邮箱地址");
+  expect(screen.getByRole("button", { name: "验证码登录", selected: true })).toBeTruthy();
+  fireEvent.changeText(email, "test@");
+  fireEvent(email, "submitEditing");
+  expect(screen.getByRole("alert")).toHaveTextContent(/请检查邮箱格式/u);
+  expect(onRequestEmail).not.toHaveBeenCalled();
+  fireEvent.changeText(email, "person@example.com");
+  expect(screen.queryByRole("alert")).toBeNull();
+  fireEvent.press(screen.getByRole("button", { name: "密码登录" }));
+  expect(screen.getByRole("button", { name: "密码登录", selected: true })).toBeTruthy();
+  fireEvent.changeText(screen.getByLabelText("密码"), "exact password ");
+  fireEvent.press(screen.getByRole("button", { name: "显示密码" }));
+  expect(screen.getByLabelText("密码")).toHaveProp("secureTextEntry", false);
+  fireEvent.press(screen.getByRole("button", { name: "注册 / 设置初始密码" }));
+  expect(screen.getByLabelText("设置密码")).toHaveProp("secureTextEntry", true);
+  expect(screen.getByLabelText("设置密码")).toHaveProp("value", "");
+  fireEvent.press(screen.getByRole("button", { name: "返回登录" }));
+  expect(screen.getByLabelText("邮箱地址")).toHaveProp("value", "person@example.com");
+  expect(screen.queryByLabelText("密码")).toBeNull();
+});
+
+test("keyboard submission accepts a pasted six-digit code and clears stale errors on edit", async () => {
+  jest.spyOn(console, "warn").mockImplementation(() => undefined);
+  const onVerifyCode = jest.fn(async () => { throw new MobileAuthApiError("AUTH_INVALID_CODE", 400); });
+  render(<EmailAuthScreen onBack={jest.fn()} onSettings={jest.fn()} onRequestEmail={async () => challenge}
+    onVerifyCode={onVerifyCode} status="signedOut" />);
+  expect(screen.UNSAFE_getByType(ScrollView).props.automaticallyAdjustKeyboardInsets).toBe(true);
+  fireEvent.changeText(screen.getByLabelText("邮箱地址"), "person@example.com");
+  fireEvent(screen.getByLabelText("邮箱地址"), "submitEditing");
+  const code = await screen.findByLabelText("6 位验证码");
+  fireEvent.changeText(code, "123 456");
+  fireEvent(code, "submitEditing");
+  expect(await screen.findByRole("alert")).toHaveTextContent(/验证码不正确/u);
+  expect(onVerifyCode).toHaveBeenCalledWith(challenge.challengeId, "123456", "person@example.com");
+  fireEvent.changeText(code, "654321");
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("does not offer sign-in before the session is loaded", () => {
+  render(<EmailAuthScreen onBack={jest.fn()} onSettings={jest.fn()} onRequestEmail={jest.fn()}
+    onVerifyCode={jest.fn()} status="loading" />);
+  expect(screen.getByText("正在确认登录状态…")).toBeTruthy();
+  expect(screen.queryByLabelText("邮箱地址")).toBeNull();
+  expect(screen.queryByRole("button", { name: "前往设置" })).toBeNull();
 });

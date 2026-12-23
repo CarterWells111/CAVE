@@ -8,6 +8,8 @@ const ChangesSchema = ValuesSchema.partial().transform((value): PreferenceChange
   ...(value.ageConfirmed === undefined ? {} : { ageConfirmed: value.ageConfirmed }),
   ...(value.addressPreference === undefined ? {} : { addressPreference: value.addressPreference }),
 }));
+// A display fallback is not an explicit guest change to sync on sign-in.
+export const DEFAULT_ADDRESS_PREFERENCE = "妳";
 export const DEFAULT_ACCOUNT_PREFERENCES: AccountPreferences = {
   ageConfirmed: false, addressPreference: null, updatedAt: null, revision: 0,
 };

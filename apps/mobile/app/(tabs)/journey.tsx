@@ -23,7 +23,7 @@ export default function HomeRoute() {
   if (access.status === "onboarding") {
     const snapshot = runtime?.snapshot ?? null;
     const resume = () => {
-      if (snapshot === null || snapshot.addressPreference === null || !snapshot.prefaceRead) {
+      if (snapshot === null || !snapshot.prefaceRead) {
         router.push("/journey/preface");
         return;
       }

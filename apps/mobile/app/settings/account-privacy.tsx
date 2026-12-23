@@ -22,14 +22,6 @@ export default function AccountPrivacyRoute() {
           params: { returnTo: "/(tabs)/profile" },
         })
       }
-      onLogout={
-        auth === null
-          ? undefined
-          : async () => {
-              await auth.logout();
-              router.replace("/settings");
-            }
-      }
       onDeleteAccount={() => router.push("/auth/delete-account")}
       deletion={
         runtime === null && adult.deleteAllData === undefined

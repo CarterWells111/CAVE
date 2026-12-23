@@ -241,7 +241,7 @@ test("replaces the options back action with five progress destinations", async (
 
   fireEvent.press(screen.getByRole("button", { name: "旅程选项" }));
   expect(screen.getByRole("header", { name: "旅程进度" })).toBeTruthy();
-  expect(screen.getByText("完成 18+ 成年确认、称呼和须知后，可以直接前往任意一页。跳过不会自动填写内容。")).toBeTruthy();
+  expect(screen.getByText("完成 18+ 成年确认并阅读须知后，可以直接前往任意一页。跳过不会自动填写内容。")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "返回上一步" })).toBeNull();
   const destinations = [
     "1/5 身体与安全知识（当前页）",

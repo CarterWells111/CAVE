@@ -109,7 +109,7 @@ test("an undeclared legacy draft still starts at the adult declaration", async (
 });
 
 test.each([
-  { addressPreference: null, prefaceRead: true, label: "missing address preference" },
+  { addressPreference: null, prefaceRead: false, label: "default address and unread preface" },
   { addressPreference: "妳" as const, prefaceRead: false, label: "unread preface" },
 ])("a confirmed draft with $label continues to the preface", async ({ addressPreference, prefaceRead }) => {
   const journeyRuntime = runtime();
@@ -127,11 +127,11 @@ test.each([
   view.unmount();
 });
 
-test("a confirmed draft with completed onboarding opens the journey map", async () => {
+test.each([null, "你", "妳"] as const)("a confirmed draft with completed onboarding opens the journey map for %s", async addressPreference => {
   const journeyRuntime = runtime();
   await journeyRuntime.drafts.saveActive({
     ...createJourneyDraft({ id: "resumable", now: "2026-08-28T10:00:00.000Z" }),
-    addressPreference: "妳",
+    addressPreference,
     ageConfirmed: true,
     prefaceRead: true,
   });
@@ -148,7 +148,7 @@ test("preface cannot be opened before the local adult declaration", async () => 
   const view = await openRoute(<PrefaceRoute />, journeyRuntime);
 
   await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith("/journey/welcome"));
-  expect(screen.queryByText("开始前，想告诉你")).toBeNull();
+  expect(screen.queryByText("欢迎来到内界 CAVE")).toBeNull();
   expect(journeyRuntime.service.getSnapshot()).toBeNull();
   view.unmount();
 });
@@ -158,7 +158,7 @@ test("adult declaration creates the local journey and opens the preface", async 
   const view = await openRoute(<AdultGateReadinessProbe />, journeyRuntime);
 
   expect(screen.getByText(/登录后保存到账号/u)).toBeTruthy();
-  expect(screen.getByText(/不收集你的生日或证件/u)).toBeTruthy();
+  expect(screen.getByText(/不收集妳的生日或证件/u)).toBeTruthy();
   fireEvent.press(screen.getByRole("button", { name: "我已年满 18 岁，继续" }));
 
   await waitFor(() => expect(journeyRuntime.service.getSnapshot()).toMatchObject({
@@ -193,7 +193,7 @@ test("adult declaration publishes the confirmed snapshot before the preface rend
     </JourneyRuntimeProvider>,
   );
 
-  expect(await screen.findByText("开始前，想告诉你")).toBeTruthy();
+  expect(await screen.findByText("欢迎来到内界 CAVE")).toBeTruthy();
   expect(mockRouter.replace).not.toHaveBeenCalledWith("/journey/welcome");
   view.unmount();
 });
@@ -291,19 +291,17 @@ test("underage action opens the blocking route without writing a declaration", a
   view.unmount();
 });
 
-test("preface persists the chosen address before the welcome note can complete", async () => {
+test("preface displays the default without saving it and waits for explicit confirmation", async () => {
   const journeyRuntime = runtime();
   await journeyRuntime.service.confirmAdult();
   const originalId = journeyRuntime.service.getSnapshot()?.id;
   const view = await openRoute(<PrefaceRoute />, journeyRuntime);
 
-  expect(await screen.findByRole("header", { name: "开始前，想告诉你" })).toBeTruthy();
-  fireEvent.press(screen.getByRole("radio", { name: "妳｜明确称呼女性，更有书信感。" }));
-  fireEvent.press(screen.getByRole("button", { name: "这样称呼我" }));
-
+  expect(await screen.findByText(/让妳好奇/u)).toBeTruthy();
+  expect(screen.queryAllByRole("radio")).toEqual([]);
   await waitFor(() => expect(journeyRuntime.service.getSnapshot()).toMatchObject({
     id: originalId,
-    addressPreference: "妳",
+    addressPreference: null,
     ageConfirmed: true,
     prefaceRead: false,
     currentPage: "body-knowledge",
@@ -329,6 +327,7 @@ test("an unread persisted preface resumes directly at the welcome note", async (
 
   expect(await screen.findByRole("header", { name: "欢迎来到内界 CAVE" })).toBeTruthy();
   expect(screen.queryAllByRole("radio")).toEqual([]);
+  expect(screen.getByText(/让你好奇/u)).toBeTruthy();
   expect(mockRouter.replace).not.toHaveBeenCalledWith("/(tabs)");
   view.unmount();
 });
@@ -364,82 +363,38 @@ test("a completed preface deep-link navigates to the map exactly once", async ()
   view.unmount();
 });
 
-test("an inconsistent read preface without an address cannot skip the welcome note", async () => {
+test("a confirmed read preface without an explicit address resumes without changing the draft", async () => {
   const journeyRuntime = runtime();
   await journeyRuntime.service.confirmAdult();
   await journeyRuntime.service.dispatch({ type: "set-preface-read", read: true });
   const dispatch = jest.spyOn(journeyRuntime.service, "dispatch");
   const view = await openRoute(<PrefaceRoute />, journeyRuntime);
-
-  expect(await screen.findByRole("header", { name: "开始前，想告诉你" })).toBeTruthy();
-  fireEvent.press(screen.getByRole("radio", { name: "妳｜明确称呼女性，更有书信感。" }));
-  fireEvent.press(screen.getByRole("button", { name: "这样称呼我" }));
-
-  await waitFor(() => expect(journeyRuntime.service.getSnapshot()).toMatchObject({
-    addressPreference: "妳",
-    ageConfirmed: true,
-    prefaceRead: false,
-  }));
-  expect(dispatch.mock.calls).toEqual([
-    [{ type: "set-preface-read", read: false }],
-    [{ type: "set-address-preference", preference: "妳" }],
-  ]);
-  expect(await screen.findByRole("header", { name: "欢迎来到内界 CAVE" })).toBeTruthy();
-  expect(mockRouter.replace.mock.calls.filter(([path]) => path === "/(tabs)")).toHaveLength(0);
+  await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith("/(tabs)"));
+  expect(dispatch).not.toHaveBeenCalled();
+  expect(journeyRuntime.service.getSnapshot()).toMatchObject({ addressPreference: null, prefaceRead: true });
   view.unmount();
 });
 
-test("a failed inconsistent-state reset keeps address selection safe and retryable", async () => {
+test("a failed notice save never unlocks the map and allows retry without writing an address", async () => {
   const journeyRuntime = runtime();
   await journeyRuntime.service.confirmAdult();
-  await journeyRuntime.service.dispatch({ type: "set-preface-read", read: true });
   const service = journeyRuntime.service;
-  const realDispatch = service.dispatch.bind(service);
-  let resetAttempts = 0;
-  const dispatch = jest.spyOn(service, "dispatch").mockImplementation(async (command) => {
-    if (
-      command.type === "set-preface-read"
-      && command.read === false
-      && resetAttempts++ === 0
-    ) {
-      throw new Error("private reset failure");
-    }
-    return realDispatch(command);
-  });
+  const dispatch = jest.spyOn(service, "dispatch").mockRejectedValueOnce(new Error("private save failure"));
   const view = await openRoute(<PrefaceRoute />, journeyRuntime);
-
-  expect(await screen.findByRole("header", { name: "开始前，想告诉你" })).toBeTruthy();
-  fireEvent.press(screen.getByRole("radio", { name: "妳｜明确称呼女性，更有书信感。" }));
-  fireEvent.press(screen.getByRole("button", { name: "这样称呼我" }));
-
-  expect(await screen.findByText("称呼暂时无法保存，请重试。")).toBeTruthy();
-  expect(screen.queryByText("private reset failure")).toBeNull();
-  expect(journeyRuntime.service.getSnapshot()).toMatchObject({
-    addressPreference: null,
-    ageConfirmed: true,
-    prefaceRead: true,
-  });
-  expect(screen.getByRole("header", { name: "开始前，想告诉你" })).toBeTruthy();
-  expect(screen.getByRole("button", { name: "这样称呼我" })).toHaveProp(
-    "accessibilityState",
-    expect.objectContaining({ busy: false, disabled: false }),
-  );
-  expect(mockRouter.replace.mock.calls.filter(([path]) => path === "/(tabs)")).toHaveLength(0);
-
-  dispatch.mockClear();
-  fireEvent.press(screen.getByRole("button", { name: "这样称呼我" }));
-  await waitFor(() => expect(service.getSnapshot()).toMatchObject({
-    addressPreference: "妳",
-    prefaceRead: false,
-  }));
+  const confirm = await screen.findByRole("button", { name: "我已了解，选择旅程" });
+  fireEvent.press(confirm);
+  expect(await screen.findByText("阅读状态暂时无法保存，请重试。")).toBeTruthy();
+  expect(screen.queryByText("private save failure")).toBeNull();
+  expect(service.getSnapshot()).toMatchObject({ addressPreference: null, ageConfirmed: true, prefaceRead: false });
+  expect(mockRouter.replace).not.toHaveBeenCalledWith("/(tabs)");
+  expect(confirm).toBeEnabled();
+  fireEvent.press(confirm);
+  await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith("/(tabs)"));
+  expect(service.getSnapshot()).toMatchObject({ addressPreference: null, prefaceRead: true });
   expect(dispatch.mock.calls).toEqual([
-    [{ type: "set-preface-read", read: false }],
-    [{ type: "set-address-preference", preference: "妳" }],
+    [{ type: "set-preface-read", read: true }],
+    [{ type: "set-preface-read", read: true }],
   ]);
-  expect(await screen.findByRole("header", { name: "欢迎来到内界 CAVE" })).toBeTruthy();
-  expect(screen.queryByText("称呼暂时无法保存，请重试。")).toBeNull();
-  expect(screen.queryByText("private reset failure")).toBeNull();
-  expect(mockRouter.replace.mock.calls.filter(([path]) => path === "/(tabs)")).toHaveLength(0);
   view.unmount();
 });
 

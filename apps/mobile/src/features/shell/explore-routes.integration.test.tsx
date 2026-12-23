@@ -74,6 +74,7 @@ test("unfinished onboarding is redirected before showing a sample", async () => 
   mockRuntime = { snapshot: { ...draft, prefaceRead: false }, shellState: { load: mockShellLoad } };
   open("/explore/journey-01");
   await screen.findByText("需要完成前言");
+  expect(mockShellLoad).not.toHaveBeenCalled();
   expect(screen.queryByText("旅程 01")).toBeNull();
 });
 

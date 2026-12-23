@@ -3,7 +3,6 @@ import {
   fireEvent,
   render,
   screen,
-  waitFor,
 } from "@testing-library/react-native";
 import { StyleSheet, Text } from "react-native";
 
@@ -137,41 +136,15 @@ test("keeps every interactive control at least 44 points and allows text to wrap
 });
 
 test("signed-in privacy help and confirmation dialogs do not expose retired permissions", () => {
-  renderScreen({ signedIn: true, onLogout: jest.fn(), onDeleteAccount: jest.fn() });
+  const onDeleteAccount = jest.fn();
+  renderScreen({ signedIn: true, onDeleteAccount });
   expect(screen.queryByRole("switch")).toBeNull();
+  expect(screen.queryByRole("button", { name: "退出登录" })).toBeNull();
   expect(screen.getByText(/记忆卡片会随账号同步/u)).toBeTruthy();
   fireEvent.press(screen.getByRole("button", { name: "删除全部本机数据" }));
+  expect(screen.getByRole("button", { name: "删除账号" })).toBeDisabled();
   expect(screen.queryByText(/手记|帮我批准|回顾/u)).toBeNull();
   fireEvent.press(screen.getByRole("button", { name: "取消删除" }));
-  fireEvent.press(screen.getByRole("button", { name: "退出登录" }));
-  expect(screen.getByText(/重新登录后才能使用 AI、记忆卡片和双人空间/u)).toBeTruthy();
-  expect(screen.queryByText(/手记|帮我批准|回顾/u)).toBeNull();
-});
-
-test("logout requires confirmation and cancel performs no operation", async () => {
-  const onLogout = jest.fn(async () => undefined);
-  const onDeleteAccount = jest.fn();
-  renderScreen({ signedIn: true, onLogout, onDeleteAccount });
-  fireEvent.press(screen.getByRole("button", { name: "退出登录" }));
-  expect(onLogout).not.toHaveBeenCalled();
-  fireEvent.press(screen.getByRole("button", { name: "取消退出" }));
-  expect(onLogout).not.toHaveBeenCalled();
-  fireEvent.press(screen.getByRole("button", { name: "退出登录" }));
-  fireEvent.press(screen.getByRole("button", { name: "确认退出登录" }));
-  await waitFor(() => expect(onLogout).toHaveBeenCalledTimes(1));
   fireEvent.press(screen.getByRole("button", { name: "删除账号" }));
   expect(onDeleteAccount).toHaveBeenCalledTimes(1);
-});
-test("logout blocks duplicate clicks and retains retryable failures", async () => {
-  const pending = deferred();
-  const onLogout = jest.fn(() => pending.promise);
-  renderScreen({ signedIn: true, onLogout });
-  fireEvent.press(screen.getByRole("button", { name: "退出登录" }));
-  const confirm = screen.getByRole("button", { name: "确认退出登录" });
-  fireEvent.press(confirm);
-  fireEvent.press(confirm);
-  expect(onLogout).toHaveBeenCalledTimes(1);
-  await act(async () => pending.reject(new Error("private path")));
-  expect(screen.getByRole("alert")).toHaveTextContent("退出尚未完成，请重试。");
-  expect(screen.queryByText("private path")).toBeNull();
 });

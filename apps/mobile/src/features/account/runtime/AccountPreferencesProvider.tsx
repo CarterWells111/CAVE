@@ -2,7 +2,7 @@ import { createContext, type PropsWithChildren, useCallback, useContext, useEffe
 import { AppState } from "react-native";
 
 import { useAuth } from "../../auth/runtime/AuthProvider";
-import { AccountPreferencesService, type PreferenceChanges, type PreferenceValues, type PreferencesSnapshot } from "../application/account-preferences-service";
+import { AccountPreferencesService, DEFAULT_ADDRESS_PREFERENCE, type PreferenceChanges, type PreferenceValues, type PreferencesSnapshot } from "../application/account-preferences-service";
 import { createExpoAccountPreferencesService } from "../infrastructure/expo-account-preferences";
 
 export type AccountPreferencesContextValue = PreferencesSnapshot & {
@@ -60,3 +60,11 @@ export function AccountPreferencesProvider({ children, service: supplied }: Prop
 }
 
 export const useOptionalAccountPreferences = () => useContext(Context);
+
+// Only provider-less journey previews need the legacy draft. Never read a
+// previous owner's draft while the current account's settings are loading.
+export function useEffectiveAddressPreference(legacy?: PreferenceValues["addressPreference"]): "你" | "妳" {
+  const account = useOptionalAccountPreferences();
+  const value = account === null ? legacy : account.ready ? account.preferences.addressPreference : null;
+  return value ?? DEFAULT_ADDRESS_PREFERENCE;
+}

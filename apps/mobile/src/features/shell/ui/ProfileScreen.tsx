@@ -34,8 +34,8 @@ export function ProfileScreen({ account, onBack, onOpenMemory, onOpenRooms, onOp
       readOnly status={account.status}
     />
     <View style={{ gap: theme.space.md }}>
-      <ActionRow title="记忆卡片" onPress={onOpenMemory} />
-      <ActionRow title="双人空间" onPress={onOpenRooms} />
+      <ActionRow title="记忆卡片" accessibilityLabel="记忆卡片" subtitle="查看记忆，管理 AI 可以查看的内容" onPress={onOpenMemory} />
+      <ActionRow title="双人空间" accessibilityLabel="双人空间" subtitle="邀请对方一起探索，查看共同报告" onPress={onOpenRooms} />
     </View>
   </View>;
 }

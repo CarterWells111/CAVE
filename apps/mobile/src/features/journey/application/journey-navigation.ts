@@ -49,7 +49,7 @@ const REQUIRED_BASE_BEHAVIOR_IDS = [
 
 export function canAccessJourneyPage(draft: JourneyDraft | null, page: JourneyPageId) {
   if (draft?.ageConfirmed !== true) return false;
-  const onboardingCompleted = draft.addressPreference !== null && draft.prefaceRead;
+  const onboardingCompleted = draft.prefaceRead;
   if (page === "body-knowledge") return onboardingCompleted;
   if (onboardingCompleted && draft.currentPage === page) return true;
 

@@ -33,6 +33,15 @@ describe("Maestro release selectors", () => {
     for (const current of ["我已年满 18 岁，继续", "我已了解，选择旅程", "体验第一次过夜", "一个人探索", "进入行为地图", "返回练习入口"]) {
       expect(flow).toContain(`tapOn: "${current}"`);
     }
+    const gate = flow.indexOf('tapOn: "我已年满 18 岁，继续"');
+    const notice = flow.indexOf('visible: "欢迎来到内界 CAVE"');
+    const blocked = flow.indexOf('assertNotVisible: "选择一段旅程"');
+    const accept = flow.indexOf('tapOn: "我已了解，选择旅程"');
+    expect(notice).toBeGreaterThan(gate);
+    expect(blocked).toBeGreaterThan(notice);
+    expect(accept).toBeGreaterThan(blocked);
+    expect(flow.indexOf('assertVisible: "选择一段旅程"')).toBeGreaterThan(accept);
+    expect(flow.slice(gate, accept)).not.toMatch(/tapOn: "(?:这样称呼我|你｜|妳｜)/u);
     expect(read(".maestro/back-edit.yaml")).not.toContain("返回上一页");
     expect(read(".maestro/deep-links.yaml")).toContain("cave:///journey/body-knowledge");
     expect(read("apps/mobile/app/journey/body-knowledge.tsx")).toContain("JourneyRouteScreen");

@@ -21,7 +21,7 @@ export default function EmailAuthRoute() {
   useEffect(() => {
     if (returned.current || auth.status !== "signedIn") return;
     if (!onboarding) {
-      // Without a return request this page doubles as account management.
+      // Without a return request this page links to account management.
       if (returnTo === undefined) return;
       returned.current = true;
       router.replace(destination ?? "/(tabs)/profile");
@@ -41,11 +41,8 @@ export default function EmailAuthRoute() {
     router.replace("/(tabs)/profile");
   };
   return <EmailAuthScreen
-    adultAuthorized={adult.status === "authorized"}
-    onAdultGate={() => router.push(onboardingHref("/journey/adult-gate", entry))}
     onBack={() => { returned.current = true; backOrHome(router); }}
-    onDeleteAccount={() => router.push("/auth/delete-account")}
-    onLogout={async () => { await auth.logout(); router.replace("/settings"); }}
+    onSettings={() => router.replace("/settings")}
     onRequestEmail={auth.requestEmailChallenge}
     onPasswordLogin={async (email, password) => { await auth.loginWithPassword(email, password); completeLogin(); }}
     onRegister={async (challengeId, code, email, password) => { await auth.registerEmailAccount(challengeId, code, email, password); completeLogin(); }}

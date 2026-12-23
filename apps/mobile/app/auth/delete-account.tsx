@@ -1,5 +1,7 @@
 import { Redirect, useRouter } from "expo-router";
 
+import { StartupScreen } from "../../src/core/ui/StartupScreen";
+import { backOrHome } from "../../src/features/shell/ui/safe-navigation";
 import { useOptionalAccountJournalDeletion } from "../../src/features/account/runtime/account-journal-deletion-context";
 import { useAuth } from "../../src/features/auth/runtime/AuthProvider";
 import { DeleteAccountScreen } from "../../src/features/auth/ui/DeleteAccountScreen";
@@ -10,11 +12,12 @@ export default function DeleteAccountRoute() {
   const auth = useAuth();
   const journalAccess = useJournalAccess();
   const accountDeletion = useOptionalAccountJournalDeletion();
-  if (auth.status === "signedOut") return <Redirect href="/auth/email" />;
+  if (auth.status === "loading") return <StartupScreen />;
+  if (auth.status === "signedOut" || !auth.accountId) return <Redirect href="/auth/email" />;
   return <DeleteAccountScreen
     key={auth.accountId}
     createIdempotencyKey={auth.createAccountDeletionIdempotencyKey}
-    onBack={() => router.back()}
+    onBack={() => backOrHome(router)}
     onClearCurrentAccountJournal={journalAccess.clearCurrentAccount}
     onEnsureJournalCleanup={journalAccess.ensureDeletionCleanup}
     onComplete={() => router.replace("/settings")}

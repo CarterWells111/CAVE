@@ -98,8 +98,10 @@ test("an already signed-in user can still open account management without being 
   mockReturnTo = undefined;
   mockAuthStatus = "signedIn";
   render(<ThemeProvider repository={new InMemoryAppearancePreferencesRepository()}><EmailAuthRoute /></ThemeProvider>);
-  await screen.findByRole("button", { name: "从这台设备退出登录" });
+  const settings = await screen.findByRole("button", { name: "前往设置" });
   expect(mockReplace).not.toHaveBeenCalled();
+  fireEvent.press(settings);
+  expect(mockReplace).toHaveBeenCalledWith("/settings");
 });
 
 test.each([true, false])("retains explicitly selected scenario across login, adult confirmed: %s", async (ageConfirmed) => {
