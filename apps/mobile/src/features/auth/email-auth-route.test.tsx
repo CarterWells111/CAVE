@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { fireEvent, render, renderAsync, screen, waitFor } from "@testing-library/react-native";
 
 import EmailAuthRoute from "../../../app/auth/email";
 import { InMemoryAppearancePreferencesRepository } from "../../core/design/appearance-preferences";
@@ -50,6 +50,7 @@ beforeEach(() => {
 });
 
 async function completeLogin() {
+  await renderAsync(<ThemeProvider repository={new InMemoryAppearancePreferencesRepository()}><EmailAuthRoute /></ThemeProvider>);
   fireEvent.changeText(await screen.findByLabelText("邮箱地址"), "person@example.com");
   fireEvent.press(screen.getByRole("button", { name: "发送验证码" }));
   await screen.findByText(/验证码已发送/u);
@@ -63,8 +64,6 @@ async function completeLogin() {
 }
 
 test("a legacy journal request falls back to the profile after login", async () => {
-  render(<ThemeProvider repository={new InMemoryAppearancePreferencesRepository()}><EmailAuthRoute /></ThemeProvider>);
-
   await completeLogin();
 
   expect(mockReplace).toHaveBeenCalledWith("/(tabs)/profile");
@@ -72,8 +71,6 @@ test("a legacy journal request falls back to the profile after login", async () 
 
 test("falls back to My page instead of honoring an unsupported return path", async () => {
   mockReturnTo = "/settings";
-  render(<ThemeProvider repository={new InMemoryAppearancePreferencesRepository()}><EmailAuthRoute /></ThemeProvider>);
-
   await completeLogin();
 
   expect(mockReplace).toHaveBeenCalledWith("/(tabs)/profile");
@@ -81,7 +78,6 @@ test("falls back to My page instead of honoring an unsupported return path", asy
 
 test("returns to My page after an ordinary login without a return path", async () => {
   mockReturnTo = undefined;
-  render(<ThemeProvider repository={new InMemoryAppearancePreferencesRepository()}><EmailAuthRoute /></ThemeProvider>);
   await completeLogin();
   expect(mockReplace).toHaveBeenCalledWith("/(tabs)/profile");
 });

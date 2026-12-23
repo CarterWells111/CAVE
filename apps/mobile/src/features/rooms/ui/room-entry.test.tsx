@@ -16,6 +16,7 @@ jest.mock("expo-router", () => ({
   useFocusEffect: (callback: () => void) => jest.requireActual("react").useEffect(callback, [callback]),
 }));
 jest.mock("../../account/runtime/AccountPreferencesProvider", () => ({
+  ...jest.requireActual<typeof import("../../account/runtime/AccountPreferencesProvider")>("../../account/runtime/AccountPreferencesProvider"),
   useOptionalAccountPreferences: () => ({ change: mockChange }),
 }));
 jest.mock("../../auth/runtime/AuthProvider", () => ({ useAuth: () => mockAuth }));
@@ -49,9 +50,12 @@ test("underage exit persists the decision and never opens rooms even when signed
   mockAuth = { status: "signedIn", accountId: "alice" };
   mockAdultStatus = "public";
   render(<RoomsTab />);
+  expect(screen.getByText(/继续即表示妳在本机作出自我声明/u)).toBeTruthy();
   expect(screen.queryByText("第一次过夜")).toBeNull();
   fireEvent.press(screen.getByRole("button", { name: "我未满 18 岁" }));
   await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith("/underage-exit"));
+  expect(mockRouter.replace).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText("第一次过夜")).toBeNull();
   expect(mockChange).toHaveBeenCalledWith({ ageConfirmed: false });
   expect(mockConfirmAdult).not.toHaveBeenCalled();
   expect(mockRouter.push).not.toHaveBeenCalled();
