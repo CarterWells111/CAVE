@@ -61,7 +61,8 @@ function setup(ageConfirmed = true, initialUrl = "/(tabs)/profile", profile = Pr
   profileMounts = 0;
   let encoded: string | null = null;
   let declared = false;
-  mockPreferences = new AccountPreferencesService({ get: async () => encoded, set: async (value) => { encoded = value; } });
+  const writePreferences = jest.fn(async (value: string) => { encoded = value; });
+  mockPreferences = new AccountPreferencesService({ get: async () => encoded, set: writePreferences });
   const appearance = new InMemoryAppearancePreferencesRepository();
   const loadAppearance = jest.spyOn(appearance, "load");
   mockRuntime = composeJourneyRuntime({
@@ -99,7 +100,7 @@ function setup(ageConfirmed = true, initialUrl = "/(tabs)/profile", profile = Pr
     "journey/behavior-attitudes": PrivatePage, "journey/checklist": PrivatePage,
     "journey/communication-card": PrivatePage, "journey/preset-practice": PrivatePage,
   }, { initialUrl });
-  return { result, loadAppearance };
+  return { result, loadAppearance, writePreferences };
 }
 
 async function login() {
@@ -172,6 +173,41 @@ test.each([false, true])("login keeps the real navigator stable with account adu
     await act(async () => { router.back(); });
     expect(result.getPathname()).toBe("/profile");
   } finally { listener.mockImplementation(originalAdd ?? (() => ({ remove: jest.fn() }))); }
+});
+
+test.each(["profile", "invitation"])("a failed account activation can retry without losing the %s route", async target => {
+  const invite = "opaque_token-1234567890";
+  const invitation = target === "invitation";
+  const { result, writePreferences } = setup(invitation);
+  await screen.findByText("游客我的页面");
+  // Fail only the account activation write, after the guest store is initialized.
+  writePreferences.mockRejectedValueOnce(new Error("local write failed"));
+  const returnTo = invitation ? `/join?invite=${invite}` : "/(tabs)/profile";
+  await act(async () => { router.push({ pathname: "/auth/email", params: { returnTo } }); });
+  await submitEmail();
+  if (!invitation) {
+    await screen.findByText("已登录的我的页面");
+    await act(async () => { router.push("/(tabs)"); });
+  }
+  const retry = await screen.findByRole("button", { name: "重试" });
+  expect(mockPreferences.getSnapshot()).toMatchObject({ owner: accountId, ready: false });
+  expect(mockDependencies.api.getAccountPreferences).not.toHaveBeenCalled();
+  expect(screen.queryByTestId("adult-gate")).toBeNull();
+  expect(screen.queryByTestId("journey-map-scroll")).toBeNull();
+  expect(screen.queryByLabelText("邀请令牌")).toBeNull();
+  expect(screen.queryByTestId("cave-launcher")).toBeNull();
+  expect(globalThis.fetch).not.toHaveBeenCalled();
+  fireEvent.press(retry);
+  await waitFor(() => expect(mockPreferences.getSnapshot().syncStatus).toBe("saved"));
+  if (!invitation) fireEvent.press(await screen.findByRole("button", { name: /^我已年满 18 岁/u }));
+  await screen.findByTestId("journey-preface");
+  expect(screen.queryByLabelText("邀请令牌")).toBeNull();
+  expect(screen.queryByTestId("journey-map-scroll")).toBeNull();
+  await acceptNotice();
+  if (invitation) expect(await screen.findByLabelText("邀请令牌")).toHaveProp("value", invite);
+  else await screen.findByTestId("journey-map-scroll");
+  expect(result.getPathname()).toBe(invitation ? "/join" : "/");
+  expect(mockDependencies.api.loginEmailChallenge).toHaveBeenCalledTimes(1);
 });
 
 test("cold startup reaches the age decision, then the notice and map without a welcome detour", async () => {

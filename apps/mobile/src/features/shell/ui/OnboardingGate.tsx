@@ -12,6 +12,7 @@ import { JourneyGuidedScrollScreen } from "../../journey/ui/guided-scroll-screen
 import { AdultGatePage } from "../../journey/ui/pages/adult-gate-page";
 import { PrefacePage } from "../../journey/ui/pages/preface-page";
 import { onboardingHref, protectedDestination, resolveJourneyEntry, type JourneyEntry } from "../application/journey-entry";
+import { PreferenceActivationError } from "./PreferenceActivationError";
 import { ShellLoading } from "./shell-ui-components";
 import { useJourneyMapAccess } from "./use-journey-map-access";
 
@@ -102,8 +103,8 @@ export function OnboardingGate({ children, route }: PropsWithChildren<{ route?: 
   const runtime = useOptionalJourneyRuntime();
   const access = useJourneyMapAccess(runtime);
   const preferences = useOptionalAccountPreferences();
-  const reconciling = !runtime && preferences && !preferences.error
-    && (!preferences.ready || preferences.preferences.ageConfirmed);
+  if (preferences?.error && !preferences.ready) return <PreferenceActivationError onRetry={preferences.retry} />;
+  const reconciling = !runtime && preferences && (!preferences.ready || preferences.preferences.ageConfirmed);
   if (access.status === "loading" || reconciling) return <Screen contentSafeAreaTop><ShellLoading /></Screen>;
   if (access.status === "error") return (
     <Screen contentSafeAreaTop>
