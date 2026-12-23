@@ -24,6 +24,7 @@ export type OverlayProps = Readonly<{
   error: string | null;
   remaining: number | null;
   onRetry: () => void;
+  retryable?: boolean;
   onOpenRooms: () => void;
   onOpenMemory: (id?: string) => void;
 }>;
@@ -52,6 +53,7 @@ export type Library = Readonly<{
 }>;
 
 export type CaveActions = Readonly<{
+  canDiscuss?: boolean;
   openAI: () => void;
   discussReport: (report: ReadyReport) => void;
   openMemory: (id?: string) => void;

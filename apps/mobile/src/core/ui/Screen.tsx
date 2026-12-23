@@ -52,6 +52,12 @@ const ScreenScrollContext = createContext<ScreenScrollController>(fallbackScroll
 // Insets for a persistent floating control, measured above the system safe area.
 export const ScreenBottomClearance = createContext(0);
 
+export function useScreenBottomPadding(minimum: number, inSafeArea = false) {
+  const clearance = useContext(ScreenBottomClearance);
+  const inset = useContext(SafeAreaInsetsContext)?.bottom ?? 0;
+  return Math.max(minimum, clearance + (!inSafeArea && process.env.EXPO_OS === "android" ? inset : 0));
+}
+
 export function useScreenScroll(): ScreenScrollController {
   return useContext(ScreenScrollContext);
 }

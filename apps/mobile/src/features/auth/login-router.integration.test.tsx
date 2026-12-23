@@ -180,7 +180,7 @@ test("AI waits for a remote revocation to settle before deciding access", async 
       update: jest.fn(),
     });
   });
-  await act(async () => { router.push("/(tabs)/ai"); });
+  fireEvent.press(screen.getByRole("button", { name: "内界 AI" }));
   await screen.findByText("正在确认访问权限…");
   expect(screen.queryByTestId("cave-ai-panel")).toBeNull();
   await act(async () => { finish(); await sync; });

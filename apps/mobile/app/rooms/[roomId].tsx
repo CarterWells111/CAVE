@@ -14,7 +14,8 @@ export default function RoomDetailRoute() {
 function Content({ roomId }: { roomId: string }) {
   const api = useRoomApi();
   const actions = useCaveActions();
-  return api ? <RoomDetailPage api={api} roomId={roomId} onDiscuss={actions?.discussReport} onExport={async (view: View) => {
+  const onDiscuss = actions?.canDiscuss === false ? undefined : actions?.discussReport;
+  return api ? <RoomDetailPage api={api} roomId={roomId} onDiscuss={onDiscuss} onExport={async (view: View) => {
     const result = await saveRoomReportImage(view);
     if (result === "permission-denied") throw new Error("PERMISSION_DENIED");
   }} /> : null;

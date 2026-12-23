@@ -3,6 +3,7 @@ import { Keyboard, ScrollView, Switch, Text, TextInput, useWindowDimensions, Vie
 
 import { useTheme } from "../../core/design/theme-provider";
 import { Button } from "../../core/ui/Button";
+import { useScreenBottomPadding } from "../../core/ui/Screen";
 import { Card } from "../../core/ui/Card";
 import { StatusBanner } from "../../core/ui/StatusBanner";
 import { BottomSheet } from "../../core/ui/bottom-sheet";
@@ -44,6 +45,7 @@ function validationError(draft: MemoryEdit) {
 function Detail({ memory, onBack, updateMemory, deleteMemory, local, restrictAI, discardConflict }:
   Omit<Props, "conflicts"> & { local?: MemoryView; restrictAI?: boolean }) {
   const { color, typography, space, size } = useTheme();
+  const paddingBottom = useScreenBottomPadding(112, true);
   const { width, fontScale } = useWindowDimensions();
   const manage = useRef<View>(null);
   const [snapshot, setSnapshot] = useState<MemoryView | null>(null);
@@ -121,7 +123,7 @@ function Detail({ memory, onBack, updateMemory, deleteMemory, local, restrictAI,
   return <>
     <ScrollView
       style={{ flex: 1 }}
-      contentContainerStyle={{ paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: 112, gap: space.md }}
+      contentContainerStyle={{ paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom, gap: space.md }}
     >
       {Math.min(width, size.readableContentMax) < 120 + 158 * fontScale ? <>
         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>

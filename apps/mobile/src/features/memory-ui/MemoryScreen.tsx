@@ -5,6 +5,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { useTheme } from "../../core/design/theme-provider";
 import { Button } from "../../core/ui/Button";
+import { useScreenBottomPadding } from "../../core/ui/Screen";
 import { LoadingStatus } from "../../core/ui/LoadingStatus";
 import { StatusBanner } from "../../core/ui/StatusBanner";
 import { HelpText, PageHeader } from "../../core/ui/page-header";
@@ -23,10 +24,11 @@ type GateProps = {
 
 export function MemoryGate({ onBack, loading, message, actionLabel, onAction }: GateProps) {
   const theme = useTheme();
+  const paddingBottom = useScreenBottomPadding(112, true);
   return <SafeAreaView style={{ flex: 1, backgroundColor: theme.color.background }}>
     <ScrollView contentContainerStyle={{
       alignSelf: "center", maxWidth: theme.size.readableContentMax, width: "100%",
-      gap: theme.space.md, paddingTop: theme.space.md, paddingHorizontal: theme.space.lg, paddingBottom: 112,
+      gap: theme.space.md, paddingTop: theme.space.md, paddingHorizontal: theme.space.lg, paddingBottom,
     }}>
       <PageHeader title="记忆卡片" onBack={onBack} />
       {loading ? <LoadingStatus message="正在读取记忆…" /> : null}

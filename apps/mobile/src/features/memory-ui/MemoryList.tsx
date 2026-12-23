@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { FlatList, Pressable, Text, TextInput, useWindowDimensions, View } from "react-native";
 
 import { useTheme } from "../../core/design/theme-provider";
+import { useScreenBottomPadding } from "../../core/ui/Screen";
 import { ActionRow } from "../../core/ui/action-row";
 import { EmptyState } from "../../core/ui/EmptyState";
 import { IconTextAction } from "../../core/ui/icon-text-action";
@@ -52,6 +53,7 @@ function preview(memory: MemoryView, keyword: RegExp | null) {
 
 export function MemoryList({ memories, onSelect, onHistory, onBack, filters, onFiltersChange }: MemoryListProps) {
   const theme = useTheme();
+  const paddingBottom = useScreenBottomPadding(112, true);
   const { width, fontScale } = useWindowDimensions();
   const [localFilters, setLocalFilters] = useState(defaults);
   const { category, query } = filters ?? localFilters;
@@ -79,7 +81,7 @@ export function MemoryList({ memories, onSelect, onHistory, onBack, filters, onF
       automaticallyAdjustKeyboardInsets
       contentContainerStyle={{
         alignSelf: "center", width: "100%", maxWidth: theme.size.readableContentMax,
-        paddingHorizontal: theme.space.lg, paddingTop: theme.space.md, paddingBottom: 112,
+        paddingHorizontal: theme.space.lg, paddingTop: theme.space.md, paddingBottom,
         gap: theme.space.compact,
       }}
       ListHeaderComponent={

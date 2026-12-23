@@ -18,6 +18,8 @@ const EMPTY: LibraryData = { memories: [], error: null, syncNotice: null, loadin
 
 export function createMemoryLibrary(accountId: string, store: MemoryStore, createId: () => string) {
   let alive = true;
+  let nextRetry: ReturnType<typeof setTimeout> | undefined;
+  let retryDelay = 5000;
   let sequence = 0;
   let data = EMPTY;
   const accessListeners = new Set<() => void>();
@@ -57,10 +59,22 @@ export function createMemoryLibrary(accountId: string, store: MemoryStore, creat
     if (!alive) return false;
     try {
       await store.sync();
+      clearTimeout(nextRetry);
+      nextRetry = undefined;
+      retryDelay = 5000;
       publish({ syncNotice: null });
       return alive;
     } catch {
       publish({ syncNotice: "暂时无法同步。仍可查看本机记忆，联网后重试。" });
+      // The connection can return while the app remains open. Drain pending
+      // revocations without waiting for a new chat, navigation or a relaunch.
+      if (alive && nextRetry === undefined) {
+        nextRetry = setTimeout(() => {
+          nextRetry = undefined;
+          void sync();
+        }, retryDelay);
+        retryDelay = Math.min(120000, retryDelay * 2);
+      }
       return false;
     }
   }
@@ -93,8 +107,12 @@ export function createMemoryLibrary(accountId: string, store: MemoryStore, creat
         await change({ kind: "set-access", id, aiEnabled: false, baseVersion: version });
       }
       if (contentChanged) {
+        // A manual correction also revokes hidden name metadata. Keep only
+        // names the user can still see in the corrected overview.
+        const people = original.people.filter(person =>
+          edit.title.includes(person) || edit.summary.includes(person));
         await change({ kind: "update", id, baseVersion: version, draft: {
-          title: edit.title, summary: edit.summary, category: original.category, people: original.people,
+          title: edit.title, summary: edit.summary, category: original.category, people,
           timeline: edit.timeline.map(line => ({ id: line.id, date: line.date, content: line.text })),
         } });
       }
@@ -147,6 +165,7 @@ export function createMemoryLibrary(accountId: string, store: MemoryStore, creat
     refresh, updateMemory, deleteMemory, selectMemories, applyProposal,
     dispose() {
       alive = false;
+      clearTimeout(nextRetry);
       unsubscribe();
       listeners.clear();
       accessListeners.clear();

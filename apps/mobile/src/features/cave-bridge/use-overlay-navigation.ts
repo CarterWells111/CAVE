@@ -12,11 +12,13 @@ export function useOverlayNavigation(
   owner: string | null,
   onOpen: () => void,
   onDiscuss: (report: ReadyReport) => void,
+  checking = false,
+  waitingForProfile = false,
 ) {
   const router = useRouter();
   const path = usePathname();
   const [state, set] = useState<Panel>({ owner, size: "closed" });
-  const size = owner && state.owner === owner ? state.size : "closed";
+  const size = owner && state.owner === owner && !checking ? state.size : "closed";
   const hidden = path === "/underage-exit" || path.startsWith("/auth/") ||
     path === "/journey/adult-gate" || path === "/ai";
 
@@ -35,19 +37,20 @@ export function useOverlayNavigation(
   }, [hidden, owner, path, state]);
 
   const change = useCallback((next: PanelSize) => {
-    if (next !== "closed" && !owner) {
+    if (next !== "closed" && (!owner || checking)) {
       router.push("/(tabs)/ai");
       return;
     }
     if (next !== "closed" && size === "closed") onOpen();
     set({ owner, size: next });
-  }, [onOpen, owner, router, size]);
+  }, [checking, onOpen, owner, router, size]);
 
   const suspend = useCallback(() => {
     if (size !== "closed") set({ owner, size: "closed", suspended: { origin: path, size, departed: false } });
   }, [owner, path, size]);
 
   const actions = useMemo<CaveActions>(() => ({
+    canDiscuss: !!owner && !checking && !waitingForProfile,
     openAI: () => change("half"),
     openMemory: id => {
       if (path === "/memory" && !id) {
@@ -67,7 +70,7 @@ export function useOverlayNavigation(
       router.push("/(tabs)/rooms");
     },
     discussReport: report => {
-      if (!owner || report.status !== "ready") return;
+      if (!owner || checking || waitingForProfile || report.status !== "ready") return;
       // Never forward room metadata, drafts, or private answers.
       const { commonAndDifferences, adviceForBoth, nextSteps } = report.sections;
       set({ owner, size: "half" });
@@ -76,7 +79,7 @@ export function useOverlayNavigation(
         sections: { commonAndDifferences, adviceForBoth, nextSteps },
       });
     },
-  }), [change, onDiscuss, owner, path, router, suspend]);
+  }), [change, checking, onDiscuss, owner, path, router, suspend, waitingForProfile]);
 
   const navigation: Pick<OverlayProps, "panel" | "onPanelChange" | "onOpenMemory" | "onOpenRooms"> = {
     panel: size, onPanelChange: change, onOpenMemory: actions.openMemory, onOpenRooms: actions.openRooms,

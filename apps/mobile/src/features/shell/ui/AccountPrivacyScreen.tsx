@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { useTheme } from "../../../core/design/theme-provider";
+import { useScreenBottomPadding } from "../../../core/ui/Screen";
 import { Button } from "../../../core/ui/Button";
 import { Card } from "../../../core/ui/Card";
 import { InfoCard } from "../../../core/ui/info-card";
@@ -93,6 +94,7 @@ export function AccountPrivacyScreen({
   deletion,
 }: AccountPrivacyScreenProps) {
   const theme = useTheme();
+  const paddingBottom = useScreenBottomPadding(theme.space.xl);
   const [deleteState, setDeleteState] = useState<DeleteState>("idle");
   const deletionInFlight = useRef(false);
   const [logoutOpen, setLogoutOpen] = useState(false);
@@ -138,6 +140,7 @@ export function AccountPrivacyScreen({
         maxWidth: theme.size.readableContentMax,
         paddingHorizontal: theme.space.lg,
         paddingVertical: theme.space.xl,
+        paddingBottom,
         width: "100%",
       }}
       style={{ backgroundColor: theme.color.background, flex: 1 }}

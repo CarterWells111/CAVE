@@ -50,6 +50,13 @@ test("suggestions edit the draft only, sending trims edges and ignores a rapid s
   expect(model.onDraftChange).toHaveBeenCalledTimes(1);
 });
 
+test("an already processed or revoked request cannot be submitted again from the error notice", () => {
+  const model = props({ error: "请求已处理", retryable: false });
+  render(<CaveChat {...model} />);
+  expect(screen.getByText("请求已处理")).toBeVisible();
+  expect(screen.queryByText("重试")).toBeNull();
+});
+
 test("blank, pending and exhausted states prevent submissions and stale retries", () => {
   const model = props({ draft: "  \n " });
   const view = render(<CaveChat {...model} />);

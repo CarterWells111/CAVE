@@ -63,6 +63,41 @@ test("a combined edit revokes first, rechecks the revision and never replays sta
   library.dispose();
 });
 
+test("a corrected name cannot reappear via hidden model metadata", async () => {
+  const { library, changes } = setup();
+  const item = memoryView(card);
+  await library.updateMemory(item.id, item.revision, {
+    ...item, title: "和小禾一起散步", summary: "我和小禾约好晚上一起散步。",
+    timeline: item.timeline.map(line => ({ ...line, text: "我和小禾约好散步。" })),
+  });
+  expect(changes).toMatchObject([{ kind: "update", draft: { people: [] } }]);
+  const sent = await library.selectMemories("我和小禾约好晚上一起散步。");
+  expect(sent).toHaveLength(1);
+  expect(JSON.stringify(sent)).not.toContain("小雨");
+  library.dispose();
+});
+
+test("offline changes sync after connectivity returns and retries stop on disposal", async () => {
+  jest.useFakeTimers();
+  const { library, store } = setup();
+  try {
+    const sync = jest.spyOn(store, "sync").mockRejectedValueOnce(new Error("offline"));
+    await library.selectMemories(card.summary);
+    expect(library.read().syncNotice).toBeTruthy();
+    await jest.advanceTimersByTimeAsync(5000);
+    expect(sync).toHaveBeenCalledTimes(2);
+    expect(library.read().syncNotice).toBeNull();
+    sync.mockRejectedValueOnce(new Error("offline"));
+    await library.selectMemories(card.summary);
+    library.dispose();
+    await jest.advanceTimersByTimeAsync(120000);
+    expect(sync).toHaveBeenCalledTimes(3);
+  } finally {
+    library.dispose();
+    jest.useRealTimers();
+  }
+});
+
 test("failed sync and account switches prevent retrieval, even if matching text is cached", async () => {
   const { library, store } = setup();
   const selected = await library.selectMemories(card.summary);

@@ -42,6 +42,7 @@ const Message = memo(function Message({ line, onOpenMemory }: {
 });
 
 type FeedProps = Pick<OverlayProps, "messages" | "busy" | "error" | "onOpenMemory" | "suggestions"> & {
+  retryable: boolean;
   exhausted: boolean;
   following: RefObject<boolean>;
   onSuggest: (text: string) => void;
@@ -50,7 +51,7 @@ type FeedProps = Pick<OverlayProps, "messages" | "busy" | "error" | "onOpenMemor
 
 // Keep draft edits out of the virtualized list, and leave readers of older messages in place.
 const Feed = memo(function Feed({
-  messages, busy, error, onOpenMemory, suggestions, exhausted, onSuggest, onRetry, following,
+  messages, busy, error, onOpenMemory, suggestions, exhausted, retryable, onSuggest, onRetry, following,
 }: FeedProps) {
   const { color, typography } = useTheme();
   const list = useRef<FlatList<ChatLine>>(null);
@@ -79,7 +80,7 @@ const Feed = memo(function Feed({
         ) : error ? (
           <View>
             <Text accessibilityRole="alert" style={[typography.caption, { color: color.error }]}>{error}</Text>
-            {!exhausted && (
+            {!exhausted && retryable && (
               <Pressable accessibilityRole="button" onPress={onRetry} style={({ pressed }) => [styles.action, pressed && styles.pressed]}>
                 <Text style={[typography.button, { color: color.primary }]}>重试</Text>
               </Pressable>
@@ -109,6 +110,7 @@ const Feed = memo(function Feed({
 });
 
 export function CaveChat({
+  retryable = true,
   messages, busy, error, onOpenMemory, suggestions, remaining, onRetry, draft, onDraftChange, onSend, onPanelChange, panel,
 }: OverlayProps) {
   const { color, typography } = useTheme();
@@ -133,8 +135,8 @@ export function CaveChat({
     return true;
   }, [busy, exhausted]);
   const retry = useCallback(() => {
-    if (error && beginSubmission()) onRetry();
-  }, [error, beginSubmission, onRetry]);
+    if (error && retryable && beginSubmission()) onRetry();
+  }, [error, retryable, beginSubmission, onRetry]);
   function send() {
     if (!disabled && beginSubmission()) onSend(draft.trim());
   }
@@ -144,6 +146,7 @@ export function CaveChat({
       onLayout={({ nativeEvent: { layout } }) => setCompact(layout.height < 200 && layout.width >= 360)}
     >
       <Feed
+        retryable={retryable}
         messages={messages} busy={busy} error={error} suggestions={suggestions}
         exhausted={exhausted} onOpenMemory={onOpenMemory} onSuggest={suggest} onRetry={retry} following={following}
       />

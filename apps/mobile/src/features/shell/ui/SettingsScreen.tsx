@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Alert, Modal, ScrollView, Text, TextInput, View } from "react-native";
 
 import { useTheme } from "../../../core/design/theme-provider";
+import { useScreenBottomPadding } from "../../../core/ui/Screen";
 import type { ResolvedTheme, ThemePreference } from "../../../core/design/theme";
 import { Button } from "../../../core/ui/Button";
 import { Card } from "../../../core/ui/Card";
@@ -51,6 +52,7 @@ export function SettingsScreen({
   resolvedTheme,
 }: SettingsScreenProps) {
   const theme = useTheme();
+  const paddingBottom = useScreenBottomPadding(theme.space.xl);
   const [appearanceError, setAppearanceError] = useState(false);
   const [nicknameDraft, setNicknameDraft] = useState("");
   const [nicknameEditorOpen, setNicknameEditorOpen] = useState(false);
@@ -120,6 +122,7 @@ export function SettingsScreen({
         maxWidth: theme.size.readableContentMax,
         paddingHorizontal: theme.space.lg,
         paddingVertical: theme.space.xl,
+        paddingBottom,
         width: "100%"
       }}
       contentInsetAdjustmentBehavior="automatic"

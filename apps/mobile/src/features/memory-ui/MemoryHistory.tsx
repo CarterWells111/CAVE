@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from "react";
 import { FlatList, Text, View } from "react-native";
 
 import { useTheme } from "../../core/design/theme-provider";
+import { useScreenBottomPadding } from "../../core/ui/Screen";
 import { Button } from "../../core/ui/Button";
 import { EmptyState } from "../../core/ui/EmptyState";
 import { ActionRow } from "../../core/ui/action-row";
@@ -19,12 +20,13 @@ type HistoryProps = Pick<Library, "history" | "deleteHistory"> & {
 
 export function MemoryHistory({ history, selectedId, onSelect, onBack, deleteHistory }: HistoryProps) {
   const theme = useTheme();
+  const paddingBottom = useScreenBottomPadding(112, true);
   const sorted = useMemo(() => [...history].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)), [history]);
   const item = selectedId === null ? null : history.find(entry => entry.id === selectedId);
   if (item) return <Transcript key={item.id} entry={item} onBack={onBack} deleteHistory={deleteHistory} />;
 
   return <FlatList
-    contentContainerStyle={{ gap: theme.space.md, paddingHorizontal: theme.space.lg, paddingTop: theme.space.md, paddingBottom: 112 }}
+    contentContainerStyle={{ gap: theme.space.md, paddingHorizontal: theme.space.lg, paddingTop: theme.space.md, paddingBottom }}
     data={sorted}
     keyExtractor={entry => entry.id}
     ListHeaderComponent={<View style={{ gap: theme.space.sm }}>
@@ -39,6 +41,7 @@ export function MemoryHistory({ history, selectedId, onSelect, onBack, deleteHis
 
 function Transcript({ entry, onBack, deleteHistory }: Pick<HistoryProps, "onBack" | "deleteHistory"> & { entry: HistoryItem }) {
   const theme = useTheme();
+  const paddingBottom = useScreenBottomPadding(112, true);
   const trigger = useRef<View>(null);
   const pending = useRef(false);
   const [status, setStatus] = useState<"idle" | "confirm" | "deleting" | "failed">("idle");
@@ -56,7 +59,7 @@ function Transcript({ entry, onBack, deleteHistory }: Pick<HistoryProps, "onBack
 
   return <>
     <FlatList
-      contentContainerStyle={{ gap: theme.space.md, paddingHorizontal: theme.space.lg, paddingTop: theme.space.md, paddingBottom: 112 }}
+      contentContainerStyle={{ gap: theme.space.md, paddingHorizontal: theme.space.lg, paddingTop: theme.space.md, paddingBottom }}
       data={entry.messages}
       keyExtractor={message => message.id}
       ListHeaderComponent={<View style={{ gap: theme.space.sm }}>

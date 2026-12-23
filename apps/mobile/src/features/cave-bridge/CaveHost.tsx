@@ -1,6 +1,6 @@
 import { randomUUID } from "expo-crypto";
 import { usePathname } from "expo-router";
-import { type PropsWithChildren, useLayoutEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { type PropsWithChildren, useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { AppState } from "react-native";
 import { getGatewayUrl } from "../../config/gateway";
 import { ScreenBottomClearance } from "../../core/ui/Screen";
@@ -71,11 +71,22 @@ export function CaveHost({ children, blocked }: PropsWithChildren<{ blocked: boo
     || preferences.syncStatus === "syncing");
   const owner = pending && confirmed !== candidate ? null : candidate;
   useLayoutEffect(() => setConfirmed(owner), [owner]);
+  const permitted = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    permitted.current = pending ? null : owner;
+    return () => { permitted.current = null; };
+  }, [owner, pending]);
+  const tokenFor = useCallback(async (id: string) => {
+    if (permitted.current !== id) throw new Error("access-pending");
+    const token = await getAssistantAccessToken(id);
+    if (permitted.current !== id) throw new Error("access-pending");
+    return token;
+  }, [getAssistantAccessToken]);
   const baseUrl = getGatewayUrl();
   const persistence = runtime?.memoryPersistence;
   const options = useMemo(() => owner && persistence ? {
-    accountId: owner, persistence, baseUrl, getAccessToken: getAssistantAccessToken,
-  } : null, [baseUrl, getAssistantAccessToken, owner, persistence]);
+    accountId: owner, persistence, baseUrl, getAccessToken: tokenFor,
+  } : null, [baseUrl, tokenFor, owner, persistence]);
   const { handle, snapshot } = useAccountLibrary(options);
   const name = profile.accountId === owner ? profile.profile?.displayName.trim() : undefined;
   const chat = useCaveChat({
@@ -84,7 +95,7 @@ export function CaveHost({ children, blocked }: PropsWithChildren<{ blocked: boo
     baseUrl,
     getAccessToken: async () => {
       if (!owner) throw new Error("signed-out");
-      return getAssistantAccessToken(owner);
+      return tokenFor(owner);
     },
     ...(handle ? {
       subscribeMemories: handle.subscribeMemories,
@@ -96,7 +107,7 @@ export function CaveHost({ children, blocked }: PropsWithChildren<{ blocked: boo
   const { actions, navigation, hidden } = useOverlayNavigation(owner, () => {
     if (profile.status === "loading") setAwaitingName(owner);
     else chat.onOpen();
-  }, chat.discussReport);
+  }, chat.discussReport, !!pending, profile.status === "loading");
   useLayoutEffect(() => {
     if (!awaitingName) return;
     if (owner !== awaitingName || navigation.panel === "closed") setAwaitingName(null);
@@ -119,7 +130,7 @@ export function CaveHost({ children, blocked }: PropsWithChildren<{ blocked: boo
   } : null, [handle, snapshot, history, deleteHistory, historyLoading, historyError]);
 
   return <CaveActionsContext.Provider value={actions}>
-    <CaveLibraryContext.Provider value={library}>
+    <CaveLibraryContext.Provider value={pending ? null : library}>
       <ScreenBottomClearance.Provider value={hidden || blocked ? 0 : launcherHeight + 32}>
         {children}
       </ScreenBottomClearance.Provider>
@@ -129,12 +140,12 @@ export function CaveHost({ children, blocked }: PropsWithChildren<{ blocked: boo
         messages={chat.messages}
         draft={chat.draft}
         onDraftChange={chat.onDraftChange}
-        onSend={chat.onSend}
-        onRetry={chat.onRetry}
-        busy={chat.busy}
+        onSend={text => { if (owner && permitted.current === owner) chat.onSend(text); }}
+        onRetry={() => { if (owner && permitted.current === owner) chat.onRetry(); }}
+        busy={chat.busy || profile.status === "loading"}
         error={chat.error}
         suggestions={chat.suggestions}
-        greeting={chat.greeting && greetingFor(path, library?.memories ?? [], chat.greeting)}
+        greeting={!pending && chat.greeting ? greetingFor(path, library?.memories ?? [], chat.greeting) : null}
         onDismissGreeting={chat.onDismissGreeting}
         remaining={chat.remaining}
       />}
