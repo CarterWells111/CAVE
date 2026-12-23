@@ -20,7 +20,7 @@ export function useOverlayNavigation(
   const [state, set] = useState<Panel>({ owner, size: "closed" });
   const size = owner && state.owner === owner && !checking ? state.size : "closed";
   const hidden = path === "/underage-exit" || path.startsWith("/auth/") ||
-    path === "/journey/adult-gate" || path === "/ai";
+    path === "/journey/adult-gate" || path === "/journey/welcome" || path === "/journey/preface" || path === "/ai";
 
   useEffect(() => {
     set(current => current.owner === owner ? current : { owner, size: "closed" });

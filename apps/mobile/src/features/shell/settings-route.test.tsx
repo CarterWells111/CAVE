@@ -1,6 +1,4 @@
 import { fireEvent, render, screen } from "@testing-library/react-native";
-import { StyleSheet } from "react-native";
-import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import SettingsRoute from "../../../app/settings/index";
 import AccountPrivacyRoute from "../../../app/settings/account-privacy";
@@ -165,36 +163,13 @@ test("ready settings receives the local profile and keeps email read-only", () =
   expect(screen.getByRole("button", { name: "更改昵称" })).toBeTruthy();
 });
 
-test("the journey welcome route exposes settings before authorization", () => {
+test("the legacy welcome alias shows the adult declaration without a settings shortcut", () => {
   render(<WelcomeRoute />);
-
-  fireEvent.press(screen.getByRole("button", { name: "设置" }));
-
-  expect(mockPush).toHaveBeenCalledWith("/settings");
+  expect(screen.getByTestId("adult-gate")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "设置" })).toBeNull();
+  expect(mockPush).not.toHaveBeenCalled();
   expect(mockDeleteAllData).not.toHaveBeenCalled();
 });
-
-test("the standalone journey welcome keeps its brand content below the device top inset", () => {
-  render(
-    <SafeAreaProvider initialMetrics={{
-      frame: { height: 844, width: 390, x: 0, y: 0 },
-      insets: { bottom: 34, left: 0, right: 0, top: 47 },
-    }}>
-      <WelcomeRoute />
-    </SafeAreaProvider>,
-  );
-
-  const contentStyle = StyleSheet.flatten(
-    screen.getByTestId("journey-welcome-scroll").props.contentContainerStyle,
-  );
-  expect(contentStyle.paddingTop).toBe(47);
-  const scroll = screen.getByTestId("journey-welcome-scroll");
-  fireEvent(scroll, "layout", { nativeEvent: { layout: { height: 380, width: 320 } } });
-  fireEvent(scroll, "contentSizeChange", 320, 650);
-  expect(scroll.props.scrollEnabled).toBe(true);
-  expect(screen.getByTestId("welcome-brand-names")).toHaveStyle({ flexWrap: "wrap", justifyContent: "center" });
-});
-
 
 test("settings opens the separate privacy page without running destructive operations",()=>{
  render(<SettingsRoute/>);fireEvent.press(screen.getByRole("button",{name:"账号与隐私，数据保存与账号安全"}));expect(mockPush).toHaveBeenCalledWith("/settings/account-privacy");expect(mockDeleteAllData).not.toHaveBeenCalled();expect(mockLogout).not.toHaveBeenCalled();

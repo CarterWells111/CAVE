@@ -5,7 +5,7 @@ import { Stack, router } from "expo-router";
 import { act, fireEvent, getMockContext, renderRouter, screen } from "expo-router/testing-library";
 
 const mockShellLoad = jest.fn(async () => null);
-const mockRuntime = { shellState: { load: mockShellLoad } };
+const mockRuntime = { snapshot: { ageConfirmed: true, prefaceRead: true }, shellState: { load: mockShellLoad } };
 const mockPrivateRead = jest.fn();
 let mockAuthorized = false;
 let mockSignedIn = false;
@@ -59,6 +59,7 @@ beforeEach(() => {
 });
 
 test("the guest can reach profile from the avatar and return without any tabs", async () => {
+  mockAuthorized = true;
   const result = open("/(tabs)");
   fireEvent.press(await screen.findByRole("button", { name: "我的" }));
   expect(result.getPathname()).toBe("/profile");
@@ -66,7 +67,7 @@ test("the guest can reach profile from the avatar and return without any tabs", 
   expect(screen.getByRole("button", { name: "记忆卡片" })).toBeTruthy();
   expect(screen.getByRole("button", { name: "双人空间" })).toBeTruthy();
   fireEvent.press(screen.getByRole("button", { name: "返回" }));
-  await screen.findByRole("button", { name: "开启旅程" });
+  await screen.findByText("旅程 01");
   expect(result.getPathname()).toBe("/");
   expect(screen.queryByRole("tab")).toBeNull();
   expect(mockShellLoad).not.toHaveBeenCalled();
@@ -75,7 +76,7 @@ test("the guest can reach profile from the avatar and return without any tabs", 
 test.each(["/profile", "/settings", "/settings/account-privacy"])("cold link %s has a safe return to the journey", async (path) => {
   const result = open(path);
   fireEvent.press(await screen.findByRole("button", { name: "返回" }));
-  await screen.findByRole("button", { name: "开启旅程" });
+  await screen.findByTestId("adult-gate");
   expect(result.getPathname()).toBe("/");
 });
 
@@ -125,19 +126,27 @@ test.each([
   "/assistant?journeyId=first-overnight", "/assistant-history", "/journal", "/journal/private-record",
   "/journal/new", "/journal/review", "/journal/missing/edit", "/journal/missing/add",
   "/journal/missing/entry/missing-entry", "/cards/card", "/growth", "/reviews", "/reviews/report", "/reviews/topic/body",
-  "/practice/session", "/journey/preset-practice",
+  "/practice/session",
 ])("cold link %s returns to journey without reading a private record", async (initialUrl) => {
   const result = open(initialUrl);
-  await screen.findByRole("button", { name: "开启旅程" });
+  await screen.findByTestId("adult-gate");
   expect(result.getPathname()).toBe("/");
   expect(result.getSearchParams()).toEqual({});
+  expect(mockPrivateRead).not.toHaveBeenCalled();
+});
+
+test("the legacy practice link preserves the target behind the declaration", async () => {
+  const result = open("/journey/preset-practice");
+  await screen.findByTestId("adult-gate");
+  expect(result.getPathname()).toBe("/practice");
+  expect(screen.queryByText("说出暂停")).toBeNull();
   expect(mockPrivateRead).not.toHaveBeenCalled();
 });
 
 test.each(["/journal/record-a", "/journal/review", "/journal/new"])("even authorized users cannot open %s or send a handoff", async initialUrl => {
   mockAuthorized = true;
   const result = open(initialUrl);
-  await screen.findByRole("button", { name: "开启旅程" });
+  await screen.findByText("旅程 01");
   expect(result.getPathname()).toBe("/");
   expect(mockPrivateRead).not.toHaveBeenCalled();
   expect(screen.queryByText(/AI陪我|手记/u)).toBeNull();

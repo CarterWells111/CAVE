@@ -6,24 +6,29 @@ tags:
 - launchApp:
     clearState: true
 - extendedWaitUntil:
-    visible: "开启旅程"
+    visible: "我已年满 18 岁"
     timeout: 20000
-- tapOn: "开启旅程"
-- extendedWaitUntil:
-    visible: "仅限已满 18 岁者"
-    timeout: 20000
+- assertVisible: "我未满 18 岁"
+- assertNotVisible: "开启旅程"
+- assertNotVisible: "登录后保存现有选择"
 - assertNotVisible: "1 / 5|第 1 页，共 5 页"
-- tapOn: "我已年满 18 岁，继续"
+- tapOn: "我已年满 18 岁"
+- scrollUntilVisible:
+    element:
+      text: "跳到声明"
+    direction: DOWN
+- tapOn: "跳到声明"
 - extendedWaitUntil:
-    visible: "欢迎来到内界 CAVE"
+    visible: "内界声明"
     timeout: 20000
 - assertNotVisible: "这样称呼我"
+- assertNotVisible: "跳到声明"
 - assertNotVisible: "选择一段旅程"
 - scrollUntilVisible:
     element:
-      text: "我已了解，选择旅程"
+      text: "我已了解"
     direction: DOWN
-- tapOn: "我已了解，选择旅程"
+- tapOn: "我已了解"
 - assertVisible: "选择一段旅程"
 - assertNotVisible: "旅程工具"
 - scrollUntilVisible:

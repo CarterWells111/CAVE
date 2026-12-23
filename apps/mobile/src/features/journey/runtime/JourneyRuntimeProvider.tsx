@@ -116,9 +116,10 @@ function RuntimeContextProvider({
   }, [active, preferredAddress, runAndRefresh, runtime, snapshot]);
   const restart = useCallback(
     () => runAndRefresh(async () => {
+      const prefaceRead = runtime.service.getSnapshot()?.prefaceRead;
       await runtime.service.resetJourney();
       if (preferences?.ready && preferences.preferences.ageConfirmed) {
-        await runtime.service.confirmAdult();
+        await runtime.service.confirmAdult(prefaceRead);
         await runtime.service.applyAccountPreferences(preferences.preferences);
         return;
       }
@@ -133,9 +134,10 @@ function RuntimeContextProvider({
   );
   const replaceActiveReview = useCallback(
     () => runAndRefresh(async () => {
+      const prefaceRead = runtime.service.getSnapshot()?.prefaceRead;
       await runtime.replaceActiveReview();
       if (preferences?.ready && preferences.preferences.ageConfirmed) {
-        await runtime.service.confirmAdult();
+        await runtime.service.confirmAdult(prefaceRead);
         await runtime.service.applyAccountPreferences(preferences.preferences);
       }
     }),
@@ -266,7 +268,12 @@ export function JourneyRuntimeProvider({
   const preferenceOperations = useRef<Promise<unknown>>(Promise.resolve());
   const [state, setState] = useState<RuntimeState>({ status: "loading" });
   const [hasPresentedHome, setHasPresentedHome] = useState(false);
-  const startupReady = preferences === null || (preferences.ready && authorizedOwner === preferences.owner
+  // A restored signed-in session can have a provisional local age value.
+  // Keep the brand screen until the initial sync settles, but do not interrupt
+  // an existing navigator on foreground refresh or wait for an offline account.
+  const awaitingInitialSync = !hasPresentedHome && auth?.status === "signedIn"
+    && (preferences?.syncStatus === "pending" || preferences?.syncStatus === "syncing");
+  const startupReady = preferences === null || (!awaitingInitialSync && preferences.ready && authorizedOwner === preferences.owner
     && state.status === (preferences.preferences.ageConfirmed ? "authorized" : "public"));
   useEffect(() => {
     if (startupReady) setHasPresentedHome(true);
@@ -407,7 +414,7 @@ export function JourneyRuntimeProvider({
       },
     };
   }, [deletionAccountId, deletionAuthenticated, preferenceRuntime]);
-  const preferenceReady = preferences?.ready;
+  const preferenceReady = preferences?.ready && !awaitingInitialSync;
   const preferenceAdult = preferences?.preferences.ageConfirmed;
   const preferenceOwner = preferences?.owner;
   const canReconcilePreferences = state.status === "public" || state.status === "authorized";
@@ -432,7 +439,7 @@ export function JourneyRuntimeProvider({
       }
       if (!isCurrent()) return;
       if (preferenceRuntime.service.getSnapshot() !== null || await preferenceRuntime.shellState.load() === null) {
-        await preferenceRuntime.service.confirmAdult();
+        await preferenceRuntime.service.confirmAdult(false);
       }
       await preferenceRuntime.service.applyAccountPreferences(preferencesRef.current!.preferences);
       if (!isCurrent()) return;

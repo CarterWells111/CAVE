@@ -50,7 +50,7 @@ test("underage exit persists the decision and never opens rooms even when signed
   mockAuth = { status: "signedIn", accountId: "alice" };
   mockAdultStatus = "public";
   render(<RoomsTab />);
-  expect(screen.getByText(/继续即表示妳在本机作出自我声明/u)).toBeTruthy();
+  expect(screen.getByTestId("adult-gate")).toBeTruthy();
   expect(screen.queryByText("第一次过夜")).toBeNull();
   fireEvent.press(screen.getByRole("button", { name: "我未满 18 岁" }));
   await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith("/underage-exit"));

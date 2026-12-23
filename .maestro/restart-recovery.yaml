@@ -13,6 +13,9 @@ tags:
     visible: "选择一段旅程"
     timeout: 20000
 - assertNotVisible: "开启旅程"
+- assertNotVisible: "我已年满 18 岁"
+- assertNotVisible: "跳到声明"
+- assertNotVisible: "内界声明"
 - tapOn: "我的"
 - assertVisible: "记忆卡片"
 - assertVisible: "双人空间"

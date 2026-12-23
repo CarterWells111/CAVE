@@ -12,6 +12,7 @@ import { useCaveChat } from "../cave-ai-runtime";
 import { CaveAiOverlay } from "../cave-ai-ui";
 import { useAdultDeclaration, useOptionalJourneyRuntime } from "../journey/runtime/JourneyRuntimeProvider";
 import { createMemoryStore, type MemoryStoreOptions } from "../memory-storage";
+import { JourneyMapAccessContext, useJourneyMapAccess } from "../shell/ui/use-journey-map-access";
 import { CaveActionsContext, CaveLibraryContext, type Library } from "./index";
 import { createMemoryLibrary } from "./memory-library";
 import { useOverlayNavigation } from "./use-overlay-navigation";
@@ -64,13 +65,19 @@ export function CaveHost({ children, blocked }: PropsWithChildren<{ blocked: boo
   const path = usePathname();
   const preferences = useOptionalAccountPreferences();
   const addressPreference = useEffectiveAddressPreference();
-  const candidate = !blocked && accountId && adult.status === "authorized" && runtime &&
+  const access = useJourneyMapAccess(runtime);
+  const authorized = !blocked && adult.status === "authorized";
+  const ready = authorized && access.status === "ready";
+  const candidate = authorized && accountId && runtime &&
     (status === "signedIn" || status === "offline") ? accountId : null;
   // Wait for the initial age decision, without losing a draft on routine foreground refresh.
   const [confirmed, setConfirmed] = useState<string | null>(null);
-  const pending = preferences && (!preferences.ready || preferences.syncStatus === "pending"
+  const pending = access.status === "loading" || preferences && (!preferences.ready || preferences.syncStatus === "pending"
     || preferences.syncStatus === "syncing");
-  const owner = pending && confirmed !== candidate ? null : candidate;
+  // Clearing a finished draft briefly needs a legacy-completion read. Keep an
+  // existing session dormant during that read, never initialize a new one.
+  const owner = pending ? (confirmed === candidate && (ready || access.status === "loading") ? candidate : null)
+    : ready ? candidate : null;
   useLayoutEffect(() => setConfirmed(owner), [owner]);
   const permitted = useRef<string | null>(null);
   useLayoutEffect(() => {
@@ -136,10 +143,10 @@ export function CaveHost({ children, blocked }: PropsWithChildren<{ blocked: boo
 
   return <CaveActionsContext.Provider value={actions}>
     <CaveLibraryContext.Provider value={library}>
-      <ScreenBottomClearance.Provider value={hidden || blocked ? 0 : launcherHeight + 32}>
-        {children}
+      <ScreenBottomClearance.Provider value={hidden || !ready ? 0 : launcherHeight + 32}>
+        <JourneyMapAccessContext.Provider value={access}>{children}</JourneyMapAccessContext.Provider>
       </ScreenBottomClearance.Provider>
-      {!hidden && !blocked && <CaveAiOverlay
+      {!hidden && ready && <CaveAiOverlay
         onLauncherHeight={setLauncherHeight}
         {...navigation}
         messages={chat.messages}

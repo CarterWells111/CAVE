@@ -21,6 +21,7 @@ export interface JourneyApplicationService {
 type Dependencies = {
   createId(): string;
   now(): string;
+  hasCompletedJourney?(): Promise<boolean>;
 };
 
 export class DefaultJourneyApplicationService implements JourneyApplicationService {
@@ -57,16 +58,20 @@ export class DefaultJourneyApplicationService implements JourneyApplicationServi
     });
   }
 
-  confirmAdult(): Promise<void> {
+  confirmAdult(previousPrefaceRead?: boolean): Promise<void> {
     return this.enqueue(async () => {
       if (this.snapshot?.ageConfirmed === true) return;
+      // The declaration belongs to the local onboarding, not a single scenario.
+      // A saved unread draft takes precedence over older completion metadata.
+      const prefaceRead = this.snapshot?.prefaceRead ?? previousPrefaceRead
+        ?? await this.dependencies.hasCompletedJourney?.() ?? false;
       const now = this.dependencies.now();
       const current = this.snapshot ?? createJourneyDraft({ id: this.dependencies.createId(), now });
       const next = {
         ...current,
         ageConfirmed: true,
-        prefaceRead: false,
-        currentPage: "body-knowledge" as const,
+        prefaceRead,
+        currentPage: prefaceRead ? current.currentPage : "body-knowledge" as const,
         updatedAt: now,
       };
       await this.persist(next);

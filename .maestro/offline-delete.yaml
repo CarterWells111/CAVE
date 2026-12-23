@@ -26,16 +26,21 @@ tags:
 - assertVisible: "请再次确认：全部本机数据会被删除，并且无法恢复。"
 - tapOn: "确认删除全部本机数据"
 - extendedWaitUntil:
-    visible: "本机数据已删除。|开启旅程"
+    visible: "本机数据已删除。|我已年满 18 岁"
     timeout: 20000
 - runFlow:
     when:
       visible: "本机数据已删除。"
     commands:
       - tapOn: "返回首页"
-- assertVisible: "开启旅程"
+- assertVisible: "我已年满 18 岁"
+- assertVisible: "我未满 18 岁"
 - stopApp
 - launchApp
-- assertVisible: "开启旅程"
+- extendedWaitUntil:
+    visible: "我已年满 18 岁"
+    timeout: 20000
+- assertVisible: "我未满 18 岁"
+- assertNotVisible: "开启旅程"
 - assertNotVisible: "继续旅程"
 - assertNotVisible: "选择一段旅程"
