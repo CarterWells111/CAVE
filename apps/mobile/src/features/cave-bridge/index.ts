@@ -26,6 +26,7 @@ export type OverlayProps = Readonly<{
   remaining: number | null;
   onRetry: () => void;
   retryable?: boolean;
+  localSaveRetry?: boolean;
   onOpenRooms: () => void;
   onOpenMemory: (id?: string) => void;
 }>;

@@ -91,6 +91,38 @@ test("blank, pending and exhausted states prevent submissions and stale retries"
   expect(model.onSend).not.toHaveBeenCalled();
 });
 
+test.each([0, 7])("retries a local save in place with %i remaining, without sending the draft", remaining => {
+  const model = props({
+    remaining, draft: "未发送的草稿", error: "本机保存失败", retryable: true,
+    localSaveRetry: true, onNewConversation: jest.fn(),
+  });
+  render(<CaveChat {...model} />);
+  if (remaining === 0) {
+    expect(send()).toBeDisabled();
+    fireEvent.press(send());
+  }
+  const retry = screen.getByRole("button", { name: "重试本机保存" });
+  fireEvent.press(retry, { nativeEvent: {} });
+  fireEvent.press(retry, { nativeEvent: {} });
+  expect(model.onRetry).toHaveBeenCalledTimes(1);
+  expect(model.onRetry).toHaveBeenCalledWith();
+  expect(model.onSend).not.toHaveBeenCalled();
+  expect(model.onNewConversation).not.toHaveBeenCalled();
+  expect(model.onPanelChange).not.toHaveBeenCalled();
+  expect(model.onDraftChange).not.toHaveBeenCalled();
+  expect(input()).toHaveProp("value", model.draft);
+});
+
+test.each([
+  {}, { localSaveRetry: false }, { localSaveRetry: true, busy: true },
+  { localSaveRetry: true, retryable: false }, { localSaveRetry: true, error: null },
+])("zero quota permits only eligible local save retries with %p", overrides => {
+  const model = props({ remaining: 0, draft: "继续写", error: "保存失败", retryable: true, ...overrides });
+  render(<CaveChat {...model} />);
+  expect(screen.queryByRole("button", { name: /重试/ })).toBeNull();
+  expect(send()).toBeDisabled();
+});
+
 test("retry delegates without sending the draft or inventing an unknown quota", () => {
   const model = props({ draft: "还在编辑", remaining: null, error: "连接中断" });
   render(<CaveChat {...model} />);
