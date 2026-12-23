@@ -2,7 +2,7 @@ import {
   MemoryMutationSchema, MemoryProposalSchema, MemoryReferenceSchema,
   type MemoryCard, type MemoryContext, type MemoryMutation, type MemoryProposal,
 } from "@cave/contracts/v2";
-import { createEventScorer, normalizeText } from "./matching";
+import { createDraftScorer, createEventScorer, normalizeText } from "./matching";
 import { eligibleCards, matchesSnapshot } from "./retrieval";
 
 type MutationInput = {
@@ -115,9 +115,8 @@ export function planMemoryMutation({ accountId, cards, sent, proposal, userText,
     if (!enduring.test(fact) && (source.length < 9 || (!names.length && !source.includes("我")))) return null;
     const normalizedNames = new Set(names.map(normalizeText));
     if (normalizedNames.has("") || normalizedNames.size !== names.length || names.some(name => !source.includes(normalizeText(name)))) return null;
-    if (people.some(person => source.includes(normalizeText(person)) && !normalizedNames.has(normalizeText(person)))) return null;
-    const match = createEventScorer([title, summary, ...names].join(" "), [...people, ...names]);
-    if (available.some(card => match(card) || factKey(card.summary) === factKey(summary))) return null;
+    const match = createDraftScorer(fact, people, names);
+    if (!match || available.some(card => match(card) || factKey(card.summary) === factKey(summary))) return null;
     const id = createId();
     if (!MemoryReferenceSchema.shape.id.safeParse(id).success || idInUse(id) || id.toLowerCase() === entry.id.toLowerCase()) return null;
     return { kind: "create", id, baseVersion: 0, aiEnabled: true, draft: item.draft };

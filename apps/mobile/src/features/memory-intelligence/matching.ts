@@ -79,7 +79,9 @@ function hasNameBoundary(text: string, name: string, joined: Set<string>) {
   return true;
 }
 
-export function createEventScorer(text: string, knownPeople: readonly string[]) {
+// Resolve draft participants against the same authorized identities as retrieval.
+// A proposal can introduce a new name, but cannot redefine a known short name.
+export function createDraftScorer(text: string, knownPeople: readonly string[], proposed?: readonly string[]) {
   let question = canonical(text);
   const mentioned = new Set<string>();
   const joined = new Set<string>();
@@ -91,14 +93,23 @@ export function createEventScorer(text: string, knownPeople: readonly string[]) 
       identities.set(key, identities.has(key) ? null : name);
     }
   }
+  const participants = new Set<string>();
+  for (const label of proposed ?? []) {
+    const key = canonical(label);
+    if (!identities.has(key)) identities.set(key, key);
+    const name = identities.get(key);
+    if (!name || participants.has(name)) return null;
+    participants.add(name);
+  }
   for (const key of [...identities.keys()].sort((a, b) => b.length - a.length)) {
     const rest = removePerson(question, key);
     if (rest === question) continue;
     const name = identities.get(key);
-    if (!name || !hasNameBoundary(question, key, joined)) return () => 0;
+    if (!name || !hasNameBoundary(question, key, joined)) return null;
     mentioned.add(name);
     question = rest;
   }
+  if (proposed && (participants.size !== mentioned.size || [...mentioned].some(name => !participants.has(name)))) return null;
   const query = terms(question);
 
   return (event: EventOverview): number => {
@@ -117,7 +128,8 @@ export function createEventScorer(text: string, knownPeople: readonly string[]) 
     }
     const heading = terms(title);
     const body = terms(summary);
-    for (const term of joined) if (!heading.has(term) && !body.has(term)) return 0;
+    // A missing boundary cue can veto a read, but must not bypass duplicate detection.
+    if (!proposed) for (const term of joined) if (!heading.has(term) && !body.has(term)) return 0;
     let score = 0;
     for (const word of query) {
       if (!heading.has(word) && !body.has(word)) continue;
@@ -129,6 +141,10 @@ export function createEventScorer(text: string, knownPeople: readonly string[]) 
     }
     return score >= 2 || mentioned.size > 0 || query.size === 1 ? score : 0;
   };
+}
+
+export function createEventScorer(text: string, knownPeople: readonly string[]) {
+  return createDraftScorer(text, knownPeople) ?? (() => 0);
 }
 
 export function eventScore(text: string, event: EventOverview, knownPeople: readonly string[] = []): number {

@@ -1,5 +1,7 @@
 import { MemoryMutationSchema, type MemoryCard, type MemoryContext, type MemoryProposal } from "@cave/contracts/v2";
+import { caveV2Examples } from "@cave/contracts/v2/examples";
 import { planMemoryMutation } from "./mutation";
+import { selectMemoryContext } from "./retrieval";
 
 const id = (n: number) => `aaaaaaaa-aaaa-4aaa-8aaa-${String(n).padStart(12, "0")}`;
 const accountId = id(1);
@@ -22,6 +24,54 @@ const draft = {
   timeline: [{ ...entry, content: course }],
 };
 const create = { kind: "create" as const, draft };
+
+describe("create proposals using a role-qualified card's short name", () => {
+  const source = caveV2Examples.syncResponse.changes[0];
+  if (!source || !("summary" in source)) throw new Error("Expected the v2 sample card");
+  const accountId = source.ownerAccountId;
+  const userText = "我和小雨决定每晚散步半小时。";
+  const proposalFor = (summary: string, people = ["小雨"]) => ({
+    kind: "create" as const,
+    draft: { ...draft, title: "散步", summary, people, timeline: [{ ...entry, content: summary }] },
+  });
+  const cards = [source];
+  const sent = selectMemoryContext({ accountId, cards, text: userText });
+  const input = { accountId, cards, userText, sent, proposal: proposalFor(userText) };
+
+  test("blocks duplicate events before ID allocation even without a sent card or a name in the summary", () => {
+    expect(sent).toEqual(caveV2Examples.chatRequest.memories);
+    const createId = jest.fn(() => id(5));
+    for (const context of [sent, []]) {
+      for (const proposal of [input.proposal, proposalFor("每晚散步半小时"), proposalFor(userText, [])]) {
+        expect(plan({ ...input, sent: context, proposal, createId })).toBeNull();
+      }
+    }
+    expect(createId).not.toHaveBeenCalled();
+    expect(plan({ ...input, proposal: { ...update, id: source.id, baseVersion: source.version,
+      summary: userText, entry: { ...entry, content: userText } } })?.kind).toBe("update");
+  });
+
+  test("keeps distinct events and explicit relationships separate without copying a role", () => {
+    expect(plan({ ...input, userText: course, proposal: create })).toMatchObject({ kind: "create", draft });
+    const colleague = userText.replace("小雨", "同事小雨");
+    const proposal = proposalFor(colleague, ["同事小雨"]);
+    expect(plan({ ...input, userText: colleague, proposal })).toMatchObject({ kind: "create", draft: proposal.draft });
+    expect(plan({ ...input, userText: colleague, proposal: proposalFor(colleague) })).toBeNull();
+    for (const person of ["同事小雨", "小雨"]) {
+      const other = { ...source, id: id(7), people: [person] };
+      expect(plan({ ...input, cards: [source, other], sent: [] })).toBeNull();
+      expect(plan({ ...input, cards: [other, source], sent: [] })).toBeNull();
+    }
+  });
+
+  test("never consults restricted identities for alias resolution", () => {
+    for (const hidden of [{ ...source, aiEnabled: false }, { ...source, ownerAccountId: id(9) }]) {
+      Object.defineProperty(hidden, "people", { get() { throw new Error("read denied identity"); } });
+      expect(plan({ ...input, cards: [hidden], sent: [] })).toMatchObject({ kind: "create", draft: input.proposal.draft });
+      expect(plan({ ...input, cards: [hidden] })).toBeNull();
+    }
+  });
+});
 
 test("requires the change itself to concern the target event, even in a compound sentence", () => {
   const other = "小言的摄影课在周五。";
