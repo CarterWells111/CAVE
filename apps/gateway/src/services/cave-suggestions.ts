@@ -59,7 +59,9 @@ function approved(request: Conversation, reply: string, raw: unknown[], prompt: 
   const older = report ? request.messages : request.messages.slice(0, -1);
   const previous = [...older.map(m => m.content), ...request.memories.flatMap(m => [m.title, m.summary])]
     .map(compact).join(" ").replace(commonTerms, " ").replace(connectors, " ").replace(grammar, " ");
-  const names = [request.nickname ?? "", ...request.memories.flatMap(m => m.people)].map(compact).filter(Boolean);
+  // Older clients use a bare pronoun when no nickname is set. Memory names are never placeholders.
+  const nickname = request.nickname === "你" || request.nickname === "妳" ? "" : request.nickname ?? "";
+  const names = [nickname, ...request.memories.flatMap(m => m.people)].map(compact).filter(Boolean);
   const guard = createOutputGuard({ serverOwnedText: [prompt] });
   const intents = new Set<string>();
   const kept: string[] = [];

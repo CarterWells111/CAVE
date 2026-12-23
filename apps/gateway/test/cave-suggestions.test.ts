@@ -26,6 +26,27 @@ it("retains relevant model questions, including a natural follow-up to the reply
   expect(selectSuggestions(report, "可以先商量好各自的休息安排。", questions, prompt)).toEqual(questions);
 });
 
+it.each(["你", "妳"] as const)("treats only an exact nickname placeholder as a pronoun (%s)", addressPreference => {
+  const good = ["你能帮我练习沟通吗？", "妳能帮我想一句自然的沟通开场白吗？", "怎么确认彼此的期待？"];
+  const request = { ...chat, addressPreference };
+  for (const nickname of [undefined, "小星", addressPreference]) {
+    const input = { ...request, nickname };
+    expect(selectSuggestions(input, reply, good, prompt), String(nickname)).toEqual(good);
+    const reversed = `${addressPreference}希望怎么沟通？`;
+    expect(selectSuggestions(input, reply, [reversed, ...good.slice(1)], prompt)).not.toContain(reversed);
+  }
+  const memories = chat.memories.map(memory => ({ ...memory, people: [addressPreference] }));
+  for (const restricted of [
+    { ...request, nickname: addressPreference, memories },
+    { ...request, nickname: `${addressPreference}🌙` },
+  ]) {
+    const items = selectSuggestions(restricted, reply, good, prompt);
+    expect(items).toHaveLength(3);
+    expect(items).not.toContain(good[0]);
+    expect(items).not.toContain(good[1]);
+  }
+});
+
 it.each(["你", "妳"])("distinguishes requests to the assistant from questions addressed to the user (%s)", pronoun => {
   const request = { ...chat, messages: [{ ...initial, content: "我想和伴侣谈谈独处的时间，可是怕他觉得我在疏远他。" }] };
   const answer = "可以先问问他最在意的是什么，再说说希望如何安排独处时间。如果他有不同想法，可以一起试试新的约定。";
