@@ -8,6 +8,7 @@ import { caveV2Examples as fixtures } from "@cave/contracts/v2/examples";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApp, createWorkerRateLimitStore } from "../src/app";
 import { digestOpaqueToken } from "../src/auth/crypto";
+import { D1AuthRepository } from "../src/auth/d1-auth-repository";
 import { InMemoryRateLimitStore } from "../src/security/rate-limit";
 import { D1CaveUsageStore } from "../src/services/cave-usage";
 import { caveD1 } from "./cave-d1";
@@ -140,6 +141,60 @@ describe("CAVE V2 routes through createApp", () => {
     expect(tooSoon.status).toBe(429);
     expect(tooSoon.headers.get("Retry-After")).toBe("14400");
     expect(h.fetch).toHaveBeenCalledTimes(3);
+  });
+
+  it.each(["revoked", "expired", "deleted", "reassigned"])("discards a V1 reply if access is %s during generation", async change => {
+    const h = await harness();
+    const key = crypto.randomUUID();
+    const send = () => h.post(legacy, "/v1/assistant", { "Idempotency-Key": key });
+    const summary = "我和朋友散步了。";
+    const reply = () => completion({ status: "ok", message: "你记录了一次散步。", summary, observations: [] });
+    let finish!: (value: Response) => void;
+    h.fetch.mockReturnValueOnce(new Promise<Response>(resolve => { finish = resolve; }));
+    const pending = send();
+    await vi.waitFor(() => expect(h.fetch).toHaveBeenCalledOnce());
+    if (change === "revoked") h.db.exec("UPDATE auth_sessions SET revoked_at='2026-01-02'");
+    if (change === "expired") h.db.prepare("UPDATE auth_sessions SET access_expires_at=?").run(new Date(now).toISOString());
+    if (change === "deleted") h.db.exec("DELETE FROM auth_accounts");
+    if (change === "reassigned") {
+      const other = crypto.randomUUID();
+      await signIn(h.db, other, "cave_at_" + "y".repeat(43));
+      h.db.prepare("UPDATE auth_sessions SET account_id=? WHERE account_id=?").run(other, owner);
+    }
+    finish(reply());
+    const response = await pending;
+    await expectError(response.clone(), 401, "AUTH_UNAUTHORIZED");
+    expect(await response.text()).not.toContain(summary);
+    expect(JSON.stringify(h.logger.mock.calls)).not.toContain(summary);
+    expect(h.db.prepare("SELECT 1 FROM cave_usage_events").get()).toBeUndefined();
+    expect(h.db.prepare("SELECT 1 FROM cave_usage_leases WHERE lease_id IS NOT NULL").get()).toBeUndefined();
+    if (change === "revoked") {
+      const renewed = "cave_at_" + "z".repeat(43);
+      h.db.prepare("UPDATE auth_sessions SET revoked_at=NULL, access_digest=?").run(await digestOpaqueToken(renewed));
+      const retry = () => h.post(legacy, "/v1/assistant", { "Idempotency-Key": key, authorization: `Bearer ${renewed}` });
+      h.fetch.mockResolvedValueOnce(reply());
+      expect((await retry()).status).toBe(200);
+      expect((await retry()).status).toBe(409);
+      expect((await h.store.read(owner, undefined, now)).used).toBe(1);
+      expect(h.fetch).toHaveBeenCalledTimes(2);
+    }
+  });
+
+  it("does not deliver or charge when V1 is cancelled during the final account lookup", async () => {
+    const h = await harness();
+    const controller = new AbortController();
+    h.fetch.mockImplementationOnce(async () => {
+      const lookup = D1AuthRepository.prototype.findAccountById;
+      vi.spyOn(D1AuthRepository.prototype, "findAccountById").mockImplementationOnce(async function (this: D1AuthRepository, id) {
+        controller.abort();
+        return lookup.call(this, id);
+      });
+      return completion({ status: "ok", message: "你记录了一次散步。", summary: "我和朋友散步了。", observations: [] });
+    });
+    const result = await h.post(legacy, "/v1/assistant", {}, controller.signal);
+    expect(result.status).toBe(503);
+    expect(await result.json()).toMatchObject({ status: "unavailable" });
+    expect((await h.usage()).used).toBe(0);
   });
 
   it("deduplicates concurrent and modified retries without storing a reply", async () => {

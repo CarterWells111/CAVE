@@ -90,6 +90,10 @@ export function createAssistantRoutes(options: {
       // Only cancellation visible to this runtime can be detected here. A lost
       // connection after the atomic allowance write cannot be safely refunded.
       if (context.req.raw.signal.aborted) throw new Error("assistant-request-cancelled");
+      if (await assistantAccount(context, options.repository) !== accountId) {
+        throw new AuthServiceError("AUTH_UNAUTHORIZED", 401);
+      }
+      context.req.raw.signal.throwIfAborted();
       const result = validateAssistantDelivery(input, generated);
       // Serialize and validate the usable answer before touching the allowance.
       const response = context.json(result);
