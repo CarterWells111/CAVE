@@ -43,7 +43,7 @@ const Message = memo(function Message({ line, onOpenMemory }: {
 });
 
 type FeedProps = Pick<OverlayProps, "messages" | "busy" | "error" | "onOpenMemory" | "suggestions"> & {
-  retryable: boolean;
+  retryLabel: string | null;
   exhausted: boolean;
   following: RefObject<boolean>;
   onSuggest: (text: string) => void;
@@ -52,7 +52,7 @@ type FeedProps = Pick<OverlayProps, "messages" | "busy" | "error" | "onOpenMemor
 
 // Keep draft edits out of the virtualized list, and leave readers of older messages in place.
 const Feed = memo(function Feed({
-  messages, busy, error, onOpenMemory, suggestions, exhausted, retryable, onSuggest, onRetry, following,
+  messages, busy, error, onOpenMemory, suggestions, exhausted, retryLabel, onSuggest, onRetry, following,
 }: FeedProps) {
   const { color, typography } = useTheme();
   const list = useRef<FlatList<ChatLine>>(null);
@@ -97,9 +97,9 @@ const Feed = memo(function Feed({
         ) : error ? (
           <View>
             <Text accessibilityRole="alert" style={[typography.caption, { color: color.error }]}>{error}</Text>
-            {!exhausted && retryable && (
+            {retryLabel && (
               <Pressable accessibilityRole="button" onPress={onRetry} style={({ pressed }) => [styles.action, pressed && styles.pressed]}>
-                <Text style={[typography.button, { color: color.primary }]}>重试</Text>
+                <Text style={[typography.button, { color: color.primary }]}>{retryLabel}</Text>
               </Pressable>
             )}
           </View>
@@ -135,7 +135,7 @@ const Feed = memo(function Feed({
 });
 
 export function CaveChat({
-  retryable = true, conversationRevision = 0,
+  retryable = true, localSaveRetry = false, conversationRevision = 0,
   messages, busy, error, onOpenMemory, suggestions, remaining, onRetry, draft, onDraftChange, onSend, onPanelChange, panel,
 }: OverlayProps & { conversationRevision?: number }) {
   const { color, typography } = useTheme();
@@ -146,6 +146,9 @@ export function CaveChat({
   const [compact, setCompact] = useState(false);
   const exhausted = remaining !== null && remaining <= 0;
   const disabled = busy || exhausted || !draft.trim();
+  const retryLabel = error && retryable && (localSaveRetry || !exhausted)
+    ? (localSaveRetry ? "重试本机保存" : "重试")
+    : null;
   // Keep the feed callback stable while typing. A native alert may outlive
   // the draft, recommendation, or account-scoped onDraftChange that opened it.
   const currentDraft = useRef(draft);
@@ -186,14 +189,14 @@ export function CaveChat({
   }, [conversationRevision]);
   const beginSubmission = useCallback(() => {
     const now = performance.now();
-    if (busy || exhausted || now - lastSubmission.current < 300) return false;
+    if (busy || now - lastSubmission.current < 300) return false;
     lastSubmission.current = now;
     following.current = true;
     return true;
-  }, [busy, exhausted]);
+  }, [busy]);
   const retry = useCallback(() => {
-    if (error && retryable && beginSubmission()) onRetry();
-  }, [error, retryable, beginSubmission, onRetry]);
+    if (retryLabel && beginSubmission()) onRetry();
+  }, [retryLabel, beginSubmission, onRetry]);
   function send() {
     if (!disabled && beginSubmission()) onSend(draft.trim());
   }
@@ -204,7 +207,7 @@ export function CaveChat({
     >
       <Feed
         key={conversationRevision}
-        retryable={retryable}
+        retryLabel={retryLabel}
         messages={messages} busy={busy} error={error} suggestions={suggestions}
         exhausted={exhausted} onOpenMemory={onOpenMemory} onSuggest={suggest} onRetry={retry} following={following}
       />
