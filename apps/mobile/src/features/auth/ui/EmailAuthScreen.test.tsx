@@ -27,10 +27,12 @@ test.each(["dark", "light"] as const)("paints the whole login page and inputs us
   /></ThemeProvider>);
   await screen.findByLabelText("邮箱地址", {}, { timeout: 5000 });
   expect(StyleSheet.flatten(screen.UNSAFE_getByType(ScrollView).props.style)).toEqual(expect.objectContaining({ backgroundColor: theme.color.background, flex: 1 }));
-  expect(screen.getByLabelText("邮箱地址")).toHaveStyle({ backgroundColor: theme.color.surface, color: theme.color.text });
+  expect(screen.getByLabelText("邮箱地址")).toHaveStyle({
+    backgroundColor: theme.color.surface, color: theme.color.text, borderRadius: theme.radius.control,
+  });
   expect(screen.getByLabelText("邮箱地址")).toHaveProp("keyboardAppearance", mode);
   fireEvent.changeText(screen.getByLabelText("邮箱地址"), "person@example.com");
-  fireEvent.press(screen.getByRole("button", { name: "发送验证码" }));
+  fireEvent.press(screen.getByRole("button", { name: "获取验证码" }));
   expect(await screen.findByLabelText("6 位验证码")).toHaveProp("keyboardAppearance", mode);
 });
 
@@ -44,12 +46,13 @@ test("explains account sync and private history and completes an email code flow
     onVerifyCode={verifyCode}
     status="signedOut"
   />);
-  expect(screen.getByText(/邮箱仅用于登录和账户安全/u)).toBeTruthy();
+  expect(screen.queryByText(/邮箱仅用于登录和账户安全/u)).toBeNull();
   fireEvent.press(screen.getByRole("button", { name: "邮箱账户，帮助" }));
+  expect(screen.getByText(/邮箱仅用于登录和账户安全/u)).toBeTruthy();
   expect(screen.getByText(/记忆卡片会随账号同步，对话历史只保存在本机/u)).toBeTruthy();
   fireEvent.press(screen.getByRole("button", { name: "关闭邮箱账户 · 帮助" }));
   fireEvent.changeText(screen.getByLabelText("邮箱地址"), " Person@Example.com ");
-  fireEvent.press(screen.getByRole("button", { name: "发送验证码" }));
+  fireEvent.press(screen.getByRole("button", { name: "获取验证码" }));
   await screen.findByLabelText("6 位验证码");
   fireEvent.changeText(screen.getByLabelText("6 位验证码"), "123456");
   fireEvent.press(screen.getByRole("button", { name: "登录" }));
@@ -73,7 +76,7 @@ test("verifies the normalized email snapshot that started the challenge", async 
   />);
 
   fireEvent.changeText(screen.getByLabelText("邮箱地址"), " Person@Example.com ");
-  fireEvent.press(screen.getByRole("button", { name: "发送验证码" }));
+  fireEvent.press(screen.getByRole("button", { name: "获取验证码" }));
   expect(requestEmail).toHaveBeenCalledWith("person@example.com");
   fireEvent.changeText(screen.getByLabelText("邮箱地址"), "other@example.com");
   requested.resolve(challenge);
@@ -111,7 +114,7 @@ test("development diagnostics omit private messages and arbitrary input", async 
   />);
 
   fireEvent.changeText(screen.getByLabelText("邮箱地址"), privateEmail);
-  fireEvent.press(screen.getByRole("button", { name: "发送验证码" }));
+  fireEvent.press(screen.getByRole("button", { name: "获取验证码" }));
   await screen.findByRole("alert");
 
   expect(warning).toHaveBeenCalledWith("auth.action.failed");
@@ -142,7 +145,7 @@ test.each([
   />);
 
   fireEvent.changeText(screen.getByLabelText("邮箱地址"), "person@example.com");
-  fireEvent.press(screen.getByRole("button", { name: "发送验证码" }));
+  fireEvent.press(screen.getByRole("button", { name: "获取验证码" }));
 
   expect(await screen.findByRole("alert")).toHaveTextContent(message);
   expect(warning).toHaveBeenCalledWith("auth.action.failed");
@@ -196,7 +199,7 @@ test("centers email and code input text and recalibrates the resend countdown on
     onRequestEmail={requestEmail} onVerifyCode={jest.fn()} status="signedOut" />);
   expect(screen.getByLabelText("邮箱地址")).toHaveStyle({ paddingVertical: 0, textAlignVertical: "center", includeFontPadding: false });
   fireEvent.changeText(screen.getByLabelText("邮箱地址"), "person@example.com");
-  await act(async () => { fireEvent.press(screen.getByRole("button", { name: "发送验证码" })); });
+  await act(async () => { fireEvent.press(screen.getByRole("button", { name: "获取验证码" })); });
   expect(screen.getByLabelText("6 位验证码")).toHaveStyle({ paddingVertical: 0, textAlignVertical: "center", includeFontPadding: false });
   expect(screen.getByText("60 秒后可重新发送。")).toBeTruthy();
   act(() => jest.advanceTimersByTime(1000));
@@ -216,7 +219,7 @@ test("logs in with a password without requesting an OTP", async () => {
   const onPasswordLogin = jest.fn(async () => undefined);
   render(<EmailAuthScreen onBack={jest.fn()} onSettings={jest.fn()}
     onRequestEmail={requestEmail} onVerifyCode={jest.fn()} onPasswordLogin={onPasswordLogin} status="signedOut" />);
-  fireEvent.press(screen.getByRole("button", { name: "密码登录" }));
+  fireEvent.press(screen.getByRole("button", { name: "用密码登录" }));
   fireEvent.changeText(screen.getByLabelText("邮箱地址"), " Person@Example.com ");
   expect(screen.getByLabelText("密码")).toHaveProp("secureTextEntry", true);
   fireEvent.changeText(screen.getByLabelText("密码"), "exact password ");
@@ -230,11 +233,11 @@ test("requires a password for registration and sends it only with the verificati
   const onVerifyCode = jest.fn();
   render(<EmailAuthScreen onBack={jest.fn()} onSettings={jest.fn()}
     onRequestEmail={jest.fn(async () => challenge)} onVerifyCode={onVerifyCode} onRegister={onRegister} status="signedOut" />);
-  fireEvent.press(screen.getByRole("button", { name: "注册 / 设置初始密码" }));
+  fireEvent.press(screen.getByRole("button", { name: "注册" }));
   fireEvent.changeText(screen.getByLabelText("邮箱地址"), "person@example.com");
-  expect(screen.getByRole("button", { name: "发送验证码" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "获取验证码" })).toBeDisabled();
   fireEvent.changeText(screen.getByLabelText("设置密码"), "long password");
-  fireEvent.press(screen.getByRole("button", { name: "发送验证码" }));
+  fireEvent.press(screen.getByRole("button", { name: "获取验证码" }));
   await screen.findByLabelText("6 位验证码");
   fireEvent.changeText(screen.getByLabelText("6 位验证码"), "123456");
   fireEvent.press(screen.getByRole("button", { name: "注册并登录" }));
@@ -247,19 +250,21 @@ test("validates the address, preserves it across modes and clears revealed crede
   render(<EmailAuthScreen onBack={jest.fn()} onSettings={jest.fn()} onRequestEmail={onRequestEmail}
     onVerifyCode={jest.fn()} status="signedOut" />);
   const email = screen.getByLabelText("邮箱地址");
-  expect(screen.getByRole("button", { name: "验证码登录", selected: true })).toBeTruthy();
+  expect(screen.getByRole("header", { name: "登录内界" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "用验证码登录" })).toBeNull();
   fireEvent.changeText(email, "test@");
   fireEvent(email, "submitEditing");
   expect(screen.getByRole("alert")).toHaveTextContent(/请检查邮箱格式/u);
   expect(onRequestEmail).not.toHaveBeenCalled();
   fireEvent.changeText(email, "person@example.com");
   expect(screen.queryByRole("alert")).toBeNull();
-  fireEvent.press(screen.getByRole("button", { name: "密码登录" }));
-  expect(screen.getByRole("button", { name: "密码登录", selected: true })).toBeTruthy();
+  fireEvent.press(screen.getByRole("button", { name: "用密码登录" }));
+  expect(screen.queryByRole("button", { name: "用密码登录" })).toBeNull();
+  expect(screen.getByRole("button", { name: "用验证码登录" })).toBeTruthy();
   fireEvent.changeText(screen.getByLabelText("密码"), "exact password ");
   fireEvent.press(screen.getByRole("button", { name: "显示密码" }));
   expect(screen.getByLabelText("密码")).toHaveProp("secureTextEntry", false);
-  fireEvent.press(screen.getByRole("button", { name: "注册 / 设置初始密码" }));
+  fireEvent.press(screen.getByRole("button", { name: "注册" }));
   expect(screen.getByLabelText("设置密码")).toHaveProp("secureTextEntry", true);
   expect(screen.getByLabelText("设置密码")).toHaveProp("value", "");
   fireEvent.press(screen.getByRole("button", { name: "返回登录" }));
@@ -290,4 +295,42 @@ test("does not offer sign-in before the session is loaded", () => {
   expect(screen.getByText("正在确认登录状态…")).toBeTruthy();
   expect(screen.queryByLabelText("邮箱地址")).toBeNull();
   expect(screen.queryByRole("button", { name: "前往设置" })).toBeNull();
+});
+
+test("offers one email action with a secondary password path and no permanent account instructions", () => {
+  const request = jest.fn();
+  render(<EmailAuthScreen onBack={jest.fn()} onSettings={jest.fn()} onRequestEmail={request}
+    onVerifyCode={jest.fn()} status="signedOut" />);
+  expect(screen.getByLabelText("邮箱地址")).toHaveProp("placeholder", "邮箱地址");
+  expect(screen.queryByLabelText("密码")).toBeNull();
+  expect(screen.queryByText(/邮箱仅用于|初始密码|不可用/u)).toBeNull();
+  fireEvent.press(screen.getByRole("button", { name: "获取验证码" }));
+  expect(screen.getByRole("alert")).toHaveTextContent("请输入邮箱地址。");
+  expect(request).not.toHaveBeenCalled();
+  fireEvent.press(screen.getByRole("button", { name: "用密码登录" }));
+  expect(screen.getByRole("button", { name: "登录" })).toBeTruthy();
+  fireEvent.press(screen.getByRole("button", { name: "用验证码登录" }));
+  expect(screen.getByRole("button", { name: "获取验证码" })).toBeTruthy();
+  expect(screen.queryByLabelText("密码")).toBeNull();
+});
+
+test("back from a signup challenge returns to registration, then login, then the caller", async () => {
+  const back = jest.fn();
+  render(<EmailAuthScreen onBack={back} onSettings={jest.fn()} onRequestEmail={async () => challenge}
+    onRegister={jest.fn()} onVerifyCode={jest.fn()} status="signedOut" />);
+  fireEvent.press(screen.getByRole("button", { name: "注册" }));
+  expect(screen.getByText(/设置初始密码/u)).toBeTruthy();
+  fireEvent.changeText(screen.getByLabelText("邮箱地址"), "person@example.com");
+  fireEvent.changeText(screen.getByLabelText("设置密码"), "long password");
+  fireEvent.press(screen.getByRole("button", { name: "获取验证码" }));
+  await screen.findByRole("header", { name: "输入验证码" });
+  expect(screen.queryByRole("button", { name: "注册" })).toBeNull();
+  fireEvent.press(screen.getByRole("button", { name: "返回" }));
+  expect(screen.getByLabelText("设置密码")).toHaveProp("value", "");
+  expect(screen.getByLabelText("邮箱地址")).toHaveProp("value", "person@example.com");
+  fireEvent.press(screen.getByRole("button", { name: "返回" }));
+  expect(screen.getByRole("header", { name: "登录内界" })).toBeTruthy();
+  expect(back).not.toHaveBeenCalled();
+  fireEvent.press(screen.getByRole("button", { name: "返回" }));
+  expect(back).toHaveBeenCalledTimes(1);
 });

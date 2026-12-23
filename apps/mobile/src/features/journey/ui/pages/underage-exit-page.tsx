@@ -1,17 +1,23 @@
 import { Text, View } from "react-native";
 
 import { useTheme } from "../../../../core/design/theme-provider";
+import { useEffectiveAddressPreference } from "../../../account/runtime/AccountPreferencesProvider";
+import { FirstVisitBrand, heading } from "./first-visit";
 
 export function UnderageExitPage() {
-  const theme = useTheme();
+  const { color, space, typography } = useTheme();
+  const address = useEffectiveAddressPreference();
   return (
-    <View style={{ gap: theme.space.md }} testID="underage-exit">
-      <Text accessibilityRole="header" style={{ ...theme.typography.title, color: theme.color.text }}>
-        此内容仅限成年人
-      </Text>
-      <Text selectable style={{ ...theme.typography.body, color: theme.color.text }}>
-        你未满 18 岁，无法继续使用。请关闭 App。
-      </Text>
+    <View style={{ flexGrow: 1, gap: space.lg }} testID="underage-exit">
+      <FirstVisitBrand />
+      <View style={{ flexGrow: 1, justifyContent: "center", gap: space.md }}>
+        <Text accessibilityRole="header" style={{ ...heading, color: color.text, textAlign: "center" }}>
+          内界仅向成年人开放
+        </Text>
+        <Text selectable style={{ ...typography.caption, color: color.textSecondary, textAlign: "center" }}>
+          {address}未满 18 岁，暂时无法继续。{"\n"}请关闭应用。
+        </Text>
+      </View>
     </View>
   );
 }
