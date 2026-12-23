@@ -1,11 +1,19 @@
 import { ROOM_QUESTION_IDS, mayGenerateReport } from "../domain/room";
 import { createFakeRoomServer } from "./fake-room-api";
 
+test("retired scenarios cannot create a local room", async () => {
+  const api = createFakeRoomServer().forAccount("alice");
+  for (const scenario of ["pause", "adjust"] as const) {
+    await expect(api.create(scenario)).rejects.toThrow("INVALID_REQUEST");
+  }
+  expect(await api.list()).toEqual([]);
+});
+
 test("two accounts answer independently, skip some questions, and receive the same report", async () => {
   const server = createFakeRoomServer();
   const alice = server.forAccount("alice");
   const bob = server.forAccount("bob");
-  const created = await alice.create("pause");
+  const created = await alice.create("first-overnight");
   expect(created.status).toBe("waiting");
   await alice.saveAnswer(created.id, "expectation", "需要一点时间");
   await alice.saveAnswer(created.id, "concern", "担心对方误会");
@@ -34,7 +42,7 @@ test("empty voluntary answers produce an insufficient report, and either person 
   const server = createFakeRoomServer();
   const alice = server.forAccount("alice");
   const bob = server.forAccount("bob");
-  const room = await alice.create("adjust");
+  const room = await alice.create("first-overnight");
   await bob.join(await alice.issueInvite(room.id));
   await alice.complete(room.id, true);
   await bob.complete(room.id, true);

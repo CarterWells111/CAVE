@@ -24,7 +24,7 @@ PR 和其他分支只运行验证。main 的 push 在 `foundation`（包括内�
 
 1. 核对账号、Worker、D1、域名、模型模式及 staging/production 隔离。
 2. 检查运行时 Secret 名称，完成 dry-run，在内存中核验当前 Worker 版本和 D1 Time Travel bookmark；迁移前记录恢复查询时间。
-3. 在 staging D1 上应用尚未应用的迁移，发布带完整提交 SHA tag 的 staging Worker。
+3. 在 staging D1 上应用尚未应用的迁移，发布带完整提交 SHA tag 的 staging Worker。保留已有的 `MEMORY_ENCRYPTION_KEY_V1`。仅当 staging 缺少该密钥，且记忆卡片和同步回执两张表都确认为空时，使用 32 字节安全随机数生成十六进制密钥，随候选版本一起上传。密钥文件只在 Linux runner 的内存文件系统中短暂存在，上传结束即清理。切换流量前核对候选版本的必需 Secret 绑定。已有数据或无法确认空表时须停止并恢复原密钥。生产环境需要提前单独配置该密钥。
 4. 确认正在服务的 Worker 版本 tag 与提交相同；检查 `/health` 和 `/v1/meta` 的状态、模型、prompt/policy 版本。
 5. 保存 `staging-release-<SHA>` artifact，其中 `release.json` 仅记录 SHA、版本 tag、来源 run/仓库、版本核验与健康检查结果；`recovery.json` 在迁移前写入 `recordedAt` 和恢复点核验结果。账号 ID、资源 ID、Worker 版本 ID 和 D1 bookmark 不写入日志或 artifact；Wrangler 输出仅在内存中解析，错误只报告操作名。
 

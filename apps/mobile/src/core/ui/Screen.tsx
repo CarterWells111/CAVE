@@ -49,6 +49,15 @@ const fallbackScrollController: ScreenScrollController = Object.freeze({
 
 const ScreenScrollContext = createContext<ScreenScrollController>(fallbackScrollController);
 
+// Insets for a persistent floating control, measured above the system safe area.
+export const ScreenBottomClearance = createContext(0);
+
+export function useScreenBottomPadding(minimum: number, inSafeArea = false) {
+  const clearance = useContext(ScreenBottomClearance);
+  const inset = useContext(SafeAreaInsetsContext)?.bottom ?? 0;
+  return Math.max(minimum, clearance + (!inSafeArea && process.env.EXPO_OS === "android" ? inset : 0));
+}
+
 export function useScreenScroll(): ScreenScrollController {
   return useContext(ScreenScrollContext);
 }
@@ -99,6 +108,7 @@ export const Screen = forwardRef<ComponentRef<typeof ScrollView>, ScreenProps>(f
   const { width } = useWindowDimensions();
   const safeAreaInsets = useContext(SafeAreaInsetsContext);
   const safeAreaBottom = safeAreaInsets?.bottom ?? 0;
+  const clearance = useContext(ScreenBottomClearance);
   const safeAreaTop = safeAreaInsets?.top ?? 0;
   const scrollRef = useRef<ScrollView>(null);
   const innerViewRef = useRef<View>(null!);
@@ -146,9 +156,12 @@ export const Screen = forwardRef<ComponentRef<typeof ScrollView>, ScreenProps>(f
     : fixedHeader === undefined && process.env.EXPO_OS === "android"
       ? safeContentEdgePadding(contentTopPadding, safeAreaTop, "minimum")
       : undefined;
-  const manuallyInsetContentBottom = contentSafeAreaTop || process.env.EXPO_OS === "android"
+  const bottomInset = contentSafeAreaTop || process.env.EXPO_OS === "android"
     ? safeContentEdgePadding(contentBottomPadding, safeAreaBottom, "minimum")
     : undefined;
+  const manuallyInsetContentBottom = clearance > 0
+    ? Math.max(bottomInset ?? contentBottomPadding, clearance + (bottomInset === undefined ? 0 : safeAreaBottom))
+    : bottomInset;
 
   useEffect(() => {
     if (scrollResetKey !== undefined) scrollRef.current?.scrollTo({ animated: false, y: 0 });

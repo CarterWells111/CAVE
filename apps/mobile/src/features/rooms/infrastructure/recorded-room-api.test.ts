@@ -16,7 +16,7 @@ test("keeps real own-answer events after a room ends without retaining invitatio
   const server = createFakeRoomServer();
   const alice = harness(server.forAccount("alice"));
   const bob = server.forAccount("bob");
-  const created = await alice.api.create("pause");
+  const created = await alice.api.create("first-overnight");
   await alice.api.saveAnswer(created.id, "expectation", "我需要一点时间");
   await bob.join(await alice.api.issueInvite(created.id));
   await bob.saveAnswer(created.id, "boundary", "对方私有原文");
@@ -37,7 +37,7 @@ test("keeps real own-answer events after a room ends without retaining invitatio
 test("old room snapshots retain observation time and unchanged refreshes are not duplicated across hook instances", async () => {
   const server = createFakeRoomServer();
   const remote = server.forAccount("alice");
-  const old = await remote.create("adjust");
+  const old = await remote.create("first-overnight");
   await remote.saveAnswer(old.id, "concern", "之前留下的真实回答");
   const repository = new InMemoryRoomHistoryRepository();
   const persist = jest.spyOn(repository, "save");
@@ -69,7 +69,7 @@ test("does not turn a successful remote action into a failed action when local h
   const server = createFakeRoomServer();
   const capture = harness(server.forAccount("alice"));
   jest.spyOn(capture.repository, "save").mockRejectedValueOnce(new Error("synthetic-storage-failure"));
-  const created = await capture.api.create("pause");
+  const created = await capture.api.create("first-overnight");
   expect(created.status).toBe("waiting");
   expect(capture.api.historyWarning).toContain("房间操作已完成");
   expect(await server.forAccount("alice").get(created.id)).toBeDefined();
@@ -79,7 +79,7 @@ test("does not turn a successful remote action into a failed action when local h
 test("does not archive a failed remote operation", async () => {
   const server = createFakeRoomServer();
   const capture = harness({ ...server.forAccount("alice"), create: async () => { throw new Error("network-failed"); } });
-  await expect(capture.api.create("pause")).rejects.toThrow("network-failed");
+  await expect(capture.api.create("first-overnight")).rejects.toThrow("network-failed");
   expect(await capture.repository.list("alice")).toEqual([]);
   capture.dispose();
 });
@@ -87,7 +87,7 @@ test("does not archive a failed remote operation", async () => {
 test.each(["account", "clear", "dispose"])("a late room response cannot write after %s boundary", async boundary => {
   const server = createFakeRoomServer();
   const remote = server.forAccount("alice");
-  const room = await remote.create("pause");
+  const room = await remote.create("first-overnight");
   let resolve!: (value: Room) => void;
   const result = new Promise<Room>(complete => { resolve = complete; });
   const capture = harness({ ...remote, get: () => result });
@@ -119,7 +119,7 @@ test("list omission of an already visible report does not manufacture repeated o
 
 test("concurrent API consumers share account-scoped observation deduplication", async () => {
   const server = createFakeRoomServer();
-  const remote = server.forAccount("alice"), room = await remote.create("pause");
+  const remote = server.forAccount("alice"), room = await remote.create("first-overnight");
   const repository = new InMemoryRoomHistoryRepository();
   const persist = jest.spyOn(repository, "save");
   const first = harness(remote, repository), second = harness(remote, repository);

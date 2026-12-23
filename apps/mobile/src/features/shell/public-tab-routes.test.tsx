@@ -10,6 +10,7 @@ const mockCardsListMetadata = jest.fn();
 const mockReviewsListMetadata = jest.fn();
 const mockShellStateLoad = jest.fn();
 const mockReplaceActiveReview = jest.fn(async () => undefined);
+let mockAuthorized = false;
 let mockRuntime: unknown | null = null;
 
 jest.mock("expo-router", () => ({
@@ -23,6 +24,7 @@ jest.mock("expo-router", () => ({
 }));
 
 jest.mock("../journey/runtime/JourneyRuntimeProvider", () => ({
+  useAdultDeclaration: () => ({ status: mockAuthorized ? "authorized" : "public" }),
   useOptionalJourneyRuntime: () => mockRuntime,
 }));
 
@@ -40,21 +42,22 @@ beforeEach(() => {
   mockReviewsListMetadata.mockReset();
   mockShellStateLoad.mockReset();
   mockReplaceActiveReview.mockReset().mockResolvedValue(undefined);
+  mockAuthorized = false;
   mockRuntime = null;
 });
 
-test("legacy reviews redirects to journal without reading private shell state", () => {
+test("legacy reviews redirects home without reading private shell state", () => {
   render(<ReviewsRoute />);
-  expect(screen.getByText("/(tabs)/journal")).toBeTruthy();
+  expect(screen.getByText("/(tabs)")).toBeTruthy();
   expect(mockShellStateLoad).not.toHaveBeenCalled();
 });
 
-test("shows signed-out growth entry without archive reads", () => {
+test("shows signed-out profile without archive reads", () => {
   render(<ProfileRoute />);
 
-  expect(screen.getByText("登录后，在这里查看我的成长记录。")).toBeTruthy();
-  expect(screen.getByRole("button", { name: "打开关键事件与阶段回顾" })).toBeTruthy();
-  expect(screen.queryByText("还没有沟通卡")).toBeNull();
+  expect(screen.getByRole("button", { name: "记忆卡片" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "双人空间" })).toBeTruthy();
+  expect(screen.queryByText(/手记|回顾|成长记录|沟通卡/u)).toBeNull();
   expect(screen.queryByText("还没有历史回顾")).toBeNull();
   expect(mockCardsListMetadata).not.toHaveBeenCalled();
   expect(mockReviewsListMetadata).not.toHaveBeenCalled();
@@ -63,9 +66,14 @@ test("shows signed-out growth entry without archive reads", () => {
   expect(mockPush).toHaveBeenCalledWith("/settings");
 });
 
+test("practice returns to the journey landing until age is confirmed", () => {
+  render(<PracticeRoute />);
+  expect(screen.getByText("/(tabs)")).toBeTruthy();
+  expect(mockPush).not.toHaveBeenCalled();
+});
 
-
-test("keeps the public preset-practice destinations session-only", () => {
+test("keeps authorized preset-practice destinations session-only", () => {
+  mockAuthorized = true;
   render(<PracticeRoute />);
 
   fireEvent.press(screen.getByRole("button", { name: "开始说出暂停" }));
@@ -83,7 +91,7 @@ test("keeps the public preset-practice destinations session-only", () => {
 test("legacy reviews redirect does not replace an active draft", () => {
   mockRuntime = { shellState: { load: mockShellStateLoad }, replaceActiveReview: mockReplaceActiveReview };
   render(<ReviewsRoute />);
-  expect(screen.getByText("/(tabs)/journal")).toBeTruthy();
+  expect(screen.getByText("/(tabs)")).toBeTruthy();
   expect(mockReplaceActiveReview).not.toHaveBeenCalled();
   expect(mockShellStateLoad).not.toHaveBeenCalled();
 });

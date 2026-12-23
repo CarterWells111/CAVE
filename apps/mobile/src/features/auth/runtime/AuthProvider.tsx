@@ -42,6 +42,11 @@ type PendingRefresh = {
   promise: Promise<AuthSessionResponse>;
 };
 
+type DeletedAccountCleanup = {
+  accountId: string;
+  clearDeletedAccountData(): Promise<void>;
+};
+
 type AuthContextValue = {
   status: PublicStatus;
   accountId?: string;
@@ -55,7 +60,7 @@ type AuthContextValue = {
   requestAccountDeletionChallenge(email: string): Promise<EmailChallengeAccepted>;
   verifyAccountDeletionChallenge(challengeId: string, code: string): Promise<AccountDeletionGrantResponse>;
   createAccountDeletionIdempotencyKey(): string;
-  deleteAccount(deletionGrant: string, idempotencyKey: string): Promise<void>;
+  deleteAccount(deletionGrant: string, idempotencyKey: string, cleanup: DeletedAccountCleanup): Promise<void>;
   getAccountPreferences(accountId: string): Promise<AccountPreferences>;
   updateAccountPreferences(accountId: string, expectedRevision: number, changes: PreferenceChanges): Promise<AccountPreferences>;
   getAssistantAccessToken(accountId: string): Promise<string>;
@@ -309,15 +314,29 @@ export function AuthProvider({
     })
   ), [dependencies]);
 
-  const deleteAccount = useCallback(async (deletionGrant: string, idempotencyKey: string) => {
+  const deleteAccount = useCallback(async (
+    deletionGrant: string, idempotencyKey: string, cleanup: DeletedAccountCleanup,
+  ) => {
+    const { accountId, clearDeletedAccountData } = cleanup;
+    if (sessionRef.current?.record.accountId !== accountId) throw new LocalAuthError("AUTH_UNAUTHORIZED");
     await dependencies.api.deleteAccount({
       contractVersion: "1",
       requestId: dependencies.createRequestId(),
       deletionGrant,
       idempotencyKey,
     });
-    await clearLocalSession();
-  }, [clearLocalSession, dependencies]);
+    // The grant has committed. Do not clear a different login that won the
+    // race, or let a failed credential removal skip the original owner's wipe.
+    const signOut = enqueueSessionMutation(async () => {
+      if (sessionRef.current?.record.accountId !== accountId) return;
+      ++sessionEpochRef.current;
+      sessionRef.current = null;
+      setStatus("signedOut");
+      await dependencies.sessionStore.clear();
+    });
+    const results = await Promise.allSettled([signOut, Promise.resolve().then(clearDeletedAccountData)]);
+    if (results.some(result => result.status === "rejected")) throw new Error("account-cleanup-incomplete");
+  }, [dependencies, enqueueSessionMutation]);
 
   const createAccountDeletionIdempotencyKey = useCallback(() => (
     `mobile-delete-${dependencies.createRequestId()}`

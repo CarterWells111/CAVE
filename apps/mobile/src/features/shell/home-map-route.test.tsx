@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react-native";
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { useEffect as mockUseEffect } from "react";
 import HomeRoute from "../../../app/(tabs)/journey";
 import { createJourneyDraft, type JourneyDraft } from "../journey/domain/types";
@@ -14,7 +14,7 @@ const mockRunAndRefresh = jest.fn(async (action: () => Promise<unknown>) => acti
 let mockRuntime: ReturnType<typeof runtime> | null = null;
 let mockAccount = { status: "signedOut" as "signedOut" | "ready" | "loading", profile: { displayName: "阿岚" } };
 jest.mock("expo-router", () => ({ useRouter: () => mockRouter, useFocusEffect: (callback: () => (() => void) | undefined) => mockUseEffect(() => callback(), [callback]) }));
-jest.mock("../journey/runtime/JourneyRuntimeProvider", () => ({ useOptionalJourneyRuntime: () => mockRuntime }));
+jest.mock("../journey/runtime/JourneyRuntimeProvider", () => ({ useOptionalJourneyRuntime: () => mockRuntime, useAdultDeclaration: () => ({ status: mockRuntime ? "authorized" : "public" }) }));
 jest.mock("../account/runtime/AccountProfileProvider", () => ({ useAccountProfile: () => mockAccount }));
 jest.mock("../journal/runtime/JournalAccessProvider", () => ({ useJournalAccess: () => ({ status: "ready", service: { listRecords: mockJournal } }) }));
 
@@ -45,6 +45,23 @@ test("onboarding unlocks the map without completing the scenario or loading priv
   expect(mockCards).not.toHaveBeenCalled(); expect(mockJournal).not.toHaveBeenCalled();
   expect(mockReplaceReview).not.toHaveBeenCalled();
 });
+test("an active unread notice cannot use an earlier completion to unlock the map", () => {
+  mockRuntime = runtime({ ...onboarded(), prefaceRead: false, addressPreference: null });
+  mockShellLoad.mockResolvedValue(completed);
+  render(<HomeRoute />);
+  expect(mockShellLoad).not.toHaveBeenCalled();
+  expect(screen.queryByText("旅程 01")).toBeNull();
+  expect(screen.getByTestId("preface-scroll")).toBeTruthy();
+  expect(mockRouter.push).not.toHaveBeenCalled();
+});
+
+test("a confirmed guest who read the notice can open the map without an explicit address", () => {
+  mockRuntime = runtime({ ...onboarded(), addressPreference: null });
+  render(<HomeRoute />);
+  expect(screen.getByText("旅程 01")).toBeTruthy();
+  expect(mockShellLoad).not.toHaveBeenCalled();
+});
+
 test("completed users see map with no active draft", async () => {
   mockRuntime = runtime(); mockShellLoad.mockResolvedValue(completed); render(<HomeRoute />);
   expect(await screen.findByText("旅程 01")).toBeTruthy();
@@ -66,28 +83,30 @@ test("scenario entry opens the shared choice without reading or initializing a p
 test("revocation hides an already displayed map", async () => {
   mockRuntime = runtime(onboarded()); const view = render(<HomeRoute />); await screen.findByText("旅程 01");
   mockRuntime = null; view.rerender(<HomeRoute />);
-  expect(screen.queryByText("旅程 01")).toBeNull(); expect(screen.getByRole("button", { name: "开启旅程" })).toBeTruthy();
+  expect(screen.queryByText("旅程 01")).toBeNull(); expect(screen.getByTestId("adult-gate")).toBeTruthy();
 });
-test("compact account action keeps login and profile destinations", async () => {
-  mockRuntime = runtime(onboarded()); const view = render(<HomeRoute />);
-  fireEvent.press(await screen.findByRole("button", { name: "登录" })); expect(mockRouter.push).toHaveBeenCalledWith("/auth/email");
-  mockAccount = { status: "ready", profile: { displayName: "阿岚" } }; view.rerender(<HomeRoute />);
-  fireEvent.press(screen.getByRole("button", { name: "查看阿岚的账号" })); expect(mockRouter.push).toHaveBeenCalledWith("/(tabs)/profile");
+test("switching accounts clears the previous avatar without blocking profile access", async () => {
+  mockRuntime = runtime(onboarded());
+  const profile = { displayName: "阿岚", avatarUri: "file:///avatar.png" };
+  mockAccount = { status: "ready", profile };
+  const view = render(<HomeRoute />);
+  expect(await screen.findByTestId("home-account-avatar")).toBeTruthy();
+  for (const status of ["loading", "signedOut"] as const) {
+    mockAccount = { status, profile };
+    view.rerender(<HomeRoute />);
+    expect(screen.queryByTestId("home-account-avatar")).toBeNull();
+    fireEvent.press(screen.getByRole("button", { name: "我的" }));
+  }
+  expect(mockRouter.push.mock.calls).toEqual([["/(tabs)/profile"], ["/(tabs)/profile"]]);
 });
 
-test("journey offers retained practice and a contextual AI question entry", async () => {
- mockRuntime = runtime(onboarded());
- render(<HomeRoute />);
- await screen.findByText("旅程 01");
- const tools = within(screen.getByTestId("journey-map-tools"));
- expect(tools.getByRole("header", { name: "旅程工具" })).toBeTruthy();
- expect(tools.getAllByRole("button")).toHaveLength(4);
- fireEvent.press(tools.getByRole("button", { name: "沟通练习" }));
- expect(mockRouter.push).toHaveBeenCalledWith("/(tabs)/practice");
- fireEvent.press(tools.getByRole("button", { name: "问问 AI：第一次过夜" }));
- expect(mockRouter.push).toHaveBeenCalledWith({ pathname: "/(tabs)/ai", params: { journeyId: "first-overnight" } });
- fireEvent.press(tools.getByRole("button", { name: "主题探索：身体感受" }));
- expect(mockRouter.push).toHaveBeenCalledWith("/reviews/topic/body");
- fireEvent.press(tools.getByRole("button", { name: "主题探索：边界与表达" }));
- expect(mockRouter.push).toHaveBeenCalledWith("/reviews/topic/boundaries");
+test("the home map contains only the six journeys and the overnight scenario", async () => {
+  mockRuntime = runtime(onboarded());
+  render(<HomeRoute />);
+  await screen.findByText("旅程 01");
+  for (let i = 1; i <= 6; ++i) expect(screen.getByText("旅程 0" + i)).toBeTruthy();
+  expect(screen.getByRole("button", { name: "体验第一次过夜" })).toBeTruthy();
+  expect(screen.queryByTestId("journey-map-tools")).toBeNull();
+  expect(screen.queryByText(/旅程工具|沟通练习|问问 AI|主题探索：|内界手记/u)).toBeNull();
+  expect(screen.queryByRole("tab")).toBeNull();
 });

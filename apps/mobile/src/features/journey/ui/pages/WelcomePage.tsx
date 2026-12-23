@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Text, useWindowDimensions, View } from "react-native";
 
 import { useTheme } from "../../../../core/design/theme-provider";
@@ -18,6 +18,7 @@ export type WelcomePageProps = {
   layout?: FirstRunBrandLayout;
   onStart: () => ActionResult;
   onOpenSettings?: (() => ActionResult) | undefined;
+  profileAction?: ReactNode;
   resumeAvailable: boolean;
   onResume?: () => ActionResult;
   reducedMotion?: boolean;
@@ -59,6 +60,7 @@ export function WelcomePage({
   layout = "stacked",
   onStart,
   onOpenSettings,
+  profileAction,
   resumeAvailable,
   onResume,
   reducedMotion,
@@ -75,13 +77,14 @@ export function WelcomePage({
           <IconTextAction icon="settings-outline" label="设置" onPress={() => { void onOpenSettings(); }} />
         ) : null}
         <PageHelp title="关于内界 CAVE">
-          <HelpText>内界 CAVE 帮助你探索亲密关系中的身体、安全、边界与沟通。</HelpText>
-          <HelpText>点击“开启旅程”后，会先请你在本机作出年满 18 岁的自我声明。声明后，会先看到“开始前，想告诉你”，再自由选择旅程。旅程 01—06 均可阅读参考内容；医学与性健康内容仍待专业复核，也可以单独体验“第一次过夜”。</HelpText>
+          <HelpText>内界 CAVE 帮助探索亲密关系中的身体、安全、边界与沟通。</HelpText>
+          <HelpText>点击“开启旅程”后，请先在本机作出年满 18 岁的自我声明。声明后，阅读“欢迎来到内界 CAVE”须知，再自由选择旅程。旅程 01—06 均可阅读参考内容；医学与性健康内容仍待专业复核，也可以单独体验“第一次过夜”。</HelpText>
           <HelpText>这项声明不是身份核验，也不是真实年龄核验；我们不收集生日、证件或邮箱。</HelpText>
           <HelpText>它是自我探索与沟通练习工具，不提供医疗诊断，也不能替代专业医疗或紧急支持。</HelpText>
           <HelpText>部分页面内容由 AI 辅助生成，并经团队编辑审核。AI 辅助、团队编辑审核和免责声明都不能代替医疗、安全及紧急支持内容所需的专业审核。</HelpText>
           <HelpText>旅程记录以本机保存为先，不同步到云端。删除 App 或清除本机数据后，内容可能无法恢复。</HelpText>
         </PageHelp>
+        {profileAction}
       </View>
       <View
         style={[styles.brand, brandPaddingTop === undefined ? null : { paddingTop: brandPaddingTop }]}

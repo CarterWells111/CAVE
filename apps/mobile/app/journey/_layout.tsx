@@ -1,47 +1,27 @@
-import { Redirect, Stack, usePathname } from "expo-router";
-import type { PropsWithChildren } from "react";
-import { View } from "react-native";
+import { Stack, usePathname } from "expo-router";
 
-import { useAdultDeclaration } from "../../src/features/journey/runtime/JourneyRuntimeProvider";
 import { shouldEnableJourneyNativeBackGesture } from "../../src/features/journey/application/journey-navigation";
 import {
   JourneyNavigationLockProvider,
   useJourneyNavigationLock,
 } from "../../src/features/journey/ui/journey-navigation-lock";
-import { JourneyLongTermNav } from "../../src/features/shell/ui/JourneyLongTermNav";
+import { OnboardingGate } from "../../src/features/shell/ui/OnboardingGate";
 
-const publicJourneyPaths = new Set(["/journey/welcome", "/journey/adult-gate"]);
-
-function JourneyScreenLayout({ children, route }: PropsWithChildren<{ route: { name: string } }>) {
-  const { status } = useAdultDeclaration();
-  // Inactive stack screens can remain mounted after navigation. Guard each one,
-  // including screens underneath the public destination after revocation.
-  if (status === "public" && !publicJourneyPaths.has(`/journey/${route.name}`)) {
-    return <Redirect href="/journey/welcome" />;
-  }
-  return children;
-}
+const onboardingRoutes = new Set(["welcome", "adult-gate", "preface"]);
 
 function JourneyNavigator() {
-  const { status } = useAdultDeclaration();
   const { locked } = useJourneyNavigationLock();
   const pathname = usePathname();
-
-  if (status === "public" && !publicJourneyPaths.has(pathname)) {
-    return <Redirect href="/journey/welcome" />;
-  }
-
   return (
-    <View style={{ flex: 1 }}>
-      <Stack
-        screenLayout={(props) => <JourneyScreenLayout {...props} />}
-        screenOptions={{
-          gestureEnabled: shouldEnableJourneyNativeBackGesture(pathname, locked),
-          headerShown: false,
-        }}
-      />
-      <JourneyLongTermNav disabled={locked} />
-    </View>
+    <Stack
+      screenLayout={({ route, children }) => onboardingRoutes.has(route.name)
+        ? children
+        : <OnboardingGate>{children}</OnboardingGate>}
+      screenOptions={{
+        gestureEnabled: shouldEnableJourneyNativeBackGesture(pathname, locked),
+        headerShown: false,
+      }}
+    />
   );
 }
 

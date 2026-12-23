@@ -10,8 +10,7 @@
     "ROOMS_ENABLED": "true",
     "MODEL_BASE_URL": "https://api.deepseek.com",
     "MODEL_NAME": "deepseek-v4-flash",
-    "ASSISTANT_HOURLY_LIMIT": "5",
-    "ASSISTANT_DAILY_LIMIT": "25",
+    "ASSISTANT_DAILY_LIMIT": "50",
 		"PROMPT_VERSION": "2026-09-24.1",
 		"POLICY_VERSION": "2026-08-26.1"
 	},
@@ -45,6 +44,11 @@
 			}
 		},
 		{
+			"name": "MEMORY_SYNC_RATE_LIMITER",
+			"namespace_id": "1003",
+			"simple": { "limit": 60, "period": 60 }
+		},
+		{
 			"name": "DEBRIEF_RATE_LIMITER",
 			"namespace_id": "1002",
 			"simple": {
@@ -63,8 +67,7 @@
 				"ROOMS_CREATOR_ACCOUNT_IDS": "*",
 				"MODEL_BASE_URL": "https://api.deepseek.com",
 				"MODEL_NAME": "deepseek-v4-flash",
-				"ASSISTANT_HOURLY_LIMIT": "5",
-				"ASSISTANT_DAILY_LIMIT": "25",
+				"ASSISTANT_DAILY_LIMIT": "50",
 				"PROMPT_VERSION": "2026-09-24.1",
 				"POLICY_VERSION": "2026-08-26.1"
 			},
@@ -91,6 +94,11 @@
 					"name": "TURN_RATE_LIMITER",
 					"namespace_id": "1101",
 					"simple": { "limit": 10, "period": 60 }
+				},
+				{
+					"name": "MEMORY_SYNC_RATE_LIMITER",
+					"namespace_id": "1103",
+					"simple": { "limit": 60, "period": 60 }
 				},
 				{
 					"name": "DEBRIEF_RATE_LIMITER",

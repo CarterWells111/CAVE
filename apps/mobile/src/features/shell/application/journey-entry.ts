@@ -4,10 +4,18 @@ import { getResumePath } from "../../journey/application/journey-navigation";
 import type { JourneyDraft } from "../../journey/domain/types";
 import type { JourneyRuntimeContextValue } from "../../journey/runtime/JourneyRuntimeProvider";
 
-export type JourneyEntry = "map" | "first-overnight" | "journal" | "ai";
+export type JourneyEntry = "map" | "first-overnight" | "memory" | "rooms" | "ai";
 
 export function resolveJourneyEntry(value: unknown): JourneyEntry {
-  return value === "ai" ? "ai" : value === "journal" ? "journal" : value === "first-overnight" ? "first-overnight" : "map";
+  return value === "ai" || value === "memory" || value === "rooms" || value === "first-overnight" ? value : "map";
+}
+
+// The memory route is registered by the library module during app assembly.
+export function protectedDestination(entry: JourneyEntry): (Href & string) | null {
+  if (entry === "memory") return "/memory" as Href & string;
+  if (entry === "rooms") return "/(tabs)/rooms";
+  if (entry === "ai") return "/(tabs)/ai";
+  return null;
 }
 
 export function onboardingHref(
@@ -18,7 +26,7 @@ export function onboardingHref(
 }
 
 export function hasJourneyOnboarding(draft: JourneyDraft | null | undefined): boolean {
-  return draft?.ageConfirmed === true && draft.addressPreference !== null && draft.prefaceRead;
+  return draft?.ageConfirmed === true && draft.prefaceRead;
 }
 
 export function scenarioResumeHref(draft: JourneyDraft | null): Href {

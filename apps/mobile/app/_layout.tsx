@@ -1,6 +1,6 @@
-import { DarkTheme, DefaultTheme, Stack, ThemeProvider as NavigationThemeProvider } from "expo-router";
+import { DarkTheme, DefaultTheme, Redirect, Stack, ThemeProvider as NavigationThemeProvider, usePathname } from "expo-router";
 import Constants from "expo-constants";
-import { type PropsWithChildren, useMemo } from "react";
+import { type PropsWithChildren, useMemo, useState } from "react";
 
 import { MotionPreferencesProvider } from "../src/core/design/motion-preferences";
 import { useTheme } from "../src/core/design/theme-provider";
@@ -8,10 +8,19 @@ import { AccountProfileProvider } from "../src/features/account/runtime/AccountP
 import { AccountPreferencesProvider } from "../src/features/account/runtime/AccountPreferencesProvider";
 import { AuthProvider } from "../src/features/auth/runtime/AuthProvider";
 import { createExpoAuthDependencies } from "../src/features/auth/runtime/expo-auth-dependencies";
+import { CaveHost } from "../src/features/cave-bridge/CaveHost";
 import { createExpoJourneyRuntime } from "../src/features/journey/runtime/default-journey-runtime";
 import { JourneyRuntimeProvider } from "../src/features/journey/runtime/JourneyRuntimeProvider";
 import { JournalAccessProvider } from "../src/features/journal/runtime/JournalAccessProvider";
-import { AssistantHistoryProvider } from "../src/features/assistant/AssistantHistoryProvider";
+import { OnboardingGate } from "../src/features/shell/ui/OnboardingGate";
+
+// These nested stacks enforce their own screen-level gates. Keep account
+// controls reachable even after revocation and never replace the navigator.
+const publicOrNested = new Set([
+  "index", "(tabs)", "journey", "auth", "settings", "underage-exit",
+  // Retired links discard their payloads and redirect home.
+  "journal", "cards", "reviews", "assistant", "assistant-history", "growth",
+]);
 
 function AcceptanceBoundary({ children }: PropsWithChildren) {
   if (__DEV__ && Constants.expoConfig?.extra?.environment === "acceptance" && Constants.expoConfig?.extra?.acceptanceTools === true) {
@@ -29,7 +38,7 @@ function AuthBoundary({ children }: PropsWithChildren) {
       <AccountPreferencesProvider>
         <JourneyRuntimeProvider createRuntime={createExpoJourneyRuntime}>
           <AccountProfileProvider>
-            <JournalAccessProvider><AssistantHistoryProvider>{children}</AssistantHistoryProvider></JournalAccessProvider>
+            <JournalAccessProvider>{children}</JournalAccessProvider>
           </AccountProfileProvider>
         </JourneyRuntimeProvider>
       </AccountPreferencesProvider>
@@ -39,6 +48,10 @@ function AuthBoundary({ children }: PropsWithChildren) {
 
 function AppNavigator() {
   const { color, name } = useTheme();
+  const pathname = usePathname();
+  // Hold the exit screen for this app session, including subsequent deep links.
+  const [underage, setUnderage] = useState(false);
+  if (!underage && pathname === "/underage-exit") setUnderage(true);
   const navigationTheme = useMemo(() => {
     const base = name === "dark" ? DarkTheme : DefaultTheme;
     return {
@@ -51,7 +64,15 @@ function AppNavigator() {
   }, [color, name]);
   return (
     <NavigationThemeProvider value={navigationTheme}>
-      <Stack screenOptions={{ headerShown: false }} />
+      <CaveHost blocked={underage}>
+        <Stack
+          screenOptions={{ headerShown: false }}
+          screenLayout={({ route, children }) => {
+            if (underage && route.name !== "underage-exit") return <Redirect href="/underage-exit" />;
+            return publicOrNested.has(route.name) ? children : <OnboardingGate>{children}</OnboardingGate>;
+          }}
+        />
+      </CaveHost>
     </NavigationThemeProvider>
   );
 }

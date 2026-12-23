@@ -16,18 +16,18 @@ jest.mock("expo-clipboard", () => ({ setStringAsync: jest.fn(async () => undefin
 beforeEach(() => { jest.clearAllMocks(); });
 afterEach(() => { jest.restoreAllMocks(); });
 
-test("canceling scenario selection preserves the selection and creates nothing", async () => {
+test("backing out of the fixed overnight scenario creates nothing", async () => {
   const api = createFakeRoomServer().forAccount("alice");
   render(<RoomNewPage api={api} />);
-  fireEvent.press(screen.getByRole("button", { name: "情景，第一次过夜" }));
-  fireEvent.press(screen.getByRole("button", { name: "关闭情景" }));
-  expect(screen.getByRole("button", { name: "情景，第一次过夜" })).toBeTruthy();
+  expect(screen.queryByRole("radio")).toBeNull();
+  expect(screen.getByText("第一次过夜")).toBeTruthy();
+  fireEvent.press(screen.getByRole("button", { name: "返回" }));
   expect(await api.list()).toHaveLength(0);
 });
 
 test("creating a room keeps the not-open-yet error inline", async () => {
   const api = createFakeRoomServer().forAccount("alice");
-  render(<RoomStartPage scenarioId="pause" api={{ ...api, create: async () => { throw new RoomApiError("HTTP_404", 404); } }} />);
+  render(<RoomStartPage scenarioId="first-overnight" api={{ ...api, create: async () => { throw new RoomApiError("HTTP_404", 404); } }} />);
   expect(screen.getByText(/你的回答逐题上传并保存在云端/u)).toBeTruthy();
   fireEvent.press(screen.getByRole("button", { name: "同意云端保存，创建房间" }));
   expect(await screen.findByText("双人房间内测尚未开启，请稍后再试。")).toBeTruthy();
@@ -38,7 +38,7 @@ test("join token is prefilled but joins only after explicit cloud consent", asyn
   const server = createFakeRoomServer();
   const alice = server.forAccount("alice");
   const bob = server.forAccount("bob");
-  const room = await alice.create("pause");
+  const room = await alice.create("first-overnight");
   const token = await alice.issueInvite(room.id);
   const join = jest.fn(bob.join);
   render(<RoomJoinPage api={{ ...bob, join }} initialToken={token} />);
@@ -55,7 +55,7 @@ test("join token is prefilled but joins only after explicit cloud consent", asyn
 
 test("answer editing never auto saves and explicit per-question saving stays available", async () => {
   const api = createFakeRoomServer().forAccount("alice");
-  const room = await api.create("pause");
+  const room = await api.create("first-overnight");
   const saveAnswer = jest.fn(api.saveAnswer);
   render(<RoomDetailPage api={{ ...api, saveAnswer }} roomId={room.id} />);
   fireEvent.changeText(await screen.findByLabelText("期待的回答"), "  先问我  ");
@@ -70,7 +70,7 @@ test("waiting refresh reveals generation only after both participants separately
   const server = createFakeRoomServer();
   const alice = server.forAccount("alice");
   const bob = server.forAccount("bob");
-  const room = await alice.create("pause");
+  const room = await alice.create("first-overnight");
   await bob.join(await alice.issueInvite(room.id));
   await alice.complete(room.id, true);
   const generateReport = jest.fn(alice.generateReport);
@@ -91,7 +91,7 @@ test("supplementing insufficient answers keeps an explicit completion step", asy
   const server = createFakeRoomServer();
   const alice = server.forAccount("alice");
   const bob = server.forAccount("bob");
-  const room = await alice.create("pause");
+  const room = await alice.create("first-overnight");
   await bob.join(await alice.issueInvite(room.id));
   await bob.complete(room.id, true);
   const complete = jest.fn(alice.complete);
@@ -111,7 +111,7 @@ test("supplementing insufficient answers keeps an explicit completion step", asy
 
 test("invite tools issue and copy a new link only when pressed", async () => {
   const api = createFakeRoomServer().forAccount("alice");
-  const room = await api.create("pause");
+  const room = await api.create("first-overnight");
   const issueInvite = jest.fn(api.issueInvite);
   render(<RoomDetailPage api={{ ...api, issueInvite }} roomId={room.id} />);
   expect(await screen.findByText(/每次复制都会签发新邀请/u)).toBeTruthy();
@@ -124,8 +124,8 @@ test("invite tools issue and copy a new link only when pressed", async () => {
 
 test("leaving a room invalidates its pending clipboard action", async () => {
   const api = createFakeRoomServer().forAccount("alice");
-  const first = await api.create("pause");
-  const second = await api.create("adjust");
+  const first = await api.create("first-overnight");
+  const second = await api.create("first-overnight");
   let finish!: (token: string) => void;
   const issueInvite = jest.fn(() => new Promise<string>(resolve => { finish = resolve; }));
   const client = { ...api, issueInvite };
@@ -138,7 +138,7 @@ test("leaving a room invalidates its pending clipboard action", async () => {
 
 test("leaving during creation prevents a late redirect", async () => {
   const api = createFakeRoomServer().forAccount("alice");
-  const room = await api.create("pause");
+  const room = await api.create("first-overnight");
   let finish!: (result: typeof room) => void;
   const create = jest.fn(() => new Promise<typeof room>(resolve => { finish = resolve; }));
   const view = render(<RoomNewPage api={{ ...api, create }} />);
@@ -150,7 +150,7 @@ test("leaving during creation prevents a late redirect", async () => {
 
 test("ending still requires destructive confirmation and disables room tasks", async () => {
   const api = createFakeRoomServer().forAccount("alice");
-  const room = await api.create("pause");
+  const room = await api.create("first-overnight");
   const end = jest.fn(api.end);
   const alert = jest.spyOn(Alert, "alert");
   render(<RoomDetailPage api={{ ...api, end }} roomId={room.id} />);

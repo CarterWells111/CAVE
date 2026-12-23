@@ -368,7 +368,7 @@ describe("encrypted database lifecycle", () => {
   });
 
   test("registers the private journal schema and account ownership migration", () => {
-    expect(CURRENT_SCHEMA_VERSION).toBe(16);
+    expect(CURRENT_SCHEMA_VERSION).toBe(17);
     expect(DATABASE_MIGRATIONS.find(({ version }) => version === 11)).toMatchObject({ version: 11 });
     expect(DATABASE_MIGRATIONS.find(({ version }) => version === 11)?.schema).toContain("CREATE TABLE IF NOT EXISTS journal_records");
     expect(DATABASE_MIGRATIONS.find(({ version }) => version === 11)?.schema).toContain("owner_account_id");
@@ -419,7 +419,7 @@ describe("encrypted database lifecycle", () => {
     expect(harness.calls.join("\n")).not.toContain("transcript_history");
   });
 
-  test("migrates a new encrypted database through v1-v15 without replacing tables", async () => {
+  test("migrates a new encrypted database through v1-v17 without replacing tables", async () => {
     const harness = makeHarness();
     const manager = createEncryptedDatabaseManager(
       harness as unknown as Parameters<typeof createEncryptedDatabaseManager>[0]
@@ -459,11 +459,11 @@ describe("encrypted database lifecycle", () => {
       "PRAGMA user_version = 9",
       "PRAGMA user_version = 10",
       "PRAGMA user_version = 11",
-      "PRAGMA user_version = 12", "PRAGMA user_version = 13", "PRAGMA user_version = 14", "PRAGMA user_version = 15", "PRAGMA user_version = 16"
+      "PRAGMA user_version = 12", "PRAGMA user_version = 13", "PRAGMA user_version = 14", "PRAGMA user_version = 15", "PRAGMA user_version = 16", "PRAGMA user_version = 17"
     ]);
   });
 
-  test("applies v2 through v16 when opening a v1 database", async () => {
+  test("applies v2 through v17 when opening a v1 database", async () => {
     const harness = makeHarness({ databaseExists: true, key: VALID_DATABASE_KEY, userVersion: 1 });
 
     await createEncryptedDatabaseManager(
@@ -487,7 +487,7 @@ describe("encrypted database lifecycle", () => {
       "PRAGMA user_version = 9",
       "PRAGMA user_version = 10",
       "PRAGMA user_version = 11",
-      "PRAGMA user_version = 12", "PRAGMA user_version = 13", "PRAGMA user_version = 14", "PRAGMA user_version = 15", "PRAGMA user_version = 16"
+      "PRAGMA user_version = 12", "PRAGMA user_version = 13", "PRAGMA user_version = 14", "PRAGMA user_version = 15", "PRAGMA user_version = 16", "PRAGMA user_version = 17"
     ]);
   });
 
@@ -588,7 +588,7 @@ describe("encrypted database lifecycle", () => {
       .toEqual([
         "PRAGMA user_version = 6", "PRAGMA user_version = 7", "PRAGMA user_version = 8",
         "PRAGMA user_version = 9", "PRAGMA user_version = 10",
-        "PRAGMA user_version = 11", "PRAGMA user_version = 12", "PRAGMA user_version = 13", "PRAGMA user_version = 14", "PRAGMA user_version = 15", "PRAGMA user_version = 16"
+        "PRAGMA user_version = 11", "PRAGMA user_version = 12", "PRAGMA user_version = 13", "PRAGMA user_version = 14", "PRAGMA user_version = 15", "PRAGMA user_version = 16", "PRAGMA user_version = 17"
       ]);
   });
 
@@ -620,6 +620,7 @@ describe("encrypted database lifecycle", () => {
       "assistant_conversations",
       "journey_preference_cards",
       "room_history",
+      "memory_sync_state",
       "journal_entries",
       "journal_period_reviews"
     ]));
@@ -627,7 +628,7 @@ describe("encrypted database lifecycle", () => {
       .toEqual([
         "PRAGMA user_version = 7", "PRAGMA user_version = 8",
         "PRAGMA user_version = 9", "PRAGMA user_version = 10",
-        "PRAGMA user_version = 11", "PRAGMA user_version = 12", "PRAGMA user_version = 13", "PRAGMA user_version = 14", "PRAGMA user_version = 15", "PRAGMA user_version = 16"
+        "PRAGMA user_version = 11", "PRAGMA user_version = 12", "PRAGMA user_version = 13", "PRAGMA user_version = 14", "PRAGMA user_version = 15", "PRAGMA user_version = 16", "PRAGMA user_version = 17"
       ]);
   });
 
@@ -661,6 +662,7 @@ describe("encrypted database lifecycle", () => {
       "assistant_conversations",
       "journey_preference_cards",
       "room_history",
+      "memory_sync_state",
       "journal_entries",
       "journal_period_reviews"
     ]));
@@ -668,7 +670,7 @@ describe("encrypted database lifecycle", () => {
       .toEqual([
         "PRAGMA user_version = 7", "PRAGMA user_version = 8",
         "PRAGMA user_version = 9", "PRAGMA user_version = 10",
-        "PRAGMA user_version = 11", "PRAGMA user_version = 12", "PRAGMA user_version = 13", "PRAGMA user_version = 14", "PRAGMA user_version = 15", "PRAGMA user_version = 16"
+        "PRAGMA user_version = 11", "PRAGMA user_version = 12", "PRAGMA user_version = 13", "PRAGMA user_version = 14", "PRAGMA user_version = 15", "PRAGMA user_version = 16", "PRAGMA user_version = 17"
       ]);
   });
 
@@ -776,6 +778,7 @@ describe("encrypted database lifecycle", () => {
       "assistant_conversations",
       "journey_preference_cards",
       "room_history",
+      "memory_sync_state",
       "journal_entries",
       "journal_period_reviews"
     ]));
@@ -1714,7 +1717,7 @@ describe("encrypted database lifecycle", () => {
 });
 
 test("schema16 adds only an account-scoped room event table and chronological index", () => {
-  const migration = DATABASE_MIGRATIONS.at(-1);
+  const migration = DATABASE_MIGRATIONS.find(({ version }) => version === 16);
   expect(migration?.version).toBe(16);
   expect(migration?.schema).toContain("CREATE TABLE IF NOT EXISTS room_history");
   expect(migration?.schema).toContain("PRIMARY KEY(owner_account_id, id)");

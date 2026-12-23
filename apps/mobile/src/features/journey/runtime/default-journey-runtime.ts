@@ -19,6 +19,7 @@ import { SqlLocalDataRepository } from "../../../core/storage/local-data-reposit
 import type { JourneyDraft } from "../domain/types";
 import { SqlJourneyTransactionRepository } from "../infrastructure/sql-journey-transaction-repository";
 import { SqlAssistantHistoryRepository } from "../../assistant/history/sql-assistant-history-repository";
+import { SqlMemoryPersistence } from "../../memory-storage/persistence";
 import { SqlRoomHistoryRepository } from "../../rooms/history/sql-room-history-repository";
 import { SqlJournalRepository } from "../../journal/infrastructure/sql-journal-repository";
 import type { AccountProfileRepository } from "../../account/infrastructure/account-profile-repository";
@@ -67,11 +68,13 @@ export function createComposedJourneyRuntime({
         files: adapters.files,
         secrets: adapters.secrets
       });
+      const memoryPersistence = new SqlMemoryPersistence(database);
+      const deleteStorage = () => deleteAllLocalData({ accountProfiles, database, secrets: adapters.secrets });
       if (await adapters.secrets.hasPendingLocalDataDeletion()) {
-        await deleteAllLocalData({ accountProfiles, database, secrets: adapters.secrets });
+        await memoryPersistence.withStorageDeletion(deleteStorage);
       }
       const transactions = new SqlJourneyTransactionRepository(database);
-      return composeJourneyRuntime({
+      const runtime = composeJourneyRuntime({
         mode: "native-secure",
         persistence: "sqlcipher-secure-store",
         journalPersistence: "sqlcipher",
@@ -87,16 +90,22 @@ export function createComposedJourneyRuntime({
         appearancePreferences: new SqlAppearancePreferencesRepository(database),
         journal: new SqlJournalRepository(database),
         assistantHistory: new SqlAssistantHistoryRepository(database),
+        memoryPersistence,
+        deletedAccounts: adapters.secrets.deletedAccounts,
         roomHistory: new SqlRoomHistoryRepository(database),
         privacySettings: new SqlLocalDataRepository(database),
         saveVersionedDraft: (draft, active) => transactions.saveActive(draft, active),
         completeJourney: (transaction) => transactions.complete(transaction),
         branchReview: (transaction) => transactions.branch(transaction),
-        deleteStorage: () => deleteAllLocalData({ accountProfiles, database, secrets: adapters.secrets }),
+        deleteStorage,
         clipboard: adapters.clipboard,
         createId,
         now
       });
+      for (const owner of await adapters.secrets.deletedAccounts?.list() ?? []) {
+        await runtime.clearDeletedAccountData(owner);
+      }
+      return runtime;
     }
   });
 }

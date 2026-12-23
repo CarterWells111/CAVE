@@ -9,6 +9,7 @@ overrides:
   shell-quote: "1.11.0"
   source-map-js: "1.2.2"
   "cross-spawn@>=7 <7.1.1": "7.1.1"
+  "svgo@4.1.0>css-select": "7.0.0"
   decode-uri-component: "0.5.1"
   fastq: "1.20.1"
   http-cache-semantics: "4.3.0"

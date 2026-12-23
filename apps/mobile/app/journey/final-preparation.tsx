@@ -13,8 +13,8 @@ export default function FinalPreparationRoute() {
         snapshot ? <FinalPreparationPage
           draft={snapshot}
           onDone={async () => {
-            const cardId = await runAndRefresh(() => controller.completeInitialJourney());
-            router.replace(`/cards/${cardId}`);
+            await runAndRefresh(() => controller.completeInitialJourney());
+            router.replace("/(tabs)");
           }}
           onEdit={(sectionId, userText) => runAndRefresh(
             () => controller.editCommunicationCard(sectionId, userText)

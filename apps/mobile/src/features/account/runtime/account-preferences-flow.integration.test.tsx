@@ -27,8 +27,43 @@ const mockRouter = {
 };
 jest.mock("expo-router", () => ({
   useRouter: () => mockRouter,
+  useNavigation: () => ({ getState: () => undefined }),
   useLocalSearchParams: () => mockParams,
+  useFocusEffect: (callback: () => void) => jest.requireActual<typeof import("react")>("react").useEffect(callback, [callback]),
 }));
+
+// Exercise the real route callbacks independently of the introductory slides
+// and the visual layout of the login form.
+jest.mock("../../journey/ui/pages/preface-page", () => {
+  const { Button, Text, View } = jest.requireActual<typeof import("react-native")>("react-native");
+  const { useEffectiveAddressPreference } = jest.requireActual<typeof import("./AccountPreferencesProvider")>("./AccountPreferencesProvider");
+  return {
+    PrefacePage({ actionLabel, onConfirm, legacyAddress }: {
+      actionLabel: string; onConfirm(): Promise<void>; legacyAddress: "妳" | "你" | null;
+    }) {
+      return <View testID="journey-preface">
+        <Text>{useEffectiveAddressPreference(legacyAddress)}</Text>
+        <Button title={actionLabel} onPress={onConfirm} />
+      </View>;
+    },
+  };
+});
+jest.mock("../../auth/ui/EmailAuthScreen", () => {
+  const { Button } = jest.requireActual<typeof import("react-native")>("react-native");
+  return {
+    EmailAuthScreen({ status, onRequestEmail, onVerifyCode, onSettings }: {
+      status: string; onRequestEmail(email: string): Promise<{ challengeId: string }>;
+      onVerifyCode(id: string, code: string, email: string): Promise<void>; onSettings(): void;
+    }) {
+      if (status === "signedIn") return <Button title="前往设置" onPress={onSettings} />;
+      return <Button title="登录" onPress={async () => {
+        const email = "person@example.com";
+        const { challengeId } = await onRequestEmail(email);
+        await onVerifyCode(challengeId, "123456", email);
+      }} />;
+    },
+  };
+});
 
 const requestId = "7cbbc0f9-9d12-4b08-9741-75bbb399e7c6";
 const accountId = "cb02004c-7b5b-4680-9b16-8a6a33511bc9";
@@ -97,6 +132,7 @@ function setup(initialServer: AccountPreferences = { ...DEFAULT_ACCOUNT_PREFEREN
     if (route.pathname === "/journey/preface") return <PrefaceRoute />;
     if (route.pathname === "/auth/email") return <EmailAuthRoute />;
     if (route.pathname === "/auth/delete-account") return <DeleteAccountRoute />;
+    if (route.pathname === "/(tabs)") return <Text>旅程地图</Text>;
     if (route.pathname === "/(tabs)/profile") return <Text>我的页面</Text>;
     if (route.pathname === "/settings") return <AccountPreferenceSettings onRevoke={() => mockRouter.replace("/journey/adult-gate")} />;
     throw new Error(`Unexpected navigation: ${route.pathname}`);
@@ -127,18 +163,13 @@ function setup(initialServer: AccountPreferences = { ...DEFAULT_ACCOUNT_PREFEREN
   };
 }
 
-async function signInFromHint() {
-  fireEvent.press(await screen.findByRole("link", { name: "登录后保存现有选择" }));
+async function signInWithReturn(returnTo = "/journey/adult-gate") {
+  await act(async () => { mockNavigate({ pathname: "/auth/email", params: { returnTo } }); });
   await completeEmailLogin();
 }
 
 async function completeEmailLogin() {
-  await screen.findByLabelText("邮箱地址");
-  fireEvent.changeText(screen.getByLabelText("邮箱地址"), "person@example.com");
-  fireEvent.press(screen.getByRole("button", { name: "发送验证码" }));
-  await screen.findByLabelText("6 位验证码");
-  fireEvent.changeText(screen.getByLabelText("6 位验证码"), "123456");
-  fireEvent.press(screen.getByRole("button", { name: "登录" }));
+  fireEvent.press(await screen.findByRole("button", { name: "登录" }));
 }
 
 beforeEach(() => { jest.clearAllMocks(); mockParams = {}; });
@@ -155,37 +186,55 @@ test.each([false, true])("My login returns automatically while restoring account
   expect(screen.queryByRole("button", { name: "从这台设备退出登录" })).toBeNull();
 });
 
-test("fresh guest explicitly confirms adulthood, saves 妳 without advancing, then signs in and still reads the welcome sheet", async () => {
-  const h = setup();
+test.each([null, "你", "妳"] as const)("guest default does not overwrite server preference %s when signing in before reading", async (addressPreference) => {
+  const revision = addressPreference === null ? 0 : 2;
+  const h = setup({ ...DEFAULT_ACCOUNT_PREFERENCES, addressPreference, revision });
   await screen.findByTestId("adult-gate");
   await waitFor(() => expect(h.preferences.getSnapshot().ready).toBe(true));
   expect(h.declared()).toBe(false);
   expect(h.runtime.service.getSnapshot()?.ageConfirmed ?? false).toBe(false);
   expect(mockRouter.replace).not.toHaveBeenCalled();
 
-  fireEvent.press(screen.getByRole("button", { name: "我已年满 18 岁，继续" }));
+  fireEvent.press(screen.getByRole("button", { name: /^我已年满 18 岁/u }));
   await screen.findByTestId("journey-preface");
-  fireEvent.press(screen.getByRole("radio", { name: "妳｜明确称呼女性，更有书信感。" }));
-  await waitFor(() => expect(h.preferences.getSnapshot().preferences.addressPreference).toBe("妳"));
-  await waitFor(() => expect(screen.getByRole("button", { name: "这样称呼我" })).not.toBeDisabled());
-  expect(screen.queryByText("欢迎来到内界 CAVE")).toBeNull();
+  expect(screen.queryByRole("radio")).toBeNull();
+  expect(screen.getByText("妳")).toBeTruthy();
+  expect(h.preferences.getSnapshot().preferences.addressPreference).toBeNull();
   expect(h.route().pathname).toBe("/journey/preface");
   expect(h.runtime.service.getSnapshot()?.prefaceRead).toBe(false);
 
-  await signInFromHint();
-  await screen.findByText("欢迎来到内界 CAVE");
+  await signInWithReturn("/journey/preface");
+  await screen.findByTestId("journey-preface");
   await waitFor(() => expect(h.preferences.getSnapshot().syncStatus).toBe("saved"));
-  expect(h.server()).toMatchObject({ ageConfirmed: true, addressPreference: "妳", revision: 1 });
-  expect(h.runtime.service.getSnapshot()).toMatchObject({ ageConfirmed: true, addressPreference: "妳", prefaceRead: false });
+  expect(h.server()).toMatchObject({ ageConfirmed: true, addressPreference, revision: revision + 1 });
+  expect(h.dependencies.api.updateAccountPreferences).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ changes: { ageConfirmed: true } }));
+  expect(h.runtime.service.getSnapshot()).toMatchObject({ ageConfirmed: true, addressPreference, prefaceRead: false });
+  expect(screen.getByText(addressPreference ?? "妳")).toBeTruthy();
   expect(h.route().pathname).toBe("/journey/preface");
   expect(h.dependencies.api.loginEmailChallenge).toHaveBeenCalledWith(challengeId, expect.objectContaining({ code: "123456" }));
 });
 
-test("login before adult confirmation restores server preferences without marking the welcome sheet read", async () => {
+test("a guest can finish the notice with a null preference, then explicitly change it in settings", async () => {
+  const h = setup();
+  fireEvent.press(await screen.findByRole("button", { name: /^我已年满 18 岁/u }));
+  fireEvent.press(await screen.findByRole("button", { name: "我已了解" }));
+  await screen.findByText("旅程地图");
+  expect(h.runtime.service.getSnapshot()).toMatchObject({ ageConfirmed: true, addressPreference: null, prefaceRead: true });
+  await act(async () => { mockNavigate("/settings"); });
+  fireEvent.press(await screen.findByRole("button", { name: "界面称呼，妳" }));
+  expect(screen.getByRole("radio", { name: "妳" })).toBeChecked();
+  expect(h.preferences.getSnapshot().preferences.addressPreference).toBeNull();
+  fireEvent.press(screen.getByRole("radio", { name: "你" }));
+  await waitFor(() => expect(h.runtimeContext()?.snapshot?.addressPreference).toBe("你"));
+  expect(h.preferences.getSnapshot().preferences.addressPreference).toBe("你");
+  expect(h.dependencies.api.updateAccountPreferences).not.toHaveBeenCalled();
+});
+
+test("login before adult confirmation restores server preferences without marking the declaration read", async () => {
   const h = setup({ ageConfirmed: true, addressPreference: "妳", updatedAt: now, revision: 4 });
   await screen.findByTestId("adult-gate");
-  await signInFromHint();
-  await screen.findByText("欢迎来到内界 CAVE");
+  await signInWithReturn();
+  await screen.findByTestId("journey-preface");
   expect(h.runtime.service.getSnapshot()).toMatchObject({ ageConfirmed: true, addressPreference: "妳", prefaceRead: false });
   expect(h.route().pathname).toBe("/journey/preface");
   expect(h.dependencies.api.updateAccountPreferences).not.toHaveBeenCalled();
@@ -194,21 +243,22 @@ test("login before adult confirmation restores server preferences without markin
 test("login to an empty server account still requires an explicit adult declaration", async () => {
   const h = setup();
   await screen.findByTestId("adult-gate");
-  await signInFromHint();
+  await signInWithReturn();
   await waitFor(() => expect(h.preferences.getSnapshot()).toMatchObject({ owner: accountId, syncStatus: "saved" }));
   await screen.findByTestId("adult-gate");
   expect(h.route().pathname).toBe("/journey/adult-gate");
   expect(h.declared()).toBe(false);
   expect(h.server()).toEqual(DEFAULT_ACCOUNT_PREFERENCES);
-  expect(screen.queryByText("欢迎来到内界 CAVE")).toBeNull();
+  expect(screen.queryByTestId("journey-preface")).toBeNull();
   expect(screen.queryByRole("link", { name: "登录后保存现有选择" })).toBeNull();
 });
 
 test("settings update the active pronoun and revoke adult access while keeping the same draft and data", async () => {
   const h = setup({ ageConfirmed: true, addressPreference: "妳", updatedAt: now, revision: 2 });
   await screen.findByTestId("adult-gate");
-  await signInFromHint();
-  await screen.findByText("欢迎来到内界 CAVE");
+  await signInWithReturn();
+  fireEvent.press(await screen.findByRole("button", { name: "我已了解" }));
+  await screen.findByText("旅程地图");
   await act(async () => {
     await h.runtimeContext()!.runAndRefresh(() => h.runtime.service.dispatch({ type: "set-motivation-ids", ids: ["retained-local-choice"] }));
     mockNavigate("/settings");
@@ -225,29 +275,35 @@ test("settings update the active pronoun and revoke adult access while keeping t
   await waitFor(() => expect(h.runtime.service.getSnapshot()).toMatchObject({ id: originalId, ageConfirmed: false, motivationIds: ["retained-local-choice"], addressPreference: "你" }));
   expect(h.route().pathname).toBe("/journey/adult-gate");
   expect(screen.queryByRole("link", { name: "登录后保存现有选择" })).toBeNull();
+  fireEvent.press(screen.getByRole("button", { name: /^我已年满 18 岁/u }));
+  await screen.findByText("旅程地图");
+  expect(h.runtimeContext()?.snapshot).toMatchObject({ id: originalId, ageConfirmed: true, prefaceRead: true, addressPreference: "你" });
 });
 
-test("restarting and replacing the active review retain adult and address preferences but require the welcome sheet again", async () => {
+test("restarting and replacing the active review keep a saved declaration", async () => {
   const h = setup({ ageConfirmed: true, addressPreference: "妳", updatedAt: now, revision: 2 });
   await screen.findByTestId("adult-gate");
-  await signInFromHint();
-  await screen.findByText("欢迎来到内界 CAVE");
+  await signInWithReturn();
+  fireEvent.press(await screen.findByRole("button", { name: "我已了解" }));
+  await screen.findByText("旅程地图");
   await act(async () => { mockNavigate("/settings"); });
   for (const action of ["restart", "replaceActiveReview"] as const) {
     await act(async () => { await h.runtimeContext()![action](); });
-    await waitFor(() => expect(h.runtimeContext()?.snapshot).toMatchObject({ ageConfirmed: true, addressPreference: "妳", prefaceRead: false }));
+    await waitFor(() => expect(h.runtimeContext()?.snapshot).toMatchObject({ ageConfirmed: true, addressPreference: "妳", prefaceRead: true }));
   }
   await act(async () => { mockNavigate("/journey/preface"); });
-  await screen.findByText("欢迎来到内界 CAVE");
+  await screen.findByText("旅程地图");
 });
 
 test("logout restores empty guest choices and a second account does not inherit the first account preferences", async () => {
   const h = setup({ ageConfirmed: true, addressPreference: "妳", updatedAt: now, revision: 2 });
   await screen.findByTestId("adult-gate");
-  await signInFromHint();
-  await screen.findByText("欢迎来到内界 CAVE");
+  await signInWithReturn();
+  await screen.findByTestId("journey-preface");
   await act(async () => { mockNavigate("/auth/email"); });
-  fireEvent.press(await screen.findByRole("button", { name: "从这台设备退出登录" }));
+  fireEvent.press(await screen.findByRole("button", { name: "前往设置" }));
+  await screen.findByRole("button", { name: "界面称呼，妳" });
+  await act(async () => { await h.auth()!.logout(); });
   await waitFor(() => expect(h.auth()?.status).toBe("signedOut"));
   await waitFor(() => expect(h.preferences.getSnapshot()).toMatchObject({ ready: true, owner: null, preferences: { ageConfirmed: false, addressPreference: null } }));
   await waitFor(() => expect(h.runtimeContext()).toBeNull());
@@ -255,7 +311,7 @@ test("logout restores empty guest choices and a second account does not inherit 
   h.nextLogin(secondAccountId, { ...DEFAULT_ACCOUNT_PREFERENCES });
   await act(async () => { mockNavigate("/journey/adult-gate"); });
   await screen.findByTestId("adult-gate");
-  await signInFromHint();
+  await signInWithReturn();
   await waitFor(() => expect(h.preferences.getSnapshot()).toMatchObject({ owner: secondAccountId, syncStatus: "saved", preferences: { ageConfirmed: false, addressPreference: null } }));
   await screen.findByTestId("adult-gate");
   expect(h.runtimeContext()).toBeNull();
@@ -279,13 +335,15 @@ test("retry after a transient local preference read failure actually initializes
 test("a signed-in account can start account deletion without confirming adulthood or exposing journey and journal content", async () => {
   const h = setup();
   await screen.findByTestId("adult-gate");
-  await signInFromHint();
+  await signInWithReturn();
   await waitFor(() => expect(h.preferences.getSnapshot()).toMatchObject({ owner: accountId, syncStatus: "saved" }));
   await screen.findByTestId("adult-gate");
   expect(h.runtimeContext()).toBeNull();
   expect(h.declared()).toBe(false);
   await act(async () => { mockNavigate("/auth/delete-account"); });
   await screen.findByLabelText("账户邮箱");
+  expect(screen.queryByText(/手记|日记/u)).toBeNull();
+  expect(screen.getByText(/这台设备上的旧版记录/u)).toBeTruthy();
   expect(h.journalAccess()?.status).toBe("locked");
   expect(h.journalAccess()?.service).toBeUndefined();
   expect(h.runtimeContext()).toBeNull();

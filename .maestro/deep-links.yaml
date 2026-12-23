@@ -1,18 +1,27 @@
 appId: com.neijie.cave
-name: Cold and warm journal links with a safe missing-record exit
+name: Retired cold and warm links return to the journey map
 tags:
   - pending-device
-# Precondition: adult declaration accepted and test account signed in; synthetic data only.
+# Precondition: signed-in synthetic test account with an active onboarded draft.
 ---
 - stopApp
 - openLink: "cave:///journal/p0-record-does-not-exist"
 - extendedWaitUntil:
-    visible: "无法打开这条手记"
+    visible: "选择一段旅程"
     timeout: 20000
-- tapOn: "返回手记列表"
-- assertVisible: "旅程"
+- assertNotVisible: "无法打开这条手记"
 - openLink: "cave:///journey/body-knowledge"
-- assertVisible: "1 / 5"
+- assertVisible: "身体与安全知识"
 - openLink: "cave:///journal/p0-record-does-not-exist/edit"
-- assertVisible: "无法打开这条手记"
-- tapOn: "返回手记列表"
+- assertVisible: "选择一段旅程"
+- assertNotVisible: "内界手记"
+- tapOn: "我的"
+- openLink: "cave:///cards/synthetic-card"
+- assertVisible: "选择一段旅程"
+- tapOn: "我的"
+- openLink: "cave:///reviews/synthetic-review"
+- assertVisible: "选择一段旅程"
+- tapOn: "我的"
+- openLink: "cave:///growth"
+- assertVisible: "选择一段旅程"
+- assertNotVisible: "打开关键事件与阶段回顾"

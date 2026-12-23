@@ -44,6 +44,8 @@ DatabaseConnection,
 >;
 
 export interface TransactionalEncryptedDatabaseManager extends EncryptedDatabaseManager {
+  /** Opaque identity shared by managers for the same local file. */
+  readonly coordinationIdentity?: object;
   withTransaction<T>(
     operation: (connection: DatabaseTransactionConnection) => Promise<T>
   ): Promise<T>;
@@ -130,6 +132,7 @@ export class DatabaseTransactionInProgressError extends Error {
 }
 
 type DatabaseCoordinator = {
+  identity: object;
   connection: ManagedDatabaseConnection | null;
   nativeConnection: DatabaseConnection | null;
   pendingClose: DatabaseConnection | null;
@@ -150,6 +153,7 @@ WeakMap<DatabaseFileAdapter, Map<string, DatabaseCoordinator>>
 
 function createCoordinator(): DatabaseCoordinator {
   return {
+    identity: {},
     connection: null,
     nativeConnection: null,
     pendingClose: null,
@@ -640,6 +644,7 @@ export function createEncryptedDatabaseManager({
   }
 
   return {
+    coordinationIdentity: coordinator.identity,
     initialize,
     withTransaction,
     close() {

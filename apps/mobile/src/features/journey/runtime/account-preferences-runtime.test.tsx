@@ -3,6 +3,7 @@ import { Text } from "react-native";
 import { useEffect } from "react";
 import { DatabaseRecoveryRequiredError } from "../../../core/storage/database";
 import { createJourneyDraft } from "../domain/types";
+import { prepareFirstOvernight } from "../../shell/application/journey-entry";
 
 import { InMemoryCommunicationCardRepository, InMemoryJourneyDraftRepository } from "../infrastructure/in-memory-journey-repositories";
 import { composeJourneyRuntime } from "./journey-runtime";
@@ -10,9 +11,16 @@ import { JourneyRuntimeProvider, useAdultDeclaration, useOptionalJourneyRuntime 
 
 let mockPreferences = {
   ready: true, initialized: true, owner: "account-a" as string | null,
+  syncStatus: "saved" as "saved" | "pending" | "syncing" | "error",
   preferences: { ageConfirmed: true, addressPreference: "妳" as "你" | "妳" | null },
   initialize: jest.fn(async () => undefined), change: jest.fn(), clear: jest.fn(), retry: jest.fn(), error: false,
 };
+let mockAuthStatus: "signedIn" | "offline" = "signedIn";
+jest.mock("../../auth/runtime/AuthProvider", () => ({
+  useOptionalAuth: () => mockPreferences.owner === null
+    ? { status: "signedOut" }
+    : { status: mockAuthStatus, accountId: mockPreferences.owner },
+}));
 jest.mock("../../account/runtime/AccountPreferencesProvider", () => ({ useOptionalAccountPreferences: () => mockPreferences }));
 let captured: ReturnType<typeof useOptionalJourneyRuntime>;
 let renderedStatuses: string[] = [];
@@ -36,7 +44,8 @@ function setup(declared = false, drafts = new InMemoryJourneyDraftRepository()) 
 beforeEach(() => {
   captured = null;
   renderedStatuses = [];
-  mockPreferences = { ...mockPreferences, error: false, ready: true, owner: "account-a", preferences: { ageConfirmed: true, addressPreference: "妳" } };
+  mockAuthStatus = "signedIn";
+  mockPreferences = { ...mockPreferences, syncStatus: "saved", error: false, ready: true, owner: "account-a", preferences: { ageConfirmed: true, addressPreference: "妳" } };
 });
 
 test("does not briefly mount the public homepage while remembered account preferences load", async () => {
@@ -55,6 +64,34 @@ test("startup still opens the public homepage for a new user", async () => {
   setup();
   expect(await screen.findByText("public:none")).toBeTruthy();
 });
+
+test("a provisional age value neither revokes local data nor flashes a gate during initial sync", async () => {
+  mockPreferences = { ...mockPreferences, syncStatus: "pending", preferences: { ageConfirmed: false, addressPreference: null } };
+  const { runtime, rerender } = setup(true);
+  const revoke = jest.spyOn(runtime.adultDeclaration, "deleteAdultDeclaration");
+  await act(async () => undefined);
+  mockPreferences = { ...mockPreferences, syncStatus: "syncing" };
+  await act(async () => { rerender(); });
+  expect(screen.getByText("正在打开内界 CAVE…")).toBeTruthy();
+  expect(revoke).not.toHaveBeenCalled();
+  expect(renderedStatuses).toEqual([]);
+  mockPreferences = { ...mockPreferences, syncStatus: "saved", preferences: { ageConfirmed: true, addressPreference: "你" } };
+  rerender();
+  await screen.findByText("authorized:你");
+  expect(renderedStatuses).not.toContain("public");
+  mockPreferences = { ...mockPreferences, syncStatus: "syncing" };
+  rerender();
+  expect(screen.getByText("authorized:你")).toBeTruthy();
+});
+
+test.each([["offline", "pending"], ["signedIn", "error"]] as const)(
+  "an %s account with %s sync can still launch using saved choices", async (status, syncStatus) => {
+    mockAuthStatus = status;
+    mockPreferences = { ...mockPreferences, syncStatus };
+    setup(true);
+    await screen.findByText("authorized:妳");
+  },
+);
 
 test("restores the draft once on a returning launch and rechecks it after an owner change", async () => {
   const drafts = new InMemoryJourneyDraftRepository();
@@ -85,6 +122,39 @@ test("a failed preference load offers retry instead of waiting forever", async (
   mockPreferences = { ...mockPreferences, ready: true, error: false };
   await act(async () => { rerender(); });
   await waitFor(() => expect(captured?.snapshot?.ageConfirmed).toBe(true));
+});
+
+test("a historical completion needs no cold-start draft and carries through an explicit scenario start", async () => {
+  const { runtime } = setup(true);
+  const save = jest.spyOn(runtime.drafts, "saveActive");
+  const load = jest.spyOn(runtime.shellState, "load").mockResolvedValue({
+    initialJourneyId: "completed", initialJourneyCompletedAt: "2026-09-01T10:00:00.000Z",
+  });
+  await screen.findByText("authorized:none");
+  expect(captured?.snapshot).toBeNull();
+  expect(save).not.toHaveBeenCalled();
+  load.mockRejectedValueOnce(new Error("unavailable"));
+  await act(async () => { await expect(prepareFirstOvernight(captured!)).rejects.toThrow("unavailable"); });
+  expect(save).not.toHaveBeenCalled();
+  await act(async () => {
+    await expect(prepareFirstOvernight(captured!)).resolves.toBe("/journey/body-knowledge");
+  });
+  await waitFor(() => expect(captured?.snapshot).toMatchObject({ ageConfirmed: true, prefaceRead: true }));
+  expect((await runtime.drafts.loadActive())?.prefaceRead).toBe(true);
+});
+
+test("an unread draft takes precedence over an old completion even after revocation or restart", async () => {
+  const drafts = new InMemoryJourneyDraftRepository();
+  await drafts.saveActive(createJourneyDraft({ id: "unread", now: "2026-09-01T10:00:00.000Z" }));
+  const { runtime } = setup(true, drafts);
+  const load = jest.spyOn(runtime.shellState, "load").mockResolvedValue({
+    initialJourneyId: "completed", initialJourneyCompletedAt: "2026-09-01T10:00:00.000Z",
+  });
+  await screen.findByText("authorized:妳");
+  expect(captured?.snapshot).toMatchObject({ ageConfirmed: true, prefaceRead: false });
+  await act(async () => { await captured!.restart(); });
+  expect(captured?.snapshot?.prefaceRead).toBe(false);
+  expect(load).not.toHaveBeenCalled();
 });
 
 test.each([false, true])("encrypted storage recovery remains an explicit delete path with marker %s", async (declared) => {

@@ -1,5 +1,22 @@
 import { createAuthSessionStore } from "./auth-session-store";
 
+test("does not restore a deleted login if secure removal failed", async () => {
+  let value = "";
+  const store = createAuthSessionStore({
+    getItemAsync: async () => value,
+    setItemAsync: async (_key, next) => { value = next; },
+    deleteItemAsync: async () => { throw new Error("synthetic"); },
+  });
+  await store.save({
+    accountId: "cb02004c-7b5b-4680-9b16-8a6a33511bc9",
+    refreshToken: `cave_rt_${"r".repeat(43)}`,
+    refreshExpiresAt: "2026-09-27T17:00:00.000Z",
+  });
+  await store.clear();
+  await expect(store.load()).resolves.toBeNull();
+  expect(value).toBe("null");
+});
+
 test("stores only the refresh credential with device-only accessibility", async () => {
   const values = new Map<string, string>();
   const secureStore = {

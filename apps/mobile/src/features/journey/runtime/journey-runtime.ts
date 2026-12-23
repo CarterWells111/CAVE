@@ -32,6 +32,7 @@ import {
 } from "../../../core/design/appearance-preferences";
 import type { AssistantHistoryRepository } from "../../assistant/history/assistant-history-repository";
 import { InMemoryAssistantHistoryRepository } from "../../assistant/history/in-memory-assistant-history-repository";
+import { InMemoryMemoryPersistence, type RuntimeMemoryPersistence } from "../../memory-storage/persistence";
 import { JournalService } from "../../journal/application/journal-service";
 import type { RoomHistoryRepository } from "../../rooms/history/room-history-repository";
 import { InMemoryRoomHistoryRepository } from "../../rooms/history/in-memory-room-history-repository";
@@ -77,7 +78,9 @@ export type JourneyRuntime = {
   appearancePreferences: AppearancePreferencesRepository;
   journal: JournalRepository;
   assistantHistory: AssistantHistoryRepository;
+  memoryPersistence: RuntimeMemoryPersistence;
   roomHistory: RoomHistoryRepository;
+  clearDeletedAccountData(owner: string): Promise<void>;
   createJournalService(ownerAccountId: string): JournalService;
   privacySettings: PrivacySettingsRepository;
   deleteAllData(): Promise<void>;
@@ -103,6 +106,8 @@ type ComposeDependencies = RuntimeDependencies & {
   appearancePreferences?: AppearancePreferencesRepository;
   journal?: JournalRepository;
   assistantHistory?: AssistantHistoryRepository;
+  memoryPersistence?: RuntimeMemoryPersistence;
+  deletedAccounts?: DatabaseSecretRepository["deletedAccounts"];
   roomHistory?: RoomHistoryRepository;
   privacySettings?: PrivacySettingsRepository;
   deleteStorage?: () => Promise<void>;
@@ -136,6 +141,8 @@ export function composeJourneyRuntime({
   appearancePreferences = new InMemoryAppearancePreferencesRepository(),
   journal = new InMemoryJournalRepository(),
   assistantHistory = new InMemoryAssistantHistoryRepository(),
+  memoryPersistence = new InMemoryMemoryPersistence(),
+  deletedAccounts,
   roomHistory = new InMemoryRoomHistoryRepository(),
   privacySettings = new InMemoryPrivacySettingsRepository(),
   saveVersionedDraft,
@@ -154,7 +161,9 @@ export function composeJourneyRuntime({
   now
 }: ComposeDependencies): JourneyRuntime {
   const versionedDrafts = new VersionedJourneyDraftRepository(drafts, reviewHistory, saveVersionedDraft);
-  const service = new DefaultJourneyApplicationService(versionedDrafts, { createId, now });
+  const service = new DefaultJourneyApplicationService(versionedDrafts, {
+    createId, now, hasCompletedJourney: async () => (await shellState.load()) !== null,
+  });
   const controller = new JourneyPageController({
     service,
     cards,
@@ -170,7 +179,22 @@ export function composeJourneyRuntime({
     { createId, now },
     ownerAccountId,
   );
-  const deleteAllData = async () => {
+  const clearDeletedAccountData = async (owner: string) => {
+    // Invalidate old sync handles immediately. The other repositories share
+    // this database, so drain each independently and retry on next launch.
+    const marker = deletedAccounts?.setPending(owner, true).catch(() => false);
+    let incomplete = false;
+    for (const repository of [memoryPersistence, assistantHistory, roomHistory]) {
+      try { await repository.clearOwner(owner); } catch { incomplete = true; }
+    }
+    await marker;
+    if (incomplete) {
+      await deletedAccounts?.setPending(owner, true);
+      throw new Error("account-cleanup-incomplete");
+    }
+    await deletedAccounts?.setPending(owner, false);
+  };
+  const deleteAllData = () => memoryPersistence.withStorageDeletion(async () => {
     if (deleteStorage !== undefined) {
       if (roomHistory.withStorageDeletion) await roomHistory.withStorageDeletion(deleteStorage);
       else { await roomHistory.clearAll(); await deleteStorage(); }
@@ -189,7 +213,7 @@ export function composeJourneyRuntime({
     await privacySettings.resetPrivacySettings();
     await service.resetJourney();
     await deleteAdditionalStorage?.();
-  };
+  });
   const replaceActiveReview = async () => {
     const persistedActive = await reviewHistory.loadActive();
     const legacyDraft = service.getSnapshot();
@@ -224,7 +248,7 @@ export function composeJourneyRuntime({
     }
     service.adoptPersistedJourney(draft);
   };
-  return { mode, persistence, journalPersistence, service, controller, drafts: versionedDrafts, cards, preferenceCards, shellState, reviewHistory, adultDeclaration, appearancePreferences, journal, assistantHistory, roomHistory, createJournalService, privacySettings, deleteAllData, replaceActiveReview, branchFromReview };
+  return { mode, persistence, journalPersistence, service, controller, drafts: versionedDrafts, cards, preferenceCards, shellState, reviewHistory, adultDeclaration, appearancePreferences, journal, assistantHistory, memoryPersistence, roomHistory, clearDeletedAccountData, createJournalService, privacySettings, deleteAllData, replaceActiveReview, branchFromReview };
 }
 
 export async function createJourneyRuntime({

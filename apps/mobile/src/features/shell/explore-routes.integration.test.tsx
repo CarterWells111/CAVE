@@ -30,9 +30,7 @@ function open(initialUrl: string) {
     key === "./_layout.tsx" ? Root
       : key === "./(tabs)/journey.tsx" ? MapMarker
         : key === "./journey/_layout.tsx" ? (() => <Stack screenOptions={{ headerShown: false }} />)
-          : key === "./journey/welcome.tsx" ? (() => <Text>欢迎引导</Text>)
-            : key === "./journey/preface.tsx" ? (() => <Text>需要完成前言</Text>)
-              : () => { const Page = actual(key).default; return <Page />; },
+          : () => { const Page = actual(key).default; return <Page />; },
   ]));
   return renderRouter({ ...context, "+not-found": () => <Text>未匹配路由</Text> }, { initialUrl });
 }
@@ -65,16 +63,20 @@ test("unknown journey IDs have a working map-return action", async () => {
 test("undeclared cold links cannot show sample content or read completion", async () => {
   mockRuntime = null;
   open("/explore/journey-01");
-  await screen.findByText("欢迎引导");
+  await screen.findByTestId("adult-gate");
   expect(screen.queryByText("旅程 01")).toBeNull();
   expect(mockShellLoad).not.toHaveBeenCalled();
 });
 
-test("unfinished onboarding is redirected before showing a sample", async () => {
+test("unfinished onboarding keeps the sample link until the declaration is saved", async () => {
   mockRuntime = { snapshot: { ...draft, prefaceRead: false }, shellState: { load: mockShellLoad } };
-  open("/explore/journey-01");
-  await screen.findByText("需要完成前言");
+  const view = open("/explore/journey-01");
+  await screen.findByTestId("preface-scroll");
+  expect(view.getPathname()).toBe("/explore/journey-01");
+  expect(mockShellLoad).not.toHaveBeenCalled();
   expect(screen.queryByText("旅程 01")).toBeNull();
+  await act(async () => { mockRuntime = { ...mockRuntime!, snapshot: draft }; rerenderRoot(); });
+  expect(await screen.findByText("旅程 01")).toBeTruthy();
 });
 
 test("revocation hides active and retained sample screens", async () => {
@@ -83,7 +85,7 @@ test("revocation hides active and retained sample screens", async () => {
   await act(async () => { router.push({ pathname: "/explore/[journeyId]", params: { journeyId: "journey-02" } }); });
   await screen.findByText("旅程 02");
   await act(async () => { mockRuntime = null; rerenderRoot(); });
-  await screen.findByText("欢迎引导");
+  await screen.findByTestId("adult-gate");
   expect(screen.queryAllByText(/旅程 0[12]/u, { includeHiddenElements: true })).toHaveLength(0);
 });
 

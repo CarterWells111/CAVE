@@ -1,11 +1,13 @@
-import type { AccountDeletionGrantResponse, EmailChallengeAccepted } from "@cave/contracts";
+import { EmailChallengeRequestSchema, type AccountDeletionGrantResponse, type EmailChallengeAccepted } from "@cave/contracts";
 import { useEffect, useRef, useState } from "react";
-import { ScrollView, Text, TextInput, View } from "react-native";
+import { Text, View } from "react-native";
 
 import { useTheme } from "../../../core/design/theme-provider";
 import { Button } from "../../../core/ui/Button";
 import { Card } from "../../../core/ui/Card";
 import { HelpText, PageHeader } from "../../../core/ui/page-header";
+import { Screen } from "../../../core/ui/Screen";
+import { AuthField } from "./AuthField";
 import { TextAction } from "../../../core/ui/text-action";
 import { JournalDeletionCleanupRequiredError } from "../../journal/infrastructure/journal-repository";
 import type { JournalPersistence } from "../../journey/runtime/journey-runtime";
@@ -162,68 +164,67 @@ export function DeleteAccountScreen(props: Props) {
       setPending(false);
     }
   };
-  const inputStyle = {
-    ...theme.typography.body, backgroundColor: theme.color.surface, borderColor: theme.color.interactiveBorder,
-    borderCurve: "continuous" as const, borderRadius: theme.radius.control, borderWidth: theme.border.width,
-    color: theme.color.text, minHeight: theme.size.primaryActionHeight, paddingHorizontal: theme.space.md,
-  };
+  const validEmail = EmailChallengeRequestSchema.shape.email.safeParse(email).success;
   return (
-    <ScrollView contentContainerStyle={{ alignSelf: "center", gap: theme.space.xl, maxWidth: theme.size.readableContentMax, padding: theme.space.lg, width: "100%" }} contentInsetAdjustmentBehavior="automatic" keyboardShouldPersistTaps="handled">
-      <PageHeader title="删除云端账户" onBack={props.onBack} help={<HelpText>使用账户邮箱完成验证码验证，再选择本机手记的处理方式。验证和选择完成后，才会执行删除。</HelpText>} />
+    <Screen contentSafeAreaTop keyboardDismissMode="interactive">
+      <PageHeader title="删除云端账户" onBack={props.onBack} backDisabled={pending} help={<HelpText>使用账户邮箱完成验证码验证，再选择旧版本机记录的处理方式。验证和选择完成后，才会执行删除。</HelpText>} />
       <Card accessible={false} style={{ borderColor: theme.color.danger }}>
         <Text selectable style={{ ...theme.typography.body, color: theme.color.error }}>
-          此操作会删除邮箱账户与服务端会话。完成验证后，你需要明确选择是否同时删除当前账户在这台设备上的手记。
+          此操作会删除邮箱账户、服务端会话和已同步的记忆卡片。完成验证后，你需要明确选择是否同时删除当前账户在这台设备上的旧版记录。
         </Text>
         {localJournalDeleted ? <Text selectable style={{ ...theme.typography.body, color: theme.color.error }}>
           {localCleanupPending
-            ? "本机手记已从 App 中删除，但安全清理仍需重试；本机处理已不可更改。"
-            : "本机手记已永久删除，无法恢复。重新验证或重试只会继续删除云端账户。"}
+            ? "旧版本机记录已从 App 中删除，但安全清理仍需重试；本机处理已不可更改。"
+            : "旧版本机记录已永久删除，无法恢复。重新验证或重试只会继续删除云端账户。"}
         </Text> : localCleanupPending ? <Text selectable style={{ ...theme.typography.body, color: theme.color.error }}>
           本机有已删除内容的安全清理尚未完成；完成前不能删除云端账户。
         </Text> : null}
         {cleanupCheckStatus === "checking" ? <Text accessibilityLiveRegion="polite" selectable style={{ ...theme.typography.body, color: theme.color.textMuted }}>
-          正在检查本机手记删除状态…
+          正在检查旧版本机记录删除状态…
         </Text> : cleanupCheckStatus === "error" ? <TextAction
           label={localCleanupPending ? "重试本机安全清理" : "重试本机删除状态检查"}
           onPress={() => setCleanupCheckAttempt((value) => value + 1)}
         /> : challenge === null ? <View style={{ gap: theme.space.md }}>
-          <TextInput accessibilityLabel="账户邮箱" autoCapitalize="none" inputMode="email" onChangeText={setEmail} style={inputStyle} value={email} />
-          <Button disabled={!email.includes("@")} label="发送删除验证码" loading={pending} onPress={() => { void run(async () => setChallenge(await props.onRequestChallenge(email))); }} />
+          <AuthField label="账户邮箱" autoComplete="email" inputMode="email" editable={!pending} placeholder="name@example.com"
+            onChangeText={value => { setEmail(value); setError(null); }} value={email} />
+          <Button disabled={!validEmail} label="发送删除验证码" loading={pending} onPress={() => { void run(async () => setChallenge(await props.onRequestChallenge(email.trim().toLowerCase()))); }} />
         </View> : grant === null ? <View style={{ gap: theme.space.md }}>
-          <TextInput accessibilityLabel="6 位删除验证码" inputMode="numeric" maxLength={6} onChangeText={(value) => setCode(value.replace(/\D/gu, ""))} style={{ ...inputStyle, fontVariant: ["tabular-nums"] }} value={code} />
+          <AuthField label="6 位删除验证码" inputMode="numeric" autoFocus autoComplete="one-time-code" editable={!pending}
+            onChangeText={value => { setCode(value.replace(/\D/gu, "").slice(0, 6)); setError(null); }}
+            style={{ fontVariant: ["tabular-nums"] }} value={code} />
           <Button disabled={!/^\d{6}$/u.test(code)} label="验证并继续" loading={pending} onPress={() => { void run(async () => setGrant(await props.onVerifyChallenge(challenge.challengeId, code))); }} />
-          <TextAction label="重新获取验证码" onPress={() => { setChallenge(null); setCode(""); setError(null); }} />
+          <TextAction disabled={pending} label="重新获取验证码" onPress={() => { setChallenge(null); setCode(""); setError(null); }} />
         </View> : <View style={{ gap: theme.space.md }}>
           <Text accessibilityRole="header" selectable style={{ ...theme.typography.heading, color: theme.color.text }}>
-            {localJournalDeleted ? "本机手记已删除" : "请选择本机手记的处理方式"}
+            {localJournalDeleted ? "旧版本机记录已删除" : "请选择旧版本机记录的处理方式"}
           </Text>
           <Text selectable style={{ ...theme.typography.body, color: theme.color.textSecondary }}>
-            删除账户时，会先清除这个账户在本机保存的 AI 对话历史。其他账户的对话不受影响。
+            旧版记录指旧版本保存在本机的个人笔记。云端账户删除成功后，本机会清除该账户的记忆卡片、AI 对话和双人空间记录。其他账户的记录不受影响。
           </Text>
           {!localJournalDeleted ? <Text selectable style={{ ...theme.typography.body, color: theme.color.error }}>
             {props.journalPersistence === "plaintext-sqlite"
-              ? "当前是 Expo Go 开发预览；若保留，手记仍在本机明文 SQLite 中，删除云端账户后内容保持锁定。卸载 Expo Go、清除项目数据或主动删除后不可恢复。"
+              ? "当前是 Expo Go 开发预览；若保留，旧版记录仍在本机明文 SQLite 中，删除云端账户后内容保持锁定。卸载 Expo Go、清除项目数据或主动删除后不可恢复。"
               : props.journalPersistence === "memory-only"
-                ? "当前手记只存在于本次内存会话，关闭 App 后即会丢失，无法持久保留。"
-                : "若保留，手记仍仅保存在本机，并以加密状态保持锁定；删除账户后将无法再解锁。"}
+                ? "当前旧版记录只存在于本次内存会话，关闭 App 后即会丢失，无法持久保留。"
+                : "若保留，旧版记录仍仅保存在本机，并以加密状态保持锁定；删除账户后将无法再解锁。"}
           </Text> : null}
           {localJournalDeleted ? <Text selectable style={{ ...theme.typography.body, color: theme.color.error }}>
             {localCleanupPending
               ? "本机处理已不可更改；请先完成安全清理，再删除云端账户。"
               : "本机处理已不可更改；现在只能继续删除云端账户。"}
           </Text> : <>
-            <TextAction label="保留本机手记" onPress={() => { setJournalChoice("keep"); setError(null); }} />
-            <TextAction label="永久删除本机手记" onPress={() => { setJournalChoice("delete"); setError(null); }} />
+            <TextAction disabled={pending} label="保留旧版本机记录" onPress={() => { setJournalChoice("keep"); setError(null); }} />
+            <TextAction disabled={pending} label="永久删除旧版本机记录" onPress={() => { setJournalChoice("delete"); setError(null); }} />
           </>}
           {!localJournalDeleted && journalChoice === "keep" ? <Text selectable style={{ ...theme.typography.body, color: theme.color.textMuted }}>
             {props.journalPersistence === "plaintext-sqlite"
-              ? "已选择：保留当前账户的本机明文手记。这些内容不会上传；删除云端账户后会保持锁定。"
+              ? "已选择：保留当前账户的旧版明文记录。这些内容不会上传；删除云端账户后会保持锁定。"
               : props.journalPersistence === "memory-only"
                 ? "已选择：仅在当前内存会话中暂时保留；关闭 App 后内容会丢失。"
-                : "已选择：保留当前账户的本机手记。这些内容不会上传，删除账户后也无法恢复访问。"}
+                : "已选择：保留当前账户的旧版本机记录。这些内容不会上传，删除账户后也无法恢复访问。"}
           </Text> : null}
           {!localJournalDeleted && journalChoice === "delete" ? <Text selectable style={{ ...theme.typography.body, color: theme.color.error }}>
-            已选择：先永久删除当前账户的本机手记，再删除云端账户。其他账户的本机手记不受影响。
+            已选择：先永久删除当前账户的旧版本机记录，再删除云端账户。其他账户的旧版本机记录不受影响。
           </Text> : null}
           {journalChoice !== null ? <Button
             label={localCleanupPending
@@ -231,23 +232,23 @@ export function DeleteAccountScreen(props: Props) {
               : localJournalDeleted
                 ? "继续删除云端账户"
               : journalChoice === "delete"
-                ? "删除手记并删除云端账户"
+                ? "删除旧版记录和云端账户"
                 : "确认删除云端账户"}
             loading={pending}
             onPress={() => { void deleteAccount(); }}
           /> : null}
-          <TextAction label="取消" onPress={props.onBack} />
+          <TextAction disabled={pending} label="取消" onPress={props.onBack} />
         </View>}
         {error?.kind === "auth" ? <Text accessibilityRole="alert" selectable style={{ ...theme.typography.body, color: theme.color.error }}>{error.message}</Text> : null}
-        {error?.kind === "local" ? <Text accessibilityRole="alert" selectable style={{ ...theme.typography.body, color: theme.color.error }}>本机手记未能删除，云端账户保持不变。请重试。</Text> : null}
+        {error?.kind === "local" ? <Text accessibilityRole="alert" selectable style={{ ...theme.typography.body, color: theme.color.error }}>旧版本机记录未能删除，云端账户保持不变。请重试。</Text> : null}
         {error?.kind === "local-cleanup" ? <Text accessibilityRole="alert" selectable style={{ ...theme.typography.body, color: theme.color.error }}>
           {localJournalDeleted
-            ? "本机手记已从 App 中删除，但安全清理尚未完成。请重试后再删除云端账户。"
+            ? "旧版本机记录已从 App 中删除，但安全清理尚未完成。请重试后再删除云端账户。"
             : "本机有已删除内容的安全清理尚未完成。请重试后再删除云端账户。"}
         </Text> : null}
-        {error?.kind === "local-check" ? <Text accessibilityRole="alert" selectable style={{ ...theme.typography.body, color: theme.color.error }}>无法确认本机手记删除状态。为保护本机数据，暂不能删除云端账户。请重试。</Text> : null}
-        {error?.kind === "cloud-after-local" ? <Text accessibilityRole="alert" selectable style={{ ...theme.typography.body, color: theme.color.error }}>本机手记已删除，但云端账户未能删除。请重试云端删除。</Text> : null}
+        {error?.kind === "local-check" ? <Text accessibilityRole="alert" selectable style={{ ...theme.typography.body, color: theme.color.error }}>无法确认旧版本机记录删除状态。为保护本机数据，暂不能删除云端账户。请重试。</Text> : null}
+        {error?.kind === "cloud-after-local" ? <Text accessibilityRole="alert" selectable style={{ ...theme.typography.body, color: theme.color.error }}>旧版本机记录已删除，但云端账户未能删除。请重试云端删除。</Text> : null}
       </Card>
-    </ScrollView>
+    </Screen>
   );
 }

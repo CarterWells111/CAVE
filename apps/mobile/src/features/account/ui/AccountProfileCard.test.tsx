@@ -61,7 +61,7 @@ test("offers 44-point avatar and accessible nickname editing controls in editabl
   const avatarAction = screen.getByRole("button", { name: "更改头像" });
   const nameAction = screen.getByRole("button", { name: "更改昵称" });
   expect(screen.getByTestId("account-profile-card").props.accessible).toBe(false);
-  expect(screen.getByText("点击更改")).toBeTruthy();
+  expect(screen.getByText("内界用户").props.numberOfLines).toBeUndefined();
   expect(avatarAction).toHaveStyle({ minHeight: 44, minWidth: 44 });
   expect(nameAction).toHaveStyle({ minHeight: 44, minWidth: 44 });
   fireEvent.press(avatarAction);

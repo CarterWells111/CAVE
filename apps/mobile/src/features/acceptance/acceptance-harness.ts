@@ -217,6 +217,7 @@ export function createAcceptanceHarness(deps: AcceptanceDependencies) {
       await database().close();
       const before = await presence();
       if (Object.values(before).some(Boolean)
+        || await scopedStore.getItemAsync(SECRET_NAMES.deletedAccounts) !== null
         || await scopedStore.getItemAsync(SECRET_NAMES.deletionPending) !== null) {
         throw new AcceptanceError('STORE_NOT_EMPTY');
       }

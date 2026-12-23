@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useState } from "react";
 import { View } from "react-native";
 import type { AssistantRequest, AssistantResponse } from "@cave/contracts";
 
-import AssistantHistoryRoute from "../../../app/assistant-history";
+import LegacyHistoryFixture from "./legacy-history.fixture";
 import { AssistantChat } from "./assistant-chat";
 import { AssistantComposerInput } from "./AssistantComposerInput";
 import { AssistantHistoryProvider, useAssistantHistorySession, useOptionalAssistantContextAccess } from "./AssistantHistoryProvider";
@@ -49,7 +49,7 @@ function SessionHarness({ chatVisible = true }: { chatVisible?: boolean }) {
     <View accessibilityElementsHidden={historyOpen} importantForAccessibility={historyOpen ? "no-hide-descendants" : "auto"}>
       {chatVisible ? <AssistantChat authorized journeyId="first-overnight" request={mockRequest} /> : null}
     </View>
-    {historyOpen ? <AssistantHistoryRoute /> : null}
+    {historyOpen ? <LegacyHistoryFixture /> : null}
   </AssistantHistoryProvider>;
 }
 

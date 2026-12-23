@@ -1,7 +1,8 @@
 /* global process, console, fetch, AbortSignal, TextDecoder, setTimeout */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { randomBytes, randomUUID } from "node:crypto";
+import { mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { URL, fileURLToPath, pathToFileURL } from "node:url";
 
@@ -105,6 +106,35 @@ export function pendingMigrations(files, query) {
   return files.filter((name) => name.endsWith(".sql") && !applied.has(name));
 }
 
+const memoryKey = "MEMORY_ENCRYPTION_KEY_V1";
+
+// Provision only with the staged candidate. A separate secret put would deploy
+// the old code immediately and bypass our version and traffic checks.
+export function uploadWithMemoryKey(environment, names, query, upload, ramDirectory = "/dev/shm") {
+  if (names.has(memoryKey)) return upload([]);
+  assert.equal(environment, "staging", "Missing memory key outside staging");
+  const state = query("SELECT EXISTS(SELECT 1 FROM memory_cards) OR EXISTS(SELECT 1 FROM memory_sync_receipts) AS occupied");
+  assert.ok(state?.length === 1 && state[0].success === true &&
+    state[0].results?.length === 1 && state[0].results[0].occupied === 0,
+    "Refusing to generate a new key without confirmed empty memory storage");
+  // GitHub's Linux runner provides tmpfs. Keep the value out of arguments,
+  // environment variables, the workspace, logs and release evidence.
+  const path = resolve(ramDirectory, `cave-${randomUUID()}.json`);
+  writeFileSync(path, JSON.stringify({ [memoryKey]: randomBytes(32).toString("hex") }),
+    { flag: "wx", mode: 0o600 });
+  try {
+    return upload(["--secrets-file", path]);
+  } finally {
+    unlinkSync(path);
+  }
+}
+
+export function verifyCandidateSecrets(candidate, required) {
+  const secrets = new Set(candidate.resources.bindings
+    .filter((binding) => binding.type === "secret_text").map((binding) => binding.name));
+  for (const name of [...required, memoryKey]) assert.ok(secrets.has(name), `Missing candidate secret: ${name}`);
+}
+
 export function validateHealth(health, meta, vars) {
   assert.equal(health.contractVersion, "1");
   assert.equal(health.status, "ok");
@@ -191,6 +221,7 @@ async function deployRelease(environment, reportOperation) {
   const secretNames = new Set(run(["secret", "list"], true).map((secret) => secret.name));
   const required = ["MODEL_API_KEY", "RESEND_API_KEY", "AUTH_EMAIL_LOOKUP_KEY_V1", "AUTH_OTP_KEY_V1"];
   if (target.vars.ROOMS_ENABLED === "true") required.push("ROOM_ENCRYPTION_KEY_V1");
+  if (environment !== "staging") required.push(memoryKey);
   for (const name of required) assert.ok(secretNames.has(name), `Missing Worker Secret: ${name}`);
   run(["deploy", "--dry-run", "--outdir", "dist/release"]);
   const previousVersionId = activeVersion(run(["deployments", "list", "--json"], true));
@@ -214,9 +245,15 @@ async function deployRelease(environment, reportOperation) {
   }
   // Version promotion preserves existing domains and cron schedules. It can use
   // per-Worker Editor access rather than permission to change zone routing.
-  reportOperation("Wrangler versions upload");
-  const upload = spawnSync(process.execPath, [wrangler, "versions", "upload", "--tag", sha, ...envArgs], {
-    cwd: gateway, env: childEnv, windowsHide: true, encoding: "utf8", maxBuffer: 2 * 1024 * 1024
+  const upload = uploadWithMemoryKey(environment, secretNames, (sql) => {
+    const state = run(["d1", "execute", "AUTH_DB", "--remote", "--json", "--command", sql], true);
+    reportOperation("Staging memory key initialization");
+    return state;
+  }, (args) => {
+    reportOperation("Wrangler versions upload");
+    return spawnSync(process.execPath, [wrangler, "versions", "upload", "--tag", sha, ...args, ...envArgs], {
+      cwd: gateway, env: childEnv, windowsHide: true, encoding: "utf8", maxBuffer: 2 * 1024 * 1024
+    });
   });
   const versions = run(["versions", "list", "--json"], true);
   reportOperation("Wrangler versions upload verification");
@@ -224,6 +261,8 @@ async function deployRelease(environment, reportOperation) {
   const candidate = run(["versions", "view", uploadedId, "--json"], true);
   assert.equal(candidate.id, uploadedId);
   assert.equal(candidate.annotations?.["workers/tag"], sha, "Uploaded Worker differs from the accepted commit");
+  reportOperation("Candidate secret binding verification");
+  verifyCandidateSecrets(candidate, required);
   if (upload.status !== 0) console.warn("Completed upload verified via API; optional account preview URL lookup was denied.");
   run(["versions", "deploy", `${uploadedId}@100%`, "--yes"]);
   const versionId = activeVersion(run(["deployments", "list", "--json"], true));

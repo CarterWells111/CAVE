@@ -40,6 +40,7 @@ export type JourneyRuntimeContextValue = {
   reviewHistory: JourneyRuntime["reviewHistory"];
   createJournalService: JourneyRuntime["createJournalService"];
   assistantHistory: JourneyRuntime["assistantHistory"];
+  memoryPersistence: JourneyRuntime["memoryPersistence"];
   roomHistory: JourneyRuntime["roomHistory"];
   privacySettings: JourneyRuntime["privacySettings"];
   deleteAllData(): Promise<void>;
@@ -115,9 +116,10 @@ function RuntimeContextProvider({
   }, [active, preferredAddress, runAndRefresh, runtime, snapshot]);
   const restart = useCallback(
     () => runAndRefresh(async () => {
+      const prefaceRead = runtime.service.getSnapshot()?.prefaceRead;
       await runtime.service.resetJourney();
       if (preferences?.ready && preferences.preferences.ageConfirmed) {
-        await runtime.service.confirmAdult();
+        await runtime.service.confirmAdult(prefaceRead);
         await runtime.service.applyAccountPreferences(preferences.preferences);
         return;
       }
@@ -132,9 +134,10 @@ function RuntimeContextProvider({
   );
   const replaceActiveReview = useCallback(
     () => runAndRefresh(async () => {
+      const prefaceRead = runtime.service.getSnapshot()?.prefaceRead;
       await runtime.replaceActiveReview();
       if (preferences?.ready && preferences.preferences.ageConfirmed) {
-        await runtime.service.confirmAdult();
+        await runtime.service.confirmAdult(prefaceRead);
         await runtime.service.applyAccountPreferences(preferences.preferences);
       }
     }),
@@ -154,6 +157,7 @@ function RuntimeContextProvider({
     reviewHistory: runtime.reviewHistory,
     createJournalService: runtime.createJournalService,
     assistantHistory: runtime.assistantHistory,
+    memoryPersistence: runtime.memoryPersistence,
     roomHistory: runtime.roomHistory,
     privacySettings: runtime.privacySettings,
     deleteAllData,
@@ -264,7 +268,12 @@ export function JourneyRuntimeProvider({
   const preferenceOperations = useRef<Promise<unknown>>(Promise.resolve());
   const [state, setState] = useState<RuntimeState>({ status: "loading" });
   const [hasPresentedHome, setHasPresentedHome] = useState(false);
-  const startupReady = preferences === null || (preferences.ready && authorizedOwner === preferences.owner
+  // A restored signed-in session can have a provisional local age value.
+  // Keep the brand screen until the initial sync settles, but do not interrupt
+  // an existing navigator on foreground refresh or wait for an offline account.
+  const awaitingInitialSync = !hasPresentedHome && auth?.status === "signedIn"
+    && (preferences?.syncStatus === "pending" || preferences?.syncStatus === "syncing");
+  const startupReady = preferences === null || (!awaitingInitialSync && preferences.ready && authorizedOwner === preferences.owner
     && state.status === (preferences.preferences.ageConfirmed ? "authorized" : "public"));
   useEffect(() => {
     if (startupReady) setHasPresentedHome(true);
@@ -276,6 +285,8 @@ export function JourneyRuntimeProvider({
   const restoredAtStartup = useRef<JourneyRuntime | null>(null);
   const adultConfirmationRef = useRef<Promise<void> | null>(null);
   const deletionPromiseRef = useRef<Promise<void> | null>(null);
+  const completedWipes = useRef(0);
+  const accountCleanups = useRef(new Set<Promise<void>>());
 
   const setAuthorizationFromMarker = useCallback(async (runtime: JourneyRuntime) => {
     setState({ status: "authorization-checking", runtime });
@@ -298,7 +309,9 @@ export function JourneyRuntimeProvider({
       await authRef.current?.clearLocalSession();
       await preferenceOperations.current;
       await preferencesRef.current?.clear();
+      await Promise.allSettled([...accountCleanups.current]);
       await runtime.deleteAllData();
+      completedWipes.current++;
     })
       .then(() => {
         setState({ status: "public", runtime });
@@ -378,16 +391,30 @@ export function JourneyRuntimeProvider({
       }
     };
     const service = preferenceRuntime.createJournalService(deletionAccountId);
+    const generation = completedWipes.current;
     return {
       accountId: deletionAccountId,
       journalPersistence: preferenceRuntime.journalPersistence,
       ensureDeletionCleanup: async () => { guard(); return await service.ensureDeletionCleanup(); },
       clearCurrentAccount: async () => { guard(); await service.clearCurrentAccount(); },
-      clearCurrentAccountAssistantHistory: async () => { guard(); await preferenceRuntime.assistantHistory.clearOwner(deletionAccountId); },
-      clearCurrentAccountRoomHistory: async () => { guard(); await preferenceRuntime.roomHistory.clearOwner(deletionAccountId); },
+      // The authenticated account may have changed after the remote commit.
+      // Use the captured owner only. A concurrent full wipe supersedes this one.
+      clearDeletedAccountData: async () => {
+        if (completedWipes.current !== generation) return;
+        if (deletionPromiseRef.current) {
+          try { await deletionPromiseRef.current; return; } catch {
+            // A wipe that failed before recording its intent still needs
+            // per-account cleanup. A recorded wipe resumes on startup.
+            if (await preferenceRuntime.adultDeclaration.hasPendingLocalDataDeletion()) return;
+          }
+        }
+        const task = preferenceRuntime.clearDeletedAccountData(deletionAccountId);
+        accountCleanups.current.add(task);
+        try { await task; } finally { accountCleanups.current.delete(task); }
+      },
     };
   }, [deletionAccountId, deletionAuthenticated, preferenceRuntime]);
-  const preferenceReady = preferences?.ready;
+  const preferenceReady = preferences?.ready && !awaitingInitialSync;
   const preferenceAdult = preferences?.preferences.ageConfirmed;
   const preferenceOwner = preferences?.owner;
   const canReconcilePreferences = state.status === "public" || state.status === "authorized";
@@ -412,7 +439,7 @@ export function JourneyRuntimeProvider({
       }
       if (!isCurrent()) return;
       if (preferenceRuntime.service.getSnapshot() !== null || await preferenceRuntime.shellState.load() === null) {
-        await preferenceRuntime.service.confirmAdult();
+        await preferenceRuntime.service.confirmAdult(false);
       }
       await preferenceRuntime.service.applyAccountPreferences(preferencesRef.current!.preferences);
       if (!isCurrent()) return;

@@ -1,25 +1,26 @@
-import type { EmailChallengeAccepted } from "@cave/contracts";
+import { EmailChallengeRequestSchema, PasswordSchema, type EmailChallengeAccepted } from "@cave/contracts";
 import { useEffect, useRef, useState } from "react";
-import { AppState, ScrollView, Text, TextInput, View } from "react-native";
+import { AppState, Keyboard, Platform, Text, type TextInput, useWindowDimensions, View } from "react-native";
 
 import { useTheme } from "../../../core/design/theme-provider";
 import { Button } from "../../../core/ui/Button";
 import { Card } from "../../../core/ui/Card";
-import { HelpText, PageHeader } from "../../../core/ui/page-header";
+import { IconTextAction } from "../../../core/ui/icon-text-action";
+import { HelpText, PageHelp } from "../../../core/ui/page-header";
+import { Screen } from "../../../core/ui/Screen";
 import { TextAction } from "../../../core/ui/text-action";
+import { CaveLogo } from "../../cave-ai-ui/CaveLauncher";
+import { AuthField } from "./AuthField";
 import { getAuthErrorMessage } from "./auth-error-message";
 
 type Props = {
   status: "loading" | "signedOut" | "signedIn" | "offline";
-  adultAuthorized: boolean;
   onBack(): void;
-  onAdultGate?(): void;
+  onSettings(): void;
   onRequestEmail(email: string): Promise<EmailChallengeAccepted>;
   onVerifyCode(challengeId: string, code: string, email: string): Promise<void>;
   onPasswordLogin?(email: string, password: string): Promise<void>;
   onRegister?(challengeId: string, code: string, email: string, password: string): Promise<void>;
-  onLogout(): Promise<void>;
-  onDeleteAccount(): void;
 };
 
 type AcceptedChallenge = {
@@ -28,10 +29,26 @@ type AcceptedChallenge = {
   resendAt: number;
 };
 
+type Mode = "code" | "password" | "register";
+
+const compactHeight = 480;
+
 export function EmailAuthScreen(props: Props) {
   const theme = useTheme();
+  const { width, height } = useWindowDimensions();
+  const [shortViewport, setShortViewport] = useState(false);
+  const [keyboardOpen, setKeyboardOpen] = useState(() => Keyboard.isVisible());
+  const compact = keyboardOpen || shortViewport || height < compactHeight;
+
+  // iOS overlays the window. Wait for a completed dismissal before restoring the logo.
+  useEffect(() => {
+    const show = Keyboard.addListener(Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow", () => setKeyboardOpen(true));
+    const hide = Keyboard.addListener("keyboardDidHide", () => setKeyboardOpen(false));
+    return () => { show.remove(); hide.remove(); };
+  }, []);
   const [email, setEmail] = useState("");
-  const [mode, setMode] = useState<"code" | "password" | "register">("code");
+  const [checkedEmail, setCheckedEmail] = useState(false);
+  const [mode, setMode] = useState<Mode>("code");
   const [password, setPassword] = useState("");
   const [remaining, setRemaining] = useState(0);
   const [code, setCode] = useState("");
@@ -39,6 +56,7 @@ export function EmailAuthScreen(props: Props) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const inFlight = useRef(false);
+  const passwordInput = useRef<TextInput>(null);
 
   useEffect(() => {
     if (challenge === null) return;
@@ -62,132 +80,127 @@ export function EmailAuthScreen(props: Props) {
       setPending(false);
     }
   };
-  const inputStyle = {
-    ...theme.typography.body,
-    backgroundColor: theme.color.surface,
-    borderColor: theme.color.interactiveBorder,
-    borderCurve: "continuous" as const,
-    borderRadius: theme.radius.control,
-    borderWidth: theme.border.width,
-    color: theme.color.text,
-    minHeight: theme.size.primaryActionHeight,
-    paddingHorizontal: theme.space.md,
-    paddingVertical: 0,
-    textAlignVertical: "center" as const,
-    includeFontPadding: false,
+
+  const reset = (next: Mode) => {
+    setMode(next);
+    setCheckedEmail(false);
+    setChallenge(null);
+    setPassword("");
+    setCode("");
+    setError(null);
   };
-
-  return (
-    <ScrollView
-      style={{ backgroundColor: theme.color.background, flex: 1 }}
-      contentContainerStyle={{ alignSelf: "center", gap: theme.space.xl, maxWidth: theme.size.readableContentMax, padding: theme.space.lg, width: "100%" }}
-      contentInsetAdjustmentBehavior="automatic"
-      keyboardDismissMode="interactive"
-      keyboardShouldPersistTaps="handled"
-    >
-      <PageHeader title="邮箱账户" onBack={props.onBack} help={<HelpText>邮箱用于登录和账户安全。成年确认与界面称呼会保存到账号；日记、沟通卡、回顾或亲密内容仍只在本机。</HelpText>} />
-
-      {props.status === "signedIn" || props.status === "offline" ? (
-        <Card accessible={false}>
-          <Text accessibilityRole="header" selectable style={{ ...theme.typography.heading, color: theme.color.text }}>
-            {props.status === "offline" ? "已登录（当前离线）" : "已登录"}
+  const send = async (address: string) => {
+    const accepted = await props.onRequestEmail(address);
+    setCode("");
+    setChallenge({ accepted, email: address, resendAt: Date.now() + accepted.resendAfterSeconds * 1000 });
+  };
+  const registration = mode === "register";
+  const address = email.trim().toLowerCase();
+  const validEmail = EmailChallengeRequestSchema.shape.email.safeParse(address).success;
+  const validPassword = mode === "code" || PasswordSchema.safeParse(password).success;
+  const canSubmit = challenge ? /^\d{6}$/u.test(code) : validEmail && validPassword;
+  const submit = () => {
+    setCheckedEmail(true);
+    if (!canSubmit) return;
+    void run(async () => {
+      if (challenge) {
+        if (registration) {
+          if (!props.onRegister) throw new Error("registration-unavailable");
+          await props.onRegister(challenge.accepted.challengeId, code, challenge.email, password);
+        } else {
+          await props.onVerifyCode(challenge.accepted.challengeId, code, challenge.email);
+        }
+      } else if (mode === "password") {
+        if (!props.onPasswordLogin) throw new Error("password-login-unavailable");
+        await props.onPasswordLogin(address, password);
+      } else {
+        return send(address);
+      }
+      setPassword("");
+      setCode("");
+    });
+  };
+  const caption = { ...theme.typography.caption, color: theme.color.textSecondary };
+  const signedOut = props.status === "signedOut";
+  const label = challenge ? registration ? "注册并登录" : "登录" : mode === "password" ? "登录" : "获取验证码";
+  const heading = challenge ? "输入验证码" : registration ? "注册" : "登录内界";
+  const back = () => {
+    if (signedOut && challenge) reset(mode);
+    else if (signedOut && registration) reset("code");
+    else props.onBack();
+  };
+  return <Screen contentSafeAreaTop keyboardDismissMode="interactive" scrollResetKey={challenge ? "verify" : mode}
+    onLayout={({ nativeEvent }) => setShortViewport(nativeEvent.layout.height < compactHeight)}
+    contentContainerStyle={{ paddingTop: compact ? theme.space.xs : theme.space.md, gap: compact ? theme.space.sm : theme.space.lg + theme.space.xs }}>
+    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: theme.space.sm }}>
+      <IconTextAction icon="chevron-back" iconOnly label="返回" onPress={back} disabled={pending} />
+      <View style={{ flexDirection: "row", flexShrink: 1, alignItems: "center", gap: theme.space.sm }}>
+        <PageHelp title="邮箱账户">
+          <HelpText>邮箱仅用于登录和账户安全。成年确认与界面称呼会保存到账号。记忆卡片会随账号同步，对话历史只保存在本机。</HelpText>
+          <HelpText>验证码在邮件注明的时间内有效。为保护隐私，无论邮箱是否已注册，发送提示都相同。</HelpText>
+        </PageHelp>
+        {signedOut && !registration && !challenge
+          ? <TextAction label="注册" disabled={pending} onPress={() => reset("register")} />
+          : null}
+      </View>
+    </View>
+    {props.status === "loading" ? <Text accessibilityLiveRegion="polite" style={caption}>正在确认登录状态…</Text>
+      : !signedOut ? <Card accessible={false}>
+        <Text accessibilityRole="header" style={{ ...theme.typography.heading, color: theme.color.text }}>
+          {props.status === "offline" ? "已登录（当前离线）" : "已登录"}
+        </Text>
+        <Text style={caption}>可在设置中管理个人资料和账号安全。</Text>
+        <Button label="前往设置" onPress={props.onSettings} />
+      </Card> : <View style={{ gap: compact ? theme.space.sm : theme.space.card, paddingHorizontal: width < 331 ? 0 : width < 375 ? theme.space.sm : theme.space.xs }}>
+        {!compact ? <View testID="login-logo" style={{ alignSelf: "flex-start", borderRadius: theme.radius.pill, shadowColor: theme.color.brandDeep,
+          shadowOpacity: 0.12, shadowRadius: 12, shadowOffset: { width: 0, height: 3 } }}>
+          <CaveLogo size={67} />
+        </View> : null}
+        <Text accessibilityRole="header" style={{ ...theme.typography.title, color: theme.color.text, fontSize: compact ? 20 : 25,
+          lineHeight: compact ? 28 : 35, fontFamily: Platform.select({ ios: "Songti SC", android: "serif" }) }}>
+          {heading}
+        </Text>
+        {challenge ? <View key="verify" style={{ gap: compact ? theme.space.xs : theme.space.compact }}>
+          <Text selectable style={compact ? caption : { ...theme.typography.body, color: theme.color.textSecondary }}>验证码已发送至 {challenge.email}</Text>
+          <AuthField label="6 位验证码" leadingIcon="mail-outline" autoFocus autoComplete="one-time-code" inputMode="numeric"
+            returnKeyType="done" onSubmitEditing={submit} editable={!pending}
+            onChangeText={value => { setCode(value.replace(/\D/gu, "").slice(0, 6)); setError(null); }}
+            style={{ fontVariant: ["tabular-nums"], letterSpacing: 3 }} value={code} />
+          <Text style={caption}>
+            {challenge.accepted.expiresInSeconds % 60 === 0
+              ? challenge.accepted.expiresInSeconds / 60 + " 分钟"
+              : challenge.accepted.expiresInSeconds + " 秒"}内有效
           </Text>
-          <Text selectable style={{ ...theme.typography.body, color: theme.color.textSecondary }}>退出只清除这台设备的会话，不删除本机内容。</Text>
-          <Button label="从这台设备退出登录" loading={pending} onPress={() => { void run(props.onLogout); }} />
-          <TextAction label="删除云端账户" onPress={props.onDeleteAccount} />
-        </Card>
-      ) : (
-        <Card accessible={false}>
-          {challenge === null ? (
-            <View style={{ gap: theme.space.md }}>
-              <TextAction label="验证码登录" disabled={pending} onPress={() => { setMode("code"); setPassword(""); setError(null); }} />
-              <TextAction label="密码登录" disabled={pending} onPress={() => { setMode("password"); setPassword(""); setError(null); }} />
-              <TextAction label="注册 / 设置初始密码" disabled={pending} onPress={() => { setMode("register"); setPassword(""); setError(null); }} />
-              <TextInput
-                accessibilityLabel="邮箱地址"
-                autoCapitalize="none"
-                autoComplete="email"
-                inputMode="email"
-                keyboardAppearance={theme.name}
-                onChangeText={setEmail}
-                placeholder="name@example.com"
-                placeholderTextColor={theme.color.textMuted}
-                style={inputStyle}
-                value={email}
-              />
-              <Text selectable style={{ ...theme.typography.caption, color: theme.color.textSecondary }}>邮箱仅用于登录和账户安全，不会上传日记、沟通卡、回顾或亲密内容。</Text>
-              {mode !== "code" ? <TextInput
-                accessibilityLabel={mode === "register" ? "设置密码" : "密码"}
-                autoCapitalize="none" autoCorrect={false} secureTextEntry
-                autoComplete={mode === "register" ? "new-password" : "current-password"}
-                placeholder="10–128 位密码" placeholderTextColor={theme.color.textMuted}
-                keyboardAppearance={theme.name} style={inputStyle} value={password} onChangeText={setPassword}
-              /> : null}
-              {mode === "register" ? <Text style={{ ...theme.typography.caption, color: theme.color.textSecondary }}>注册必须设置密码并验证邮箱。已有无密码账户可在此设置初始密码。</Text> : null}
-              <Button
-                disabled={!email.includes("@") || (mode !== "code" && (password.length < 10 || password.length > 128))}
-                label={mode === "password" ? "登录" : "发送验证码"}
-                loading={pending}
-                onPress={() => {
-                  void run(async () => {
-                    const challengeEmail = email.trim().toLowerCase();
-                    if (mode === "password") {
-                      if (!props.onPasswordLogin) throw new Error("password-login-unavailable");
-                      await props.onPasswordLogin(challengeEmail, password);
-                      setPassword("");
-                      return;
-                    }
-                    const accepted = await props.onRequestEmail(challengeEmail);
-                    setChallenge({ accepted, email: challengeEmail, resendAt: Date.now() + accepted.resendAfterSeconds * 1000 });
-                  });
-                }}
-              />
-            </View>
-          ) : (
-            <View style={{ gap: theme.space.md }}>
-              <Text selectable style={{ ...theme.typography.body, color: theme.color.textSecondary }}>
-                验证码已发送，10 分钟内有效。为保护隐私，无论邮箱是否已注册，提示都相同。
-              </Text>
-              <TextInput
-                accessibilityLabel="6 位验证码"
-                autoComplete="one-time-code"
-                inputMode="numeric"
-                keyboardAppearance={theme.name}
-                maxLength={6}
-                onChangeText={(value) => setCode(value.replace(/\D/gu, ""))}
-                style={{ ...inputStyle, fontVariant: ["tabular-nums"], letterSpacing: 6 }}
-                value={code}
-              />
-              <Button
-                disabled={!/^\d{6}$/u.test(code)}
-                label={mode === "register" ? "注册并登录" : "登录"}
-                loading={pending}
-                onPress={() => {
-                  void run(async () => {
-                    if (mode === "register") {
-                      if (!props.onRegister) throw new Error("registration-unavailable");
-                      await props.onRegister(challenge.accepted.challengeId, code, challenge.email, password);
-                    } else {
-                      await props.onVerifyCode(challenge.accepted.challengeId, code, challenge.email);
-                    }
-                    setPassword("");
-                  });
-                }}
-              />
-              <TextAction label="更换邮箱" disabled={pending} onPress={() => { setChallenge(null); setCode(""); setPassword(""); setError(null); }} />
-              {remaining > 0 ? <Text selectable style={{ ...theme.typography.caption, color: theme.color.textSecondary }}>
-                {remaining} 秒后可重新发送。
-              </Text> : <TextAction label="重新发送验证码" disabled={pending} onPress={() => { void run(async () => {
-                const accepted = await props.onRequestEmail(challenge.email);
-                setCode("");
-                setChallenge({ accepted, email: challenge.email, resendAt: Date.now() + accepted.resendAfterSeconds * 1000 });
-              }); }} />}
-
-            </View>
-          )}
-          {error ? <Text accessibilityRole="alert" selectable style={{ ...theme.typography.body, color: theme.color.error }}>{error}</Text> : null}
-        </Card>
-      )}
-    </ScrollView>
-  );
+        </View> : <View key="credentials" style={{ gap: theme.space.compact }}>
+          <AuthField label="邮箱地址" leadingIcon="mail-outline" autoComplete="email" inputMode="email" editable={!pending}
+            returnKeyType={mode === "code" ? "done" : "next"}
+            onBlur={() => { if (address) setCheckedEmail(true); }}
+            onSubmitEditing={() => mode === "code" ? submit() : passwordInput.current?.focus()}
+            onChangeText={value => { setEmail(value); setError(null); }}
+            value={email}
+            {...(checkedEmail && !validEmail ? { warning: address ? "请检查邮箱格式，例如 name@example.com。" : "请输入邮箱地址。" } : {})} />
+          {mode !== "code" ? <AuthField key={mode} ref={passwordInput} label={registration ? "设置密码" : "密码"}
+            leadingIcon="lock-closed-outline" password autoComplete={registration ? "new-password" : "current-password"}
+            editable={!pending} returnKeyType="done" onSubmitEditing={submit} value={password}
+            onChangeText={value => { setPassword(value); setError(null); }} /> : null}
+          {registration || !validPassword && password.length > 0 ? (
+            <Text style={{ ...caption, color: password.length > 0 && !validPassword ? theme.color.error : caption.color }}>
+              密码为 10–128 位。{registration ? "已有无密码账户也可在此设置初始密码。" : ""}
+            </Text>
+          ) : null}
+        </View>}
+        {error ? <Text accessibilityRole="alert" selectable style={{ ...theme.typography.body, color: theme.color.error }}>{error}</Text> : null}
+        <View style={{ gap: theme.space.xs, alignItems: "center" }}>
+          <Button disabled={(mode !== "code" || challenge !== null) && !canSubmit} label={label} loading={pending} loadingLabel="处理中…" onPress={submit} />
+          {challenge ? <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", width: "100%", alignItems: "center", gap: theme.space.sm }}>
+            <TextAction label="更换邮箱" disabled={pending} onPress={() => reset(mode)} />
+            {remaining > 0 ? <Text style={caption}>{remaining} 秒后可重新发送。</Text>
+              : <TextAction label="重新发送验证码" disabled={pending} onPress={() => { void run(() => send(challenge.email)); }} />}
+          </View> : <View style={{ maxWidth: "100%" }}>
+            <TextAction label={registration ? "返回登录" : mode === "code" ? "用密码登录" : "用验证码登录"} disabled={pending}
+              onPress={() => reset(mode === "code" ? "password" : "code")} />
+          </View>}
+        </View>
+      </View>}
+  </Screen>;
 }

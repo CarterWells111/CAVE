@@ -18,6 +18,9 @@ function createWorkerEnv() {
     },
     DEBRIEF_RATE_LIMITER: {
       limit: vi.fn(async () => ({ success: true }))
+    },
+    MEMORY_SYNC_RATE_LIMITER: {
+      limit: vi.fn(async () => ({ success: true }))
     }
   } satisfies WorkerBindings;
 }
@@ -91,6 +94,7 @@ describe("gateway health route", () => {
       expect(debrief.status).toBe(200);
       expect(env.TURN_RATE_LIMITER.limit).toHaveBeenCalledTimes(1);
       expect(env.DEBRIEF_RATE_LIMITER.limit).toHaveBeenCalledTimes(1);
+      expect(env.MEMORY_SYNC_RATE_LIMITER.limit).not.toHaveBeenCalled();
     } finally {
       log.mockRestore();
     }

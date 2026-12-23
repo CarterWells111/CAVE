@@ -9,7 +9,6 @@ const { resolve } = jest.requireActual<{
 
 const routeDirectory = resolve(__dirname, "../../../../app/journey");
 const canonicalRoutes = [
-  "welcome.tsx",
   "overnight.tsx",
   "body-knowledge.tsx",
   "behavior-map.tsx",
@@ -34,15 +33,18 @@ test("root layout mounts one runtime composition provider shared by journey and 
   expect(layout).toContain("JourneyRuntimeProvider");
   expect(layout).toContain("<JourneyRuntimeProvider");
   expect(journeyLayout).not.toContain("<JourneyRuntimeProvider");
-  expect(journeyLayout).toContain("JourneyLongTermNav");
+  for (const name of ["_layout.tsx", "../explore/_layout.tsx", "../(tabs)/_layout.tsx", "../_layout.tsx"]) {
+    const source = routeSource(name);
+    expect(source).toContain("<Stack");
+    expect(source).not.toMatch(/LongTermNav|LongTermBottomNav|LongTermTabBar|<Tabs\b/u);
+  }
   expect(journeyLayout).toContain("JourneyNavigationLockProvider");
   expect(journeyLayout).toContain("gestureEnabled: shouldEnableJourneyNativeBackGesture(pathname, locked)");
-  expect(journeyLayout).toContain("<JourneyLongTermNav disabled={locked}");
   expect(routeSource("overnight.tsx")).toContain("useJourneyNavigationLock");
 });
 
-test("exactly six production routes consume runtime state without no-op callbacks", () => {
-  expect(canonicalRoutes).toHaveLength(6);
+test("exactly five production content routes consume runtime state without no-op callbacks", () => {
+  expect(canonicalRoutes).toHaveLength(5);
   for (const name of canonicalRoutes) {
     const source = routeSource(name);
     expect(source).toMatch(/use(?:Optional)?JourneyRuntime|useAdultDeclaration|JourneyRouteScreen/u);
@@ -75,7 +77,7 @@ test("production route actions return asynchronous work to Promise-aware UI cont
 });
 
 test("adult declaration publishes its service mutation through the available runtime", () => {
-  const source = routeSource("adult-gate.tsx");
+  const source = readFileSync(resolve(__dirname, "../../shell/ui/OnboardingGate.tsx"), "utf8");
 
   expect(source).toMatch(
     /runtime === null\s*\?\s*adultDeclaration\.confirmAdult\(\)\s*:\s*runtime\.runAndRefresh\(\(\) => adultDeclaration\.confirmAdult\(\)\)/u,

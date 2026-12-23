@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
-import { DatabaseSync, type SQLInputValue } from "node:sqlite";
+import { DatabaseSync } from "node:sqlite";
+import { caveD1 } from "./cave-d1";
 import { describe, expect, it, vi } from "vitest";
 
 import { createApp } from "../src/app";
@@ -18,8 +19,7 @@ const liveEnv = {
   MODEL_NAME: "synthetic-model",
   PROMPT_VERSION: "prompt-v1",
   POLICY_VERSION: "policy-v1",
-  ASSISTANT_HOURLY_LIMIT: "5",
-  ASSISTANT_DAILY_LIMIT: "25",
+  ASSISTANT_DAILY_LIMIT: "50",
 };
 
 const routes = [
@@ -136,15 +136,13 @@ describe("live practice routes through createApp", () => {
     try {
       db.exec(readFileSync(new URL("../migrations/0001_auth.sql", import.meta.url), "utf8"));
       db.exec(readFileSync(new URL("../migrations/0003_assistant_usage.sql", import.meta.url), "utf8"));
+      db.exec(readFileSync(new URL("../migrations/0109_cave_usage.sql", import.meta.url), "utf8"));
       const token = `cave_at_${"a".repeat(43)}`;
       db.prepare("INSERT INTO auth_accounts VALUES (?, ?, 1, ?)").run("synthetic-account", "synthetic-lookup", "2026-10-07");
       db.prepare(`INSERT INTO auth_sessions (id, account_id, access_digest, access_expires_at, refresh_digest, refresh_expires_at, created_at, last_seen_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run("synthetic-session", "synthetic-account", await digestOpaqueToken(token),
         "2099-01-01T00:00:00.000Z", "synthetic-refresh", "2099-01-01T00:00:00.000Z", "2026-10-07", "2026-10-07");
-      const binding = { prepare(sql: string) { return { bind(...params: SQLInputValue[]) { return {
-        first: async () => db.prepare(sql).get(...params) ?? null,
-        run: async () => ({ success: true, meta: { changes: Number(db.prepare(sql).run(...params).changes) } }),
-      }; } }; } } as unknown as D1Database;
+      const binding = caveD1(db);
       const fetch = completion({ status: "ok", message: "你记录了一次散步。", summary: "我和朋友散步了。", observations: [] });
       const store = new InMemoryRateLimitStore();
       const consume = vi.spyOn(store, "consume");
@@ -157,7 +155,7 @@ describe("live practice routes through createApp", () => {
       }
       expect(fetch.mock.calls.length).toBe(0);
       expect(consume.mock.calls.length).toBe(0);
-      expect(db.prepare("SELECT count(*) AS n FROM assistant_usage").get()?.n).toBe(0);
+      expect(db.prepare("SELECT count(*) AS n FROM cave_usage_events").get()?.n).toBe(0);
       const response = await gateway.request("/v1/assistant", {
         method: "POST", headers: { "content-type": "application/json", Authorization: `Bearer ${token}` },
         body: JSON.stringify({ mode: "summarize", consent: true, records: [{ id: "synthetic-record", text: "今天和朋友散步" }] }),
@@ -167,7 +165,9 @@ describe("live practice routes through createApp", () => {
       expect(fetch).toHaveBeenCalledTimes(1);
       expect(consume).toHaveBeenCalledTimes(1);
       expect(consume.mock.calls[0]?.[0]).toMatch(/^assistant:/u);
-      expect(db.prepare("SELECT hour_used, day_used FROM assistant_usage").get()).toMatchObject({ hour_used: 1, day_used: 1 });
+      expect(db.prepare("SELECT count(*) AS n FROM cave_usage_events").get()?.n).toBe(1);
+      const usage = await gateway.request("/v1/assistant/usage", { headers: { Authorization: `Bearer ${token}` } });
+      expect(await usage.json()).toMatchObject({ hour: { limit: null }, day: { used: 1, limit: 50 } });
     } finally { db.close(); }
   });
 });

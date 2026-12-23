@@ -1,0 +1,368 @@
+import { readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import { ApiErrorResponseSchema } from "@cave/contracts";
+import {
+  CAVE_V2_ROUTES as routes, ChatExchangeSchema, ChatUsageResponseSchema, MemorySyncResponseSchema,
+} from "@cave/contracts/v2";
+import { caveV2Examples as fixtures } from "@cave/contracts/v2/examples";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createApp, createWorkerRateLimitStore } from "../src/app";
+import { digestOpaqueToken } from "../src/auth/crypto";
+import { D1AuthRepository } from "../src/auth/d1-auth-repository";
+import { InMemoryRateLimitStore } from "../src/security/rate-limit";
+import { D1CaveUsageStore } from "../src/services/cave-usage";
+import { caveD1 } from "./cave-d1";
+
+const { chatRequest, greetingRequest, reportRequest, usageRequest, syncRequest, syncResponse } = fixtures;
+const now = Date.parse(fixtures.usage.measuredAt);
+const owner = syncResponse.ownerAccountId;
+const token = "cave_at_" + "x".repeat(43);
+const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
+const usagePath = routes.usage + "?" + new URLSearchParams(usageRequest);
+const chat = { ...chatRequest, memories: [] };
+const legacy = { mode: "summarize", consent: true, records: [{ id: "local", text: "今天和朋友一起散步。" }] };
+const databases: DatabaseSync[] = [];
+afterEach(() => {
+  vi.restoreAllMocks();
+  for (const db of databases.splice(0)) db.close();
+});
+
+function completion(value: unknown) {
+  return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(value) } }] }),
+    { headers: { "content-type": "application/json" } });
+}
+
+async function signIn(db: DatabaseSync, account: string, access: string) {
+  db.prepare("INSERT INTO auth_accounts VALUES (?, ?, 1, '2026-01-01')").run(account, crypto.randomUUID());
+  db.prepare(`INSERT INTO auth_sessions (id, account_id, access_digest, access_expires_at, refresh_digest,
+    refresh_expires_at, created_at, last_seen_at) VALUES (?, ?, ?, '2099-01-01', ?,
+    '2099-01-01', '2026-01-01', '2026-01-01')`).run(crypto.randomUUID(), account, await digestOpaqueToken(access), crypto.randomUUID());
+}
+
+async function harness(options: { noKey?: boolean; mock?: boolean; workerLimits?: boolean } = {}) {
+  vi.spyOn(Date, "now").mockReturnValue(now);
+  const db = new DatabaseSync(":memory:");
+  databases.push(db);
+  for (const migration of ["0001_auth", "0003_assistant_usage", "0109_cave_usage"]) {
+    db.exec(readFileSync(new URL(`../migrations/${migration}.sql`, import.meta.url), "utf8"));
+  }
+  await signIn(db, owner, token);
+  const binding = caveD1(db);
+  const fetch = vi.fn(async () => completion({ reply: "我们可以一起想想怎样表达自己的界限。", references: [] }));
+  const logger = vi.fn();
+  const sync = vi.fn(async (_accountId: string, request: { requestId: string }) => ({
+    ...syncResponse, requestId: request.requestId,
+  }));
+  const validateMemoryContexts = vi.fn(async () => true);
+  const createMemoryService = vi.fn(() => ({ sync, validateMemoryContexts }));
+  const rateLimitStore = options.workerLimits ? createWorkerRateLimitStore({
+    TURN_RATE_LIMITER: localBinding(10),
+    DEBRIEF_RATE_LIMITER: localBinding(5),
+    MEMORY_SYNC_RATE_LIMITER: localBinding(60),
+  }) : new InMemoryRateLimitStore();
+  const createGateway = () => createApp({
+    AUTH_DB: binding, MODEL_MODE: options.mock ? "mock" : "live", MODEL_NAME: "synthetic",
+    MODEL_BASE_URL: "https://synthetic.invalid", MODEL_API_KEY: "synthetic",
+    POLICY_VERSION: "p", PROMPT_VERSION: "p",
+    ...(options.noKey ? {} : { MEMORY_ENCRYPTION_KEY_V1: "ab".repeat(32) }),
+  }, { fetch, logger, rateLimitStore, cave: { createMemoryService, buildCavePersona: () => "请用中文回应。" } });
+  const gateway = createGateway();
+  const post = (body: unknown, path = routes.chat as string, extra = {}, signal?: AbortSignal) =>
+    createGateway().request(path, { method: "POST", headers: { ...headers, ...extra }, body: JSON.stringify(body), signal });
+  const usage = async () => {
+    const response = await gateway.request(usagePath, { headers });
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    const result = ChatUsageResponseSchema.parse(await response.json());
+    expect(result.requestId).toBe(usageRequest.requestId);
+    return result.usage;
+  };
+  return { db, gateway, post, fetch, logger, sync, validateMemoryContexts, createMemoryService, usage, store: new D1CaveUsageStore(binding) };
+}
+
+function localBinding(limit: number) {
+  const store = new InMemoryRateLimitStore();
+  return { async limit({ key }: { key: string }) {
+    return { success: (await store.consume(key, limit, 60_000, Date.now())).allowed };
+  } };
+}
+
+async function expectError(response: Response, status: number, code: string, requestId?: string) {
+  expect(response.status).toBe(status);
+  expect(response.headers.get("cache-control")).toBe("no-store");
+  const error = ApiErrorResponseSchema.parse(await response.json());
+  expect(error.code).toBe(code);
+  if (requestId) expect(error.requestId).toBe(requestId);
+}
+
+describe("CAVE V2 routes through createApp", () => {
+  it("requires active Bearer sessions on every route and never trusts account fields", async () => {
+    const h = await harness();
+    for (const path of [routes.chat, routes.memorySync, usagePath]) {
+      await expectError(await h.gateway.request(path, { method: path === usagePath ? "GET" : "POST" }), 401, "AUTH_UNAUTHORIZED");
+    }
+    await expectError(await h.post({ ...chat, accountId: owner }), 400, "INVALID_REQUEST", chat.requestId);
+    await expectError(await h.post({ ...syncRequest, ownerAccountId: owner }, routes.memorySync), 400, "INVALID_REQUEST");
+    for (const path of [routes.usage + "?timeZone=UTC", usagePath + "&timeZone=UTC", usagePath.replace("Asia%2FShanghai", "Unknown")]) {
+      await expectError(await h.gateway.request(path, { headers }), 400, "INVALID_REQUEST");
+    }
+    h.db.exec("UPDATE auth_sessions SET revoked_at='2026-01-02'");
+    await expectError(await h.post(chat), 401, "AUTH_UNAUTHORIZED");
+    expect(h.fetch).not.toHaveBeenCalled();
+    expect(h.sync).not.toHaveBeenCalled();
+  });
+
+  it("shares the daily budget across V1, V2 and report analysis, with no product hour cap", async () => {
+    const h = await harness();
+    for (let n = 0; n < 47; n++) {
+      expect(await h.store.consume(owner, chat.timeZone, now, crypto.randomUUID(), "chat")).toBe("accepted");
+    }
+    const legacyKey = crypto.randomUUID();
+    h.fetch.mockResolvedValueOnce(completion({
+      status: "ok", message: "你记录了一次散步。", summary: "我和朋友散步了。", observations: [],
+    }));
+    expect((await h.post(legacy, "/v1/assistant", { "Idempotency-Key": legacyKey })).status).toBe(200);
+    expect((await h.post(legacy, "/v1/assistant", { "Idempotency-Key": legacyKey })).status).toBe(409);
+    for (const [request, count] of [[chat, 49], [reportRequest, 50]] as const) {
+      const result = await h.post(request);
+      expect(result.status).toBe(200);
+      expect(ChatExchangeSchema.parse({ request, response: await result.json() }).response.usage.used).toBe(count);
+    }
+    const denied = await h.post({ ...chat, requestId: crypto.randomUUID(), includeSuggestions: true });
+    expect(denied.status).toBe(429);
+    expect(Number(denied.headers.get("Retry-After"))).toBeGreaterThan(0);
+    const exhausted = await denied.json();
+    expect(exhausted).toMatchObject({ status: "quota-exceeded", usage: { used: 50 } });
+    expect(exhausted).not.toHaveProperty("suggestions");
+    vi.spyOn(Date, "now").mockReturnValue(now + 60_000);
+    const legacyDenied = await h.post(legacy, "/v1/assistant");
+    expect(legacyDenied.status).toBe(429);
+    expect(await legacyDenied.json()).toMatchObject({ code: "AI_QUOTA_EXCEEDED", usage: { day: { used: 50 }, hour: { limit: null } } });
+    const greeting = await h.post(greetingRequest);
+    expect(await greeting.json()).toMatchObject({ status: "ok", usage: { used: 50, greetingsUsed: 1 } });
+    const tooSoon = await h.post({ ...greetingRequest, requestId: crypto.randomUUID() });
+    expect(tooSoon.status).toBe(429);
+    expect(tooSoon.headers.get("Retry-After")).toBe("14400");
+    expect(h.fetch).toHaveBeenCalledTimes(3);
+  });
+
+  it("delivers suggestions in the same authorized exchange without extra calls or charges", async () => {
+    const h = await harness();
+    const request = { ...chatRequest, includeSuggestions: true };
+    h.validateMemoryContexts.mockResolvedValueOnce(false);
+    await expectError(await h.post(request), 403, "UNSAFE_CONTEXT");
+    expect(h.fetch).not.toHaveBeenCalled();
+    expect((await h.usage()).used).toBe(0);
+    const { message, references } = fixtures.chatResponse;
+    h.fetch.mockResolvedValueOnce(completion({ reply: message, references, suggestions: [null, "重复", "重复"] }))
+      .mockResolvedValueOnce(completion({ reply: "你们都期待一起过周末，想先聊聊怎么安排睡前的安静时间吗？" }));
+    for (const [input, used] of [[request, 1], [{ ...reportRequest, includeSuggestions: true }, 2]] as const) {
+      const result = await h.post(input);
+      expect(result.status).toBe(200);
+      const { response } = ChatExchangeSchema.parse({ request: input, response: await result.json() });
+      expect(response.suggestions).toHaveLength(3);
+      expect(response.usage.used).toBe(used);
+      if (used === 1) expect(response).toMatchObject({ message, references });
+      else expect(response).not.toHaveProperty("proposal");
+      expect(h.fetch).toHaveBeenCalledTimes(used);
+    }
+    await expectError(await h.post(request), 409, "INVALID_REQUEST");
+    expect((await h.usage()).used).toBe(2);
+    expect(h.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(["revoked", "expired", "deleted", "reassigned"])("discards a V1 reply if access is %s during generation", async change => {
+    const h = await harness();
+    const key = crypto.randomUUID();
+    const send = () => h.post(legacy, "/v1/assistant", { "Idempotency-Key": key });
+    const summary = "我和朋友散步了。";
+    const reply = () => completion({ status: "ok", message: "你记录了一次散步。", summary, observations: [] });
+    let finish!: (value: Response) => void;
+    h.fetch.mockReturnValueOnce(new Promise<Response>(resolve => { finish = resolve; }));
+    const pending = send();
+    await vi.waitFor(() => expect(h.fetch).toHaveBeenCalledOnce());
+    if (change === "revoked") h.db.exec("UPDATE auth_sessions SET revoked_at='2026-01-02'");
+    if (change === "expired") h.db.prepare("UPDATE auth_sessions SET access_expires_at=?").run(new Date(now).toISOString());
+    if (change === "deleted") h.db.exec("DELETE FROM auth_accounts");
+    if (change === "reassigned") {
+      const other = crypto.randomUUID();
+      await signIn(h.db, other, "cave_at_" + "y".repeat(43));
+      h.db.prepare("UPDATE auth_sessions SET account_id=? WHERE account_id=?").run(other, owner);
+    }
+    finish(reply());
+    const response = await pending;
+    await expectError(response.clone(), 401, "AUTH_UNAUTHORIZED");
+    expect(await response.text()).not.toContain(summary);
+    expect(JSON.stringify(h.logger.mock.calls)).not.toContain(summary);
+    expect(h.db.prepare("SELECT 1 FROM cave_usage_events").get()).toBeUndefined();
+    expect(h.db.prepare("SELECT 1 FROM cave_usage_leases WHERE lease_id IS NOT NULL").get()).toBeUndefined();
+    if (change === "revoked") {
+      const renewed = "cave_at_" + "z".repeat(43);
+      h.db.prepare("UPDATE auth_sessions SET revoked_at=NULL, access_digest=?").run(await digestOpaqueToken(renewed));
+      const retry = () => h.post(legacy, "/v1/assistant", { "Idempotency-Key": key, authorization: `Bearer ${renewed}` });
+      h.fetch.mockResolvedValueOnce(reply());
+      expect((await retry()).status).toBe(200);
+      expect((await retry()).status).toBe(409);
+      expect((await h.store.read(owner, undefined, now)).used).toBe(1);
+      expect(h.fetch).toHaveBeenCalledTimes(2);
+    }
+  });
+
+  it("does not deliver or charge when V1 is cancelled during the final account lookup", async () => {
+    const h = await harness();
+    const controller = new AbortController();
+    h.fetch.mockImplementationOnce(async () => {
+      const lookup = D1AuthRepository.prototype.findAccountById;
+      vi.spyOn(D1AuthRepository.prototype, "findAccountById").mockImplementationOnce(async function (this: D1AuthRepository, id) {
+        controller.abort();
+        return lookup.call(this, id);
+      });
+      return completion({ status: "ok", message: "你记录了一次散步。", summary: "我和朋友散步了。", observations: [] });
+    });
+    const result = await h.post(legacy, "/v1/assistant", {}, controller.signal);
+    expect(result.status).toBe(503);
+    expect(await result.json()).toMatchObject({ status: "unavailable" });
+    expect((await h.usage()).used).toBe(0);
+  });
+
+  it("deduplicates concurrent and modified retries without storing a reply", async () => {
+    const h = await harness({ mock: true });
+    const retries = await Promise.all([h.post(chat), h.post(chat)]);
+    expect(retries.map(result => result.status).sort()).toEqual([200, 409]);
+    await expectError(await h.post({ ...chat, nickname: "合成称呼" }), 409, "INVALID_REQUEST", chat.requestId);
+    expect((await h.usage()).used).toBe(1);
+    expect(h.fetch).not.toHaveBeenCalled();
+  });
+
+  it.each(["v1", "v2"])("claims a %s request before generation, even across independent workers", async version => {
+    const h = await harness();
+    const v1 = () => h.post(legacy, "/v1/assistant", { "Idempotency-Key": chat.requestId });
+    const v2 = () => h.post(chat);
+    const send = version === "v1" ? v1 : v2;
+    let finish!: (value: Response) => void;
+    const pending = new Promise<Response>(resolve => { finish = resolve; });
+    h.fetch.mockReturnValueOnce(pending);
+    const first = send();
+    await vi.waitFor(() => expect(h.fetch).toHaveBeenCalledOnce());
+    const retries = await Promise.all([v1(), v2(), h.post({ ...chat, nickname: "改动" })]);
+    finish(completion(version === "v1"
+      ? { status: "ok", message: "你记录了一次散步。", summary: "我和朋友散步了。", observations: [] }
+      : { reply: "我们可以一起想想怎样表达自己的界限。" }));
+    expect((await first).status).toBe(200);
+    expect(h.fetch).toHaveBeenCalledOnce();
+    expect(retries.map(r => r.status)).toEqual([409, 409, 409]);
+    expect((await h.usage()).used).toBe(1);
+  });
+
+  it.each(["unavailable", "cancelled"])("permits an unchanged retry only after a %s attempt", async failure => {
+    const h = await harness();
+    const controller = new AbortController();
+    h.fetch.mockImplementationOnce(async () => {
+      if (failure === "cancelled") controller.abort();
+      return completion({ status: "unavailable", reply: "暂时不能回答。" });
+    });
+    expect((await h.post(chat, routes.chat, {}, controller.signal)).status).toBe(503);
+    expect((await h.usage()).used).toBe(0);
+    await expectError(await h.post({ ...chat, nickname: "改动" }), 409, "INVALID_REQUEST", chat.requestId);
+    expect(h.fetch).toHaveBeenCalledOnce();
+    expect((await h.post(chat)).status).toBe(200);
+    expect(h.fetch).toHaveBeenCalledTimes(2);
+    expect((await h.usage()).used).toBe(1);
+  });
+
+  it("rejects stale messages, invalid reports, private answers, oversized JSON and excess bursts", async () => {
+    const h = await harness();
+    if (reportRequest.kind !== "report") throw new Error("Expected report fixture");
+    const context = reportRequest.reportContext;
+    for (const input of [
+      { ...chat, messages: [{ ...chat.messages[0], createdAt: new Date(now - 3600_000).toISOString() }] },
+      { ...reportRequest, reportContext: { ...context, explicitConsent: false } },
+      { ...reportRequest, reportContext: { ...context, report: { ...context.report, status: "paused" } } },
+      { ...reportRequest, reportContext: { ...context, report: { ...context.report, answers: [] } } },
+      { ...greetingRequest, extractMemory: true },
+    ]) {
+      await expectError(await h.post(input), 400, "INVALID_REQUEST", input.requestId);
+    }
+    await expectError(await h.post(chat, routes.chat, { "content-length": "999999" }), 413, "INVALID_REQUEST");
+    await expectError(await h.post(chat), 429, "RATE_LIMITED", chat.requestId);
+    expect(h.fetch).not.toHaveBeenCalled();
+    expect((await h.usage()).used).toBe(0);
+  });
+
+  it("does not send memories or sync without a dedicated encryption key", async () => {
+    const h = await harness({ noKey: true });
+    await expectError(await h.post(chatRequest), 403, "UNSAFE_CONTEXT");
+    await expectError(await h.post(syncRequest, routes.memorySync), 503, "INTERNAL_ERROR");
+    expect(h.createMemoryService).not.toHaveBeenCalled();
+    expect(h.fetch).not.toHaveBeenCalled();
+  });
+
+  it("checks exact memory projections before and after generation and drops late revoked replies", async () => {
+    const h = await harness();
+    h.validateMemoryContexts.mockResolvedValueOnce(false).mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    await expectError(await h.post(chatRequest), 403, "UNSAFE_CONTEXT", chatRequest.requestId);
+    expect(h.fetch).not.toHaveBeenCalled();
+    await expectError(await h.post(chatRequest), 403, "UNSAFE_CONTEXT");
+    expect(h.validateMemoryContexts).toHaveBeenCalledWith(owner, chatRequest.memories);
+    expect(h.fetch).toHaveBeenCalledOnce();
+    expect((await h.usage()).used).toBe(0);
+    h.fetch.mockResolvedValueOnce(completion({ reply: "我理解你现在的需要。", references: fixtures.chatResponse.references }));
+    const result = await h.post(chatRequest);
+    expect(await result.json()).toMatchObject({ status: "ok", references: fixtures.chatResponse.references, usage: { used: 1 } });
+    expect(JSON.stringify(h.logger.mock.calls)).not.toContain(chatRequest.memories[0]!.summary);
+  });
+
+  it("rejects invalid references and does not bill unavailable or blocked completions", async () => {
+    const h = await harness();
+    h.fetch.mockResolvedValueOnce(completion({ reply: "可以先说出你的需要。", references: fixtures.chatResponse.references }))
+      .mockResolvedValueOnce(completion({ reply: "无法回应。", status: "blocked" }));
+    expect(await (await h.post(chat)).json()).toMatchObject({ status: "unavailable", usage: { used: 0 } });
+    expect(await (await h.post(chat)).json()).toMatchObject({ status: "blocked", usage: { used: 0 } });
+    expect((await h.usage()).used).toBe(0);
+  });
+
+  it.each([false, true])("limits authenticated sync separately to 60/min (Worker bindings: %s)", async workerLimits => {
+    const h = await harness({ mock: true, workerLimits });
+    const pull = () => h.post({ ...syncRequest, mutations: [], requestId: crypto.randomUUID() }, routes.memorySync);
+    await expectError(await h.post(syncRequest, routes.memorySync, { authorization: "" }), 401, "AUTH_UNAUTHORIZED");
+    for (let n = 1; n <= 60; n++) {
+      expect((await pull()).status, `sync #${n}`).toBe(200);
+      if (n === 30) expect(h.sync).toHaveBeenCalledTimes(30);
+    }
+    const limited = await pull();
+    await expectError(limited, 429, "RATE_LIMITED");
+    expect(limited.headers.get("Retry-After")).toBe("60");
+    expect(h.sync).toHaveBeenCalledTimes(60);
+    const other = crypto.randomUUID();
+    const otherToken = "cave_at_" + "y".repeat(43);
+    await signIn(h.db, other, otherToken);
+    h.sync.mockResolvedValueOnce({ ...syncResponse, ownerAccountId: other, changes: [], conflicts: [] });
+    expect((await h.post({ ...syncRequest, mutations: [] }, routes.memorySync, {
+      authorization: `Bearer ${otherToken}`,
+    })).status).toBe(200);
+    expect(await h.usage()).toMatchObject({ used: 0, limit: 50 });
+    for (let n = 0; n < 5; n++) {
+      expect((await h.post({ ...chat, requestId: crypto.randomUUID() })).status).toBe(200);
+    }
+    await expectError(await h.post(legacy, "/v1/assistant"), 429, "RATE_LIMITED");
+    expect(await h.usage()).toMatchObject({ used: 5, limit: 50 });
+    for (let n = 2; n < 5; n++) await h.usage();
+    await expectError(await h.gateway.request(usagePath, { headers }), 429, "RATE_LIMITED");
+    vi.spyOn(Date, "now").mockReturnValue(now + 60_000);
+    expect((await pull()).status).toBe(200);
+    expect(h.sync).toHaveBeenCalledTimes(62);
+  });
+
+  it("binds sync to the authenticated owner and request, hides failures, and charges no chat quota", async () => {
+    const h = await harness();
+    const sync = () => h.post(syncRequest, routes.memorySync);
+    const result = await sync();
+    expect(MemorySyncResponseSchema.parse(await result.json())).toEqual(syncResponse);
+    expect(h.sync).toHaveBeenCalledWith(owner, syncRequest);
+    h.sync.mockResolvedValueOnce({ ...syncResponse, changes: [], ownerAccountId: crypto.randomUUID() })
+      .mockResolvedValueOnce({ ...syncResponse, requestId: crypto.randomUUID() })
+      .mockRejectedValueOnce(new Error("synthetic-private-failure"));
+    for (let n = 0; n < 3; n++) await expectError(await sync(), 503, "INTERNAL_ERROR", syncRequest.requestId);
+    expect(h.logger).not.toHaveBeenCalled();
+    expect((await h.usage()).used).toBe(0);
+  });
+});

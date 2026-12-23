@@ -10,11 +10,12 @@ import { Screen } from "../../../core/ui/Screen";
 import { ActionRow } from "../../../core/ui/action-row";
 import { BottomSheet } from "../../../core/ui/bottom-sheet";
 import { HelpText, PageHeader } from "../../../core/ui/page-header";
-import { SelectionField } from "../../../core/ui/selection-field";
 import { TextAction } from "../../../core/ui/text-action";
-import { ROOM_QUESTIONS, ROOM_SCENARIOS, ROOM_QUESTION_IDS, mayGenerateReport, normalizeInviteToken, type Room, type RoomApi, type RoomQuestionId, type RoomReport, type RoomScenarioId } from "../domain/room";
+import { backOrHome } from "../../shell/ui/safe-navigation";
+import { ROOM_QUESTIONS, ROOM_SCENARIOS, ROOM_QUESTION_IDS, mayGenerateReport, normalizeInviteToken, type Room, type RoomApi, type RoomQuestionId, type RoomReport } from "../domain/room";
 import { ROOM_ANSWER_GUIDES } from "../domain/room-answer-guides";
-import { formatRoomReport, REPORT_ROLE_NOTE, roomReportAiDraft } from "../domain/report-text";
+import type { CaveActions, ReadyReport } from "../../cave-bridge";
+import { REPORT_ROLE_NOTE, visibleReportForDiscussion } from "../domain/report-text";
 import { RoomApiError } from "../infrastructure/room-api-client";
 
 function Feedback({ message }: { message: string | null }) {
@@ -77,13 +78,15 @@ function useRoomRead<T>(read: () => Promise<T>, reconcile?: (previous: T | null,
   return { ...state, load, update };
 }
 
+const overnight = ROOM_SCENARIOS.find(item => item.id === "first-overnight")!;
+
 export function RoomListPage() {
   const router = useRouter();
   const theme = useTheme();
   return <Screen contentSafeAreaTop>
     <View style={{ gap: theme.space.md }}>
-      <PageHeader title="房间" help={<HelpText>从一个情景开始。双人模式中，你们分别作答；原文只给本人查看，共同报告在两人完成并同意后才可生成。</HelpText>} />
-      {ROOM_SCENARIOS.map((scenario) => <ActionRow key={scenario.id} title={scenario.title} subtitle={scenario.introduction} onPress={() => router.push({ pathname: "/rooms/choose", params: { scenario: scenario.id } })} />)}
+      <PageHeader title="双人空间" onBack={() => backOrHome(router)} help={<HelpText>从一个情景开始。双人模式中，你们分别作答；原文只给本人查看，共同报告在两人完成并同意后才可生成。</HelpText>} />
+      <ActionRow title={overnight.title} subtitle={overnight.introduction} onPress={() => router.push({ pathname: "/rooms/choose", params: { scenario: overnight.id } })} />
       <Text accessibilityRole="header" style={{ ...theme.typography.cardTitle, color: theme.color.text }}>房间工具</Text>
       <View testID="room-primary-actions" style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.space.sm }}>
         <TextAction label="加入房间" onPress={() => router.push("/join")} />
@@ -103,7 +106,7 @@ export function MyRoomsPage({ api }: { api: RoomApi }) {
     : "房间状态暂时无法读取，请重试。";
   return <Screen contentSafeAreaTop>
     <View style={{ gap: theme.space.md }}>
-      <RoomHeader title="我的房间" help={<HelpText>这里只显示当前仍可打开的房间。打开可继续作答、等待对方或查看共同报告，刷新可读取最新状态。自己的房间活动与已保存回答会留在本机历史中，供授权后的 AI 成长回顾使用；终止房间不会自动清除这些本机历史。</HelpText>} />
+      <RoomHeader title="我的房间" help={<HelpText>这里只显示当前仍可打开的房间。打开可继续作答、等待对方或查看共同报告，刷新可读取最新状态。自己的房间活动与已保存回答会留在本机历史中，终止房间不会自动清除这些本机历史。</HelpText>} />
       <Button label="新建房间" onPress={() => router.push("/rooms/new")} />
       {loading && data === null ? <LoadingStatus message="正在读取房间…" /> : null}
       <Feedback message={error} />
@@ -123,16 +126,14 @@ export function RoomNewPage({ api }: { api: RoomApi }) {
   const router = useRouter();
   const theme = useTheme();
   const operation = useOperation();
-  const [scenarioId, setScenarioId] = useState<RoomScenarioId>("first-overnight");
-  const scenario = ROOM_SCENARIOS.find((item) => item.id === scenarioId)!;
   return <Screen contentSafeAreaTop>
     <View style={{ gap: theme.space.md }}>
-      <RoomHeader title="新建房间" help={<HelpText>选择一个情景创建双人房间。创建后可先独立作答，再邀请伴侣。</HelpText>} />
-      <SelectionField label="情景" value={scenarioId} options={ROOM_SCENARIOS.map((item) => ({ value: item.id, label: item.title, detail: item.introduction }))} onChange={setScenarioId} disabled={operation.busy} />
-      <Text selectable style={{ ...theme.typography.body, color: theme.color.textSecondary }}>{scenario.introduction}</Text>
+      <RoomHeader title="新建房间" help={<HelpText>创建后可先独立作答，再邀请伴侣。</HelpText>} />
+      <Text accessibilityRole="header" style={{ ...theme.typography.cardTitle, color: theme.color.text }}>{overnight.title}</Text>
+      <Text selectable style={{ ...theme.typography.body, color: theme.color.textSecondary }}>{overnight.introduction}</Text>
       <Text selectable style={{ ...theme.typography.body, color: theme.color.textSecondary }}>你的回答会逐题加密保存到云端，原文仅你能查看；双方完成并分别同意后，才能生成共同报告。不要填写不希望上传的内容。</Text>
       <Button label="同意云端保存，创建房间" loading={operation.busy} onPress={() => { void operation.run(async isCurrent => {
-        const room = await api.create(scenarioId);
+        const room = await api.create(overnight.id);
         if (!isCurrent()) return;
         router.replace({ pathname: "/rooms/[roomId]", params: { roomId: room.id } });
       }); }} />
@@ -141,7 +142,7 @@ export function RoomNewPage({ api }: { api: RoomApi }) {
   </Screen>;
 }
 
-export function RoomChoicePage({ scenarioId, onSingle, onDuo }: { scenarioId: RoomScenarioId; onSingle(): void | Promise<void>; onDuo(): void }) {
+export function RoomChoicePage({ scenarioId, onSingle, onDuo }: { scenarioId: "first-overnight"; onSingle(): void | Promise<void>; onDuo(): void }) {
   const theme = useTheme();
   const operation = useOperation();
   const scenario = ROOM_SCENARIOS.find((item) => item.id === scenarioId)!;
@@ -159,7 +160,7 @@ export function RoomChoicePage({ scenarioId, onSingle, onDuo }: { scenarioId: Ro
   </Screen>;
 }
 
-export function RoomStartPage({ api, scenarioId }: { api: RoomApi; scenarioId: RoomScenarioId }) {
+export function RoomStartPage({ api, scenarioId }: { api: RoomApi; scenarioId: "first-overnight" }) {
   const router = useRouter();
   const theme = useTheme();
   const operation = useOperation();
@@ -254,7 +255,40 @@ function ReportContent({ report }: { report: RoomReport }) {
   </View>;
 }
 
-type RoomDetailProps = { api: RoomApi; roomId: string; onExport?: (view: View) => Promise<void>; onDiscuss?: (draft: string, scenarioId: RoomScenarioId) => void; onRecord?: (text: string, roomId: string) => void };
+type RoomDetailProps = {
+  api: RoomApi;
+  roomId: string;
+  onExport?: (view: View) => Promise<void>;
+  onDiscuss?: CaveActions["discussReport"] | undefined;
+};
+
+function ReportDiscussion({ report, scenarioId, onDiscuss }: {
+  report: ReadyReport;
+  scenarioId: Room["scenarioId"];
+  onDiscuss: RoomDetailProps["onDiscuss"];
+}) {
+  const lastPress = useRef<number | null>(null);
+  const [error, setError] = useState(false);
+  const discuss = () => {
+    if (!onDiscuss) return;
+    // The bridge opens the overlay synchronously. Ignore a double tap during its transition.
+    const now = Date.now();
+    if (lastPress.current !== null && now - lastPress.current < 800) return;
+    lastPress.current = now;
+    setError(false);
+    try {
+      onDiscuss(visibleReportForDiscussion(report, scenarioId));
+    } catch {
+      lastPress.current = null;
+      setError(true);
+    }
+  };
+  return <>
+    <HelpText>点击后，私人 AI 会分析这份共同报告并向你提问，使用 1 次对话额度。不会带入你们的原始回答，对方也看不到你的聊天和记忆。</HelpText>
+    <Button label="聊一聊" disabled={!onDiscuss} onPress={discuss} />
+    {error ? <Feedback message="暂时无法打开私人 AI，请稍后重试。" /> : null}
+  </>;
+}
 
 export function RoomDetailPage(props: RoomDetailProps) {
   return <RoomDetailContent key={props.roomId} {...props} />;
@@ -279,7 +313,7 @@ function reconcileRoom(previous: RoomSnapshot | null, incoming: RoomSnapshot, fr
   return incoming;
 }
 
-function RoomDetailContent({ api, roomId, onExport, onDiscuss, onRecord }: RoomDetailProps) {
+function RoomDetailContent({ api, roomId, onExport, onDiscuss }: RoomDetailProps) {
   const theme = useTheme();
   const { data, loading, error, load, update: setRoom } = useRoomRead(
     useCallback(() => readRoom(api, roomId), [api, roomId]), reconcileRoom,
@@ -296,12 +330,14 @@ function RoomDetailContent({ api, roomId, onExport, onDiscuss, onRecord }: RoomD
   const operation = useOperation();
   const savingAnswer = operation.busy && operation.questionId !== undefined;
   const scenario = ROOM_SCENARIOS.find((item) => item.id === room?.scenarioId);
+  const report = room?.id === roomId && room.status === "reported" && room.myCompleted && room.partnerCompleted && room.reportConsent
+    ? room.report : undefined;
   return <Screen contentSafeAreaTop>
     <View style={{ gap: theme.space.md }}>
       <RoomHeader title={scenario?.title ?? "双人房间"} help={<>
         <HelpText>你们分别作答，原文只给本人查看。每题可跳过，双方完成并分别同意后才可生成共同报告。</HelpText>
-        <HelpText>房间工具可刷新状态、邀请对方或终止房间。报告下方的工具可导出图片、带入 AI 草稿或手记草稿。</HelpText>
-        <HelpText>自己的操作、已保存回答及获授权可见的报告会保留在本机房间历史中，终止房间后仍可用于成长回顾。AI 读取前需要你的授权；清除本机数据或删除账号会清除这些历史。较早房间的首次查看时间不代表原填写时间。</HelpText>
+        <HelpText>房间工具可刷新状态、邀请对方或终止房间。你可以在报告下方导出图片，也可以点「聊一聊」把共同报告带入私人 AI。</HelpText>
+        <HelpText>自己的操作、已保存回答及获授权可见的报告会保留在本机房间历史中。终止房间不会清除历史，清除本机数据或删除账号会清除这些历史。</HelpText>
       </>} />
       <Feedback message={error === null ? null : "房间暂时无法读取，请重试。"} />
       {data === "unavailable" ? <Feedback message="房间已终止或不可用，不能继续作答或生成报告。" /> : null}
@@ -313,20 +349,21 @@ function RoomDetailContent({ api, roomId, onExport, onDiscuss, onRecord }: RoomD
         {room.status === "ended" ? <Text selectable style={{ ...theme.typography.body, color: theme.color.textSecondary }}>房间已终止，不能继续作答或生成报告。</Text> : <>
           <Text accessibilityRole="header" style={{ ...theme.typography.cardTitle, color: theme.color.text }}>下一步</Text>
           <Text selectable style={{ ...theme.typography.body, color: theme.color.textSecondary }}>{
-            room.report?.status === "ready" ? "共同报告已生成，可以阅读下方报告。"
-              : room.report?.status === "insufficient" ? "信息不足时可以补充自己的回答；保存后需再次确认生成共同报告。"
-                : room.report?.status === "paused" ? "请先阅读下方报告中的暂停提示。"
+            report?.status === "ready" ? "共同报告已生成，可以阅读下方报告。"
+              : report?.status === "insufficient" ? "信息不足时可以补充自己的回答；保存后需再次确认生成共同报告。"
+                : report?.status === "paused" ? "请先阅读下方报告中的暂停提示。"
                   : !room.myCompleted ? "逐题保存你的回答，再确认是否生成共同报告。"
                     : mayGenerateReport(room) ? "双方已完成并同意，可以生成共同报告。"
                       : "你的回答已完成。等待对方完成后刷新状态。"
           }</Text>
           {room.myCompleted && !room.report && !mayGenerateReport(room) ? <Button label="刷新状态" loading={loading} onPress={() => { void load(); }} /> : null}
           {mayGenerateReport(room) ? <Button label="生成共同报告" disabled={savingAnswer} loading={operation.busy && !savingAnswer} onPress={() => { void operation.run(async () => setRoom(await api.generateReport(room.id))); }} /> : null}
-          {room.report ? <>
+          {report ? <>
             <View collapsable={false} ref={reportView} style={{ backgroundColor: theme.color.surface, gap: theme.space.md, padding: theme.space.lg }}>
-              <ReportContent report={room.report} />
+              <ReportContent report={report} />
             </View>
-            {room.report.status === "ready" ? <>
+            {report.status === "ready" ? <>
+              <ReportDiscussion report={report} scenarioId={room.scenarioId} onDiscuss={loading || error || operation.busy ? undefined : onDiscuss} />
               <TextAction ref={reportToolsTrigger} label="报告工具" onPress={() => setReportToolsOpen(true)} />
               <BottomSheet title="报告工具" visible={reportToolsOpen} onClose={() => setReportToolsOpen(false)} returnFocusRef={reportToolsTrigger}>
                 {onExport ? <>
@@ -334,9 +371,6 @@ function RoomDetailContent({ api, roomId, onExport, onDiscuss, onRecord }: RoomD
                   <TextAction label="导出报告（图片）" onPress={() => { const view = reportView.current; if (!view) return; setExportMessage(null); void onExport(view).then(() => setExportMessage("已保存到本机相册。"), () => setExportMessage("保存失败，请检查相册权限后重试。")); }} />
                   <Feedback message={exportMessage} />
                 </> : null}
-                {onDiscuss || onRecord ? <HelpText>AI 只会预填可编辑草稿，发送前需再次确认。手记会预填主文本框并在本机保留草稿；只有你点击保存才成为记录。</HelpText> : null}
-                {onDiscuss ? <TextAction label="和内界AI详细聊聊" onPress={() => { try { onDiscuss(roomReportAiDraft(room.report!), room.scenarioId); setReportToolsOpen(false); } catch { operation.setError("报告暂时无法完整带入 AI，请稍后重试。"); } }} /> : null}
-                {onRecord ? <TextAction label="记录此次沟通" onPress={() => { onRecord(formatRoomReport(room.report!), room.id); setReportToolsOpen(false); }} /> : null}
                 <Feedback message={operation.error} />
               </BottomSheet>
             </> : null}

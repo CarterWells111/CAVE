@@ -23,6 +23,7 @@ jest.mock("expo-router", () => ({
     mockRouter.replace(href);
     return null;
   },
+  useFocusEffect: (callback: () => void) => jest.requireActual("react").useEffect(callback, [callback]),
   useLocalSearchParams: () => ({}),
   useRouter: () => mockRouter
 }));
@@ -137,9 +138,9 @@ test("the production landing opens onboarding without creating an active draft",
   const journeyRuntime = runtime();
   const view = await openRoute(<WelcomeRoute />, journeyRuntime);
 
-  fireEvent.press(screen.getByText("开启旅程"));
-
-  await waitFor(() => expect(mockRouter.push).toHaveBeenCalledWith("/journey/adult-gate"));
+  expect(await screen.findByTestId("adult-gate")).toBeTruthy();
+  expect(mockRouter.push).not.toHaveBeenCalled();
+  expect(screen.queryByText("开启旅程")).toBeNull();
   expect(await journeyRuntime.drafts.loadActive()).toBeNull();
   view.unmount();
 });
@@ -212,7 +213,7 @@ test("the production final screen can finish without entering practice", async (
   fireEvent.press(screen.getByRole("button", { name: "暂时不用，完成旅程" }));
 
   await waitFor(() => expect(completeInitialJourney).toHaveBeenCalledTimes(1));
-  await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith("/cards/card:production-flow-journey"));
+  await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith("/(tabs)"));
   view.unmount();
 });
 

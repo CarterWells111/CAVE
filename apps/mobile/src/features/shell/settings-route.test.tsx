@@ -1,6 +1,4 @@
 import { fireEvent, render, screen } from "@testing-library/react-native";
-import { StyleSheet } from "react-native";
-import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import SettingsRoute from "../../../app/settings/index";
 import AccountPrivacyRoute from "../../../app/settings/account-privacy";
@@ -32,6 +30,7 @@ let mockAdultStatus: "public" | "authorized" = "public";
 const mockClearLocalSession = jest.fn(async () => undefined);
 const mockLogout = jest.fn(async () => undefined);
 let mockAuthStatus = "signedOut";
+let mockOwner: string | undefined;
 const mockSaveDisplayName = jest.fn(async () => undefined);
 const mockChooseAvatar = jest.fn(async () => undefined);
 const mockRemoveAvatar = jest.fn(async () => undefined);
@@ -48,7 +47,7 @@ let mockAccountProfile = {
 };
 
 jest.mock("../auth/runtime/AuthProvider", () => ({
-  useOptionalAuth: () => ({ status: mockAuthStatus, clearLocalSession: mockClearLocalSession, logout: mockLogout }),
+  useOptionalAuth: () => ({ status: mockAuthStatus, accountId: mockOwner, clearLocalSession: mockClearLocalSession, logout: mockLogout }),
 }));
 
 jest.mock("../account/runtime/AccountProfileProvider", () => ({
@@ -61,7 +60,7 @@ jest.mock("expo-router", () => ({
     mockRedirect(props);
     return null;
   },
-  useRouter: () => ({ back: mockBack, push: mockPush, replace: mockReplace }),
+  useRouter: () => ({ canGoBack: () => true, back: mockBack, push: mockPush, replace: mockReplace }),
 }));
 
 jest.mock("../../core/design/theme-provider", () => ({
@@ -77,6 +76,7 @@ jest.mock("../journey/runtime/JourneyRuntimeProvider", () => ({
 beforeEach(() => {
   jest.clearAllMocks();
   mockAuthStatus = "signedOut";
+  mockOwner = undefined;
   mockRuntime = null;
   mockAdultStatus = "public";
   mockAccountProfile = {
@@ -122,7 +122,9 @@ test("authorized settings navigates to the public tabs as soon as deletion succe
   mockAdultStatus = "authorized";
   render(<AccountPrivacyRoute />);
 
-  expect(await screen.findByRole("switch", { name: "保存私人记录前显示本机提示" })).toHaveProp("value", true);
+  expect(screen.queryByRole("switch")).toBeNull();
+  expect(mockGetPrivacySettings).not.toHaveBeenCalled();
+  expect(mockSetPrivacySettings).not.toHaveBeenCalled();
 
   fireEvent.press(screen.getByRole("button", { name: "删除全部本机数据" }));
   fireEvent.press(screen.getByRole("button", { name: "确认删除全部本机数据" }));
@@ -161,40 +163,52 @@ test("ready settings receives the local profile and keeps email read-only", () =
   expect(screen.getByRole("button", { name: "更改昵称" })).toBeTruthy();
 });
 
-test("the journey welcome route exposes settings before authorization", () => {
+test("the legacy welcome alias shows the adult declaration without a settings shortcut", () => {
   render(<WelcomeRoute />);
-
-  fireEvent.press(screen.getByRole("button", { name: "设置" }));
-
-  expect(mockPush).toHaveBeenCalledWith("/settings");
+  expect(screen.getByTestId("adult-gate")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "设置" })).toBeNull();
+  expect(mockPush).not.toHaveBeenCalled();
   expect(mockDeleteAllData).not.toHaveBeenCalled();
 });
 
-test("the standalone journey welcome keeps its brand content below the device top inset", () => {
-  render(
-    <SafeAreaProvider initialMetrics={{
-      frame: { height: 844, width: 390, x: 0, y: 0 },
-      insets: { bottom: 34, left: 0, right: 0, top: 47 },
-    }}>
-      <WelcomeRoute />
-    </SafeAreaProvider>,
-  );
-
-  const contentStyle = StyleSheet.flatten(
-    screen.getByTestId("journey-welcome-scroll").props.contentContainerStyle,
-  );
-  expect(contentStyle.paddingTop).toBe(47);
-  const scroll = screen.getByTestId("journey-welcome-scroll");
-  fireEvent(scroll, "layout", { nativeEvent: { layout: { height: 380, width: 320 } } });
-  fireEvent(scroll, "contentSizeChange", 320, 650);
-  expect(scroll.props.scrollEnabled).toBe(true);
-  expect(screen.getByTestId("welcome-brand-names")).toHaveStyle({ flexWrap: "wrap", justifyContent: "center" });
-});
-
-
 test("settings opens the separate privacy page without running destructive operations",()=>{
- render(<SettingsRoute/>);fireEvent.press(screen.getByRole("button",{name:"账号与隐私，账号管理、隐私设置与危险操作"}));expect(mockPush).toHaveBeenCalledWith("/settings/account-privacy");expect(mockDeleteAllData).not.toHaveBeenCalled();expect(mockLogout).not.toHaveBeenCalled();
+ render(<SettingsRoute/>);fireEvent.press(screen.getByRole("button",{name:"账号与隐私，数据保存与账号安全"}));expect(mockPush).toHaveBeenCalledWith("/settings/account-privacy");expect(mockDeleteAllData).not.toHaveBeenCalled();expect(mockLogout).not.toHaveBeenCalled();
 });
-test("offline account can cancel logout or open existing deletion verification",async()=>{
- mockAuthStatus="offline";render(<AccountPrivacyRoute/>);fireEvent.press(screen.getByRole("button",{name:"退出登录"}));fireEvent.press(screen.getByRole("button",{name:"取消退出"}));expect(mockLogout).not.toHaveBeenCalled();fireEvent.press(screen.getByRole("button",{name:"删除账号"}));expect(mockPush).toHaveBeenCalledWith("/auth/delete-account");
+test("offline account can cancel logout in settings or open deletion verification from privacy", () => {
+  mockAuthStatus = "offline";
+  const view = render(<SettingsRoute />);
+  fireEvent.press(screen.getByRole("button", { name: "退出登录" }));
+  fireEvent.press(screen.getByRole("button", { name: "取消退出" }));
+  expect(mockLogout).not.toHaveBeenCalled();
+  expect(screen.queryByRole("button", { name: "删除账号" })).toBeNull();
+  view.unmount();
+  render(<AccountPrivacyRoute />);
+  expect(screen.queryByRole("button", { name: "退出登录" })).toBeNull();
+  fireEvent.press(screen.getByRole("button", { name: "删除账号" }));
+  expect(mockPush).toHaveBeenCalledWith("/auth/delete-account");
+});
+
+test("account entry resets an unsaved nickname and a previous logout confirmation", () => {
+  mockAuthStatus = "signedIn";
+  mockOwner = "synthetic-a";
+  mockAccountProfile = { ...mockAccountProfile, status: "ready", profile: { displayName: "原昵称" } };
+  const view = render(<SettingsRoute />);
+  fireEvent.press(screen.getByRole("button", { name: "更改昵称" }));
+  fireEvent.changeText(screen.getByLabelText("昵称"), "未保存的草稿");
+  mockOwner = "synthetic-b";
+  mockAccountProfile = { ...mockAccountProfile, profile: { displayName: "新昵称" } };
+  view.rerender(<SettingsRoute />);
+  expect(screen.queryByLabelText("昵称")).toBeNull();
+  expect(screen.getByText("新昵称")).toBeTruthy();
+  fireEvent.press(screen.getByRole("button", { name: "退出登录" }));
+  expect(screen.getByRole("button", { name: "确认退出登录" })).toBeTruthy();
+  mockOwner = undefined;
+  mockAuthStatus = "signedOut";
+  view.rerender(<SettingsRoute />);
+  expect(screen.queryByRole("button", { name: "确认退出登录" })).toBeNull();
+  mockOwner = "synthetic-b";
+  mockAuthStatus = "signedIn";
+  view.rerender(<SettingsRoute />);
+  expect(screen.queryByRole("button", { name: "确认退出登录" })).toBeNull();
+  expect(mockLogout).not.toHaveBeenCalled();
 });

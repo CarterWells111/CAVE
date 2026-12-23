@@ -7,6 +7,7 @@ import {
   contentHorizontalPadding,
   safeContentEdgePadding,
   Screen,
+  ScreenBottomClearance,
   type ScreenProps,
   useScreenScroll,
 } from "./Screen";
@@ -36,6 +37,18 @@ function ScrollToTargetAction({ target }: { target: View }) {
 }
 
 describe("Screen", () => {
+  it("can scroll the final action above a launcher and the bottom safe area", () => {
+    render(<SafeAreaProvider initialMetrics={{
+      frame: { height: 844, width: 390, x: 0, y: 0 },
+      insets: { bottom: 34, left: 0, right: 0, top: 47 },
+    }}>
+      <ScreenBottomClearance.Provider value={88}>
+        <Screen testID="floating" contentSafeAreaTop><Text>聊一聊</Text></Screen>
+      </ScreenBottomClearance.Provider>
+    </SafeAreaProvider>);
+    expect(StyleSheet.flatten(screen.getByTestId("floating").props.contentContainerStyle).paddingBottom).toBe(122);
+  });
+
   it("provides a responsive vertical scrolling content container", () => {
     render(
       <Screen testID="screen">

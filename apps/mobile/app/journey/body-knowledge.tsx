@@ -13,7 +13,7 @@ export default function BodyKnowledgeRoute() {
     <JourneyRouteScreen pageId="body-knowledge">
       {({ controller, goTo, runAndRefresh, snapshot }) => (
         <BodyKnowledgePage
-          addressPreference={snapshot?.addressPreference ?? "你"}
+          addressPreference={snapshot?.addressPreference}
           cards={catalog.knowledge}
           definition={catalog.uiCopy.bodyKnowledgeDefinition}
           diagramSource={medicalDiagram}

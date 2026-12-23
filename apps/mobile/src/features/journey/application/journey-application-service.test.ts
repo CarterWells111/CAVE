@@ -36,7 +36,7 @@ test("creates and persists a draft when the adult declaration is confirmed first
   expect(repo.saveActive).toHaveBeenCalledTimes(1);
 });
 
-test("updates and persists an existing draft when the adult declaration is confirmed", async () => {
+test("reconfirming adulthood keeps a previously read declaration and the saved progress", async () => {
   const existing = {
     ...createJourneyDraft({ id: "journey-existing", now: "earlier" }),
     addressPreference: "妳" as const,
@@ -53,8 +53,8 @@ test("updates and persists an existing draft when the adult declaration is confi
     id: "journey-existing",
     addressPreference: "妳",
     ageConfirmed: true,
-    prefaceRead: false,
-    currentPage: "body-knowledge",
+    prefaceRead: true,
+    currentPage: "overnight",
     updatedAt: "2026-08-27T08:00:00.000Z",
   });
   expect(repo.saveActive).toHaveBeenCalledTimes(1);

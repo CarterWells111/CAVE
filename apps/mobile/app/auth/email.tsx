@@ -1,56 +1,65 @@
-import { useLocalSearchParams, useRouter } from "expo-router";
-import { useEffect, useRef } from "react";
+import { useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
+import { useCallback, useRef } from "react";
 import { useOptionalAccountPreferences } from "../../src/features/account/runtime/AccountPreferencesProvider";
 
 import { useAuth } from "../../src/features/auth/runtime/AuthProvider";
 import { EmailAuthScreen } from "../../src/features/auth/ui/EmailAuthScreen";
 import { useAdultDeclaration } from "../../src/features/journey/runtime/JourneyRuntimeProvider";
-import { backOrHome, journalReturnDestination } from "../../src/features/shell/ui/safe-navigation";
+import { PreferenceActivationError } from "../../src/features/shell/ui/PreferenceActivationError";
+import { backOrHome, loginReturnDestination } from "../../src/features/shell/ui/safe-navigation";
 import { onboardingHref, resolveJourneyEntry } from "../../src/features/shell/application/journey-entry";
-import { roomReturnPath } from "../../src/features/rooms/application/room-return-path";
-import type { Href } from "expo-router";
 
 export default function EmailAuthRoute() {
   const router = useRouter();
+  const navigation = useNavigation();
   const { returnTo, entry: requestedEntry } = useLocalSearchParams<{ returnTo?: string; entry?: string }>();
   const entry = resolveJourneyEntry(requestedEntry);
   const auth = useAuth();
   const preferences = useOptionalAccountPreferences();
   const adult = useAdultDeclaration();
   const returned = useRef(false);
-  useEffect(() => {
+  const destination = loginReturnDestination(returnTo);
+  const onboarding = returnTo === "/journey/adult-gate" || returnTo === "/journey/preface" || returnTo === "/journey/welcome";
+  const requiresPreferences = onboarding || (destination !== null && destination !== "/(tabs)/profile");
+  const focused = useRef(false);
+  useFocusEffect(useCallback(() => {
+    focused.current = true;
+    return () => { focused.current = false; };
+  }, []));
+  useFocusEffect(useCallback(() => {
     if (returned.current || auth.status !== "signedIn") return;
-    const roomPath = roomReturnPath(returnTo);
-    if (roomPath) {
-      returned.current = true;
-      router.replace(roomPath as Href);
-      return;
+    // A direct visit without a return request is also used for account management.
+    if (returnTo === undefined) return;
+    if (requiresPreferences) {
+      // Do not start a second declaration during the switch from guest to account.
+      if (!preferences?.ready || preferences.syncStatus === "pending" || preferences.syncStatus === "syncing") return;
+      if (preferences.preferences.ageConfirmed && adult.status !== "authorized") return;
     }
-    if (returnTo === "/(tabs)/profile" || returnTo === "/(tabs)/journal" || returnTo === "/(tabs)/ai" || returnTo === "/growth") {
-      returned.current = true;
-      router.replace(returnTo);
-      return;
-    }
-    if (preferences === null || !preferences.ready) return;
-    if (returnTo !== "/journey/adult-gate" && returnTo !== "/journey/preface") return;
-    if (preferences.syncStatus === "pending" || preferences.syncStatus === "syncing") return;
-    if (preferences.preferences.ageConfirmed && adult.status !== "authorized") return;
     returned.current = true;
-    router.replace(preferences.preferences.ageConfirmed && (entry === "journal" || entry === "ai")
-      ? entry === "journal" ? "/(tabs)/journal" : "/(tabs)/ai"
-      : onboardingHref(preferences.preferences.ageConfirmed ? "/journey/preface" : "/journey/adult-gate", entry));
-  }, [adult.status, auth.status, entry, preferences, returnTo, router]);
+    // Replacing the auth stack with a second profile would require two back
+    // presses. Only pop when that exact screen is immediately underneath.
+    if (destination === "/(tabs)/profile" && navigation.getState()?.index === 0) {
+      const root = navigation.getParent()?.getState();
+      const previous = root?.routes[root.index - 1];
+      const tabs = previous?.name === "(tabs)" ? previous.state : undefined;
+      if (tabs?.index !== undefined && tabs.routes[tabs.index]?.name === "profile") {
+        router.back();
+        return;
+      }
+    }
+    router.replace(onboarding ? onboardingHref("/journey/adult-gate", entry) : destination ?? "/(tabs)/profile");
+  }, [adult.status, auth.status, destination, entry, navigation, onboarding, preferences, requiresPreferences, returnTo, router]));
   const completeLogin = () => {
-    if (returned.current || roomReturnPath(returnTo) || returnTo === "/(tabs)/profile" || returnTo === "/(tabs)/journal" || returnTo === "/(tabs)/ai" || returnTo === "/growth" || returnTo === "/journey/adult-gate" || returnTo === "/journey/preface") return;
+    if (!focused.current || returned.current || onboarding || destination) return;
     returned.current = true;
-    router.replace(journalReturnDestination(returnTo) ?? "/(tabs)/profile");
+    router.replace("/(tabs)/profile");
   };
+  if (auth.status === "signedIn" && requiresPreferences && preferences?.error && !preferences.ready) {
+    return <PreferenceActivationError onRetry={preferences.retry} />;
+  }
   return <EmailAuthScreen
-    adultAuthorized={adult.status === "authorized"}
-    onAdultGate={() => router.push(onboardingHref("/journey/adult-gate", entry))}
-    onBack={() => backOrHome(router)}
-    onDeleteAccount={() => router.push("/auth/delete-account")}
-    onLogout={async () => { await auth.logout(); router.replace("/settings"); }}
+    onBack={() => { returned.current = true; backOrHome(router); }}
+    onSettings={() => router.replace("/settings")}
     onRequestEmail={auth.requestEmailChallenge}
     onPasswordLogin={async (email, password) => { await auth.loginWithPassword(email, password); completeLogin(); }}
     onRegister={async (challengeId, code, email, password) => { await auth.registerEmailAccount(challengeId, code, email, password); completeLogin(); }}

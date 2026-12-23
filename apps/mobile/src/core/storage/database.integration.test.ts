@@ -185,3 +185,27 @@ test("schema16 upgrades legacy files without fabricating room events and rolls b
   expect(await reopened.getFirstAsync("PRAGMA user_version")).toEqual({ user_version: CURRENT_SCHEMA_VERSION });
   expect(await reopened.getAllAsync("SELECT * FROM room_history")).toEqual([]);
 });
+
+test("v17 retries an interrupted upgrade without copying or changing existing private data", async () => {
+  const h = harness("v12");
+  h.setFault((operation, sql) => {
+    if (operation === "exec-after" && sql.includes("CREATE TABLE IF NOT EXISTS memory_sync_state")) {
+      throw new Error("synthetic-v17-interruption");
+    }
+  });
+  await expect(h.manager().initialize()).rejects.toThrow("synthetic-v17-interruption");
+  const legacy = h.openRaw();
+  expect(legacy.prepare("PRAGMA user_version").get()).toEqual({ user_version: 16 });
+  legacy.exec(`
+    INSERT INTO assistant_conversations VALUES ('owner', 'conversation', '{}', 1);
+    INSERT INTO room_history VALUES ('owner','event','2026-01-01','{}');
+  `);
+  h.closeRaw(legacy);
+  const before = snapshot(h);
+  expect(before.memory_sync_state).toBeUndefined();
+  h.setFault();
+  const manager = h.manager();
+  await manager.initialize();
+  await manager.close();
+  expect(snapshot(h)).toEqual({ ...before, memory_sync_state: [] });
+});

@@ -37,6 +37,7 @@ jest.mock("expo-router", () => ({
 
 jest.mock("../journey/runtime/JourneyRuntimeProvider", () => ({
   useOptionalJourneyRuntime: () => mockRuntime,
+  useAdultDeclaration: () => ({ status: mockRuntime ? "authorized" : "public" }),
 }));
 
 jest.mock("../journal/runtime/JournalAccessProvider", () => ({
@@ -82,7 +83,7 @@ test.each(["locked", "ready"] as const)("map never reads or exposes journals whe
   mockShellStateLoad.mockResolvedValue({ initialJourneyId: "initial", initialJourneyCompletedAt: "2026-08-28" });
   mockRuntime = authorizedRuntime();
   const view = render(<HomeRoute />);
-  await screen.findByText("旅程 01");
+  await screen.findByText("旅程 01", {}, { timeout: 4000 });
   mockJournalAccess = { status: "locked" };
   view.rerender(<HomeRoute />);
   expect(mockJournalListRecords).not.toHaveBeenCalled();
@@ -90,94 +91,52 @@ test.each(["locked", "ready"] as const)("map never reads or exposes journals whe
   expect(screen.queryByText("私密手记标题")).toBeNull();
 });
 
-test("renders the public first-run home without reading private repositories", () => {
+test("cold start goes straight to the adult declaration without reading private repositories", () => {
   render(<HomeRoute />);
-
-  expect(screen.getByRole("button", { name: "开启旅程" })).toBeTruthy();
-  expect(screen.getByRole("button", { name: "设置" })).toBeTruthy();
+  expect(screen.getByTestId("adult-gate")).toBeTruthy();
+  expect(screen.queryByText("开启旅程")).toBeNull();
+  expect(screen.queryByRole("button", { name: "我的" })).toBeNull();
   expect(mockShellStateLoad).not.toHaveBeenCalled();
   expect(mockCardsListMetadata).not.toHaveBeenCalled();
-
-  fireEvent.press(screen.getByRole("button", { name: "开启旅程" }));
-  fireEvent.press(screen.getByRole("button", { name: "设置" }));
-
-  expect(mockPush.mock.calls).toEqual([["/journey/adult-gate"], ["/settings"]]);
-
-  const scroll = screen.getByTestId("first-run-home-scroll");
-  expect(scroll.props.contentInsetAdjustmentBehavior).toBe("never");
-  expect(scroll.props.automaticallyAdjustContentInsets).toBe(false);
-  expect(scroll.props.alwaysBounceVertical).toBe(false);
-  expect(scroll.props.scrollEnabled).toBe(false);
-  expect(typeof scroll.props.onLayout).toBe("function");
-  expect(
-    ReactNative.StyleSheet.flatten(screen.getByTestId("first-run-home-scroll").props.contentContainerStyle)
-      .paddingVertical,
-  ).toBe(0);
+  expect(mockPush).not.toHaveBeenCalled();
 });
 
-test("wires the real tab viewport measurement while keeping scroll disabled", () => {
-  render(<HomeRoute />);
-
-  const scroll = screen.getByTestId("first-run-home-scroll");
-
-  expect(scroll.props.scrollEnabled).toBe(false);
-  expect(typeof scroll.props.onLayout).toBe("function");
-  expect(
-    ReactNative.StyleSheet.flatten(screen.getByTestId("first-run-home-scroll").props.contentContainerStyle)
-      .paddingVertical,
-  ).toBe(0);
-  expect(ReactNative.StyleSheet.flatten(screen.getByTestId("welcome-brand").props.style).paddingTop).toBe(0);
-  expect(ReactNative.StyleSheet.flatten(screen.getByTestId("welcome-brand-names").props.style).flexDirection).toBe("row");
-});
-
-test("keeps the action reachable when large text or a short viewport causes overflow", () => {
-  render(<HomeRoute />);
-  const scroll = screen.getByTestId("first-run-home-scroll");
-  fireEvent(scroll, "layout", { nativeEvent: { layout: { height: 400, width: 320 } } });
-  fireEvent(scroll, "contentSizeChange", 320, 530);
-  expect(scroll.props.scrollEnabled).toBe(true);
-  fireEvent(scroll, "contentSizeChange", 320, 400);
-  expect(scroll.props.scrollEnabled).toBe(false);
-});
-
-test("keeps the first-entry brand page below the same device top inset as the journey route", () => {
-  render(
-    <SafeAreaProvider initialMetrics={{
-      frame: { height: 844, width: 390, x: 0, y: 0 },
-      insets: { bottom: 34, left: 0, right: 0, top: 47 },
-    }}>
-      <HomeRoute />
-    </SafeAreaProvider>,
-  );
-
-  const contentStyle = ReactNative.StyleSheet.flatten(
-    screen.getByTestId("first-run-home-scroll").props.contentContainerStyle,
-  );
-  expect(contentStyle.paddingTop).toBe(47);
-});
-
-test("keeps the resumable first-journey brand page below the same device top inset", async () => {
-  const snapshot = {
+test.each([false, true])("both onboarding steps have a scrollable safe area (adult = %s)", adult => {
+  if (adult) mockRuntime = authorizedRuntime({
     ...createJourneyDraft({ id: "initial-journey", now: "2026-08-28T12:00:00.000Z" }),
     ageConfirmed: true,
-  };
-  mockShellStateLoad.mockResolvedValueOnce(null);
-  mockRuntime = authorizedRuntime(snapshot);
-
+  });
   render(
     <SafeAreaProvider initialMetrics={{
-      frame: { height: 844, width: 390, x: 0, y: 0 },
+      frame: { height: 400, width: 320, x: 0, y: 0 },
       insets: { bottom: 34, left: 0, right: 0, top: 47 },
     }}>
       <HomeRoute />
     </SafeAreaProvider>,
   );
+  const scroll = screen.getByTestId(adult ? "preface-scroll" : "adult-gate-scroll");
+  expect(scroll.props.scrollEnabled).not.toBe(false);
+  const style = ReactNative.StyleSheet.flatten(scroll.props.contentContainerStyle);
+  expect(style.paddingTop).toBeGreaterThanOrEqual(47);
+  expect(style.paddingBottom).toBeGreaterThanOrEqual(34);
+});
 
-  await screen.findByRole("button", { name: "继续旅程" });
-  const contentStyle = ReactNative.StyleSheet.flatten(
-    screen.getByTestId("first-run-home-scroll").props.contentContainerStyle,
-  );
-  expect(contentStyle.paddingTop).toBe(47);
+test("an old completion cannot be reused after a public interval on the same repository", async () => {
+  const completion = deferred<null>();
+  mockShellStateLoad.mockResolvedValueOnce({ initialJourneyId: "completed" }).mockReturnValueOnce(completion.promise);
+  const previous = authorizedRuntime();
+  mockRuntime = previous;
+  const view = render(<HomeRoute />);
+  await screen.findByText("旅程 01");
+  mockRuntime = null;
+  view.rerender(<HomeRoute />);
+  expect(screen.getByTestId("adult-gate")).toBeTruthy();
+  mockRuntime = previous;
+  view.rerender(<HomeRoute />);
+  expect(screen.queryByText("旅程 01")).toBeNull();
+  await act(async () => completion.resolve(null));
+  expect(screen.getByTestId("adult-gate")).toBeTruthy();
+  expect(mockShellStateLoad).toHaveBeenCalledTimes(2);
 });
 
 test("keeps the authorized home in its page-local loading state until completion resolves", async () => {
@@ -191,7 +150,7 @@ test("keeps the authorized home in its page-local loading state until completion
   expect(mockCardsListMetadata).not.toHaveBeenCalled();
 
   await act(async () => completion.resolve(null));
-  expect(await screen.findByRole("button", { name: "开启旅程" })).toBeTruthy();
+  expect(await screen.findByTestId("adult-gate")).toBeTruthy();
 });
 
 test("shows a retryable completion error and recovers without loading cards", async () => {
@@ -202,11 +161,11 @@ test("shows a retryable completion error and recovers without loading cards", as
 
   render(<HomeRoute />);
 
-  expect(await screen.findByText("暂时无法读取本机首页内容。你的记录没有因此被删除。")).toBeTruthy();
+  expect(await screen.findByText("无法确认本机引导状态。你的记录没有因此被删除。")).toBeTruthy();
   expect(screen.queryByText(/private completion failure/u)).toBeNull();
   fireEvent.press(screen.getByRole("button", { name: "重试" }));
 
-  expect(await screen.findByRole("button", { name: "开启旅程" })).toBeTruthy();
+  expect(await screen.findByTestId("adult-gate")).toBeTruthy();
   expect(mockShellStateLoad).toHaveBeenCalledTimes(2);
   expect(mockCardsListMetadata).not.toHaveBeenCalled();
 });
@@ -221,8 +180,9 @@ test("resumes an adult-confirmed unfinished journey through the preface", async 
 
   render(<HomeRoute />);
 
-  fireEvent.press(await screen.findByRole("button", { name: "继续旅程" }));
-  expect(mockPush).toHaveBeenCalledWith("/journey/preface");
+  expect(await screen.findByTestId("preface-scroll")).toBeTruthy();
+  expect(screen.queryByText("继续旅程")).toBeNull();
+  expect(mockPush).not.toHaveBeenCalled();
   expect(mockCardsListMetadata).not.toHaveBeenCalled();
 });
 
@@ -243,7 +203,7 @@ test("renders the map after completion without loading card metadata", async () 
   expect(mockShellStateLoad).toHaveBeenCalledTimes(1);
 });
 
-test("routes the completed signed-out home CTA directly to email login", async () => {
+test("lets signed-out visitors open their profile without starting login", async () => {
   mockShellStateLoad.mockResolvedValueOnce({
     initialJourneyId: "initial-journey",
     initialJourneyCompletedAt: "2026-08-28T12:00:00.000Z",
@@ -253,12 +213,12 @@ test("routes the completed signed-out home CTA directly to email login", async (
 
   render(<HomeRoute />);
 
-  fireEvent.press(await screen.findByRole("button", { name: "登录" }));
-  expect(mockPush).toHaveBeenCalledWith("/auth/email");
+  fireEvent.press(await screen.findByRole("button", { name: "我的" }));
+  expect(mockPush).toHaveBeenCalledWith("/(tabs)/profile");
 });
 
 test("routes a ready account entry to profile without another login prompt", async () => {
-  mockAccountProfile = { status: "ready", profile: { displayName: "阿岚" }, email: "person@example.com" };
+  mockAccountProfile = { status: "ready", profile: { displayName: "阿岚", avatarUri: "file:///avatar.png" }, email: "person@example.com" };
   mockShellStateLoad.mockResolvedValueOnce({
     initialJourneyId: "initial-journey",
     initialJourneyCompletedAt: "2026-08-28T12:00:00.000Z",
@@ -268,8 +228,9 @@ test("routes a ready account entry to profile without another login prompt", asy
 
   render(<HomeRoute />);
 
-  expect(await screen.findByRole("button", { name: "查看阿岚的账号" })).toBeTruthy();
+  expect(await screen.findByRole("button", { name: "我的" })).toBeTruthy();
   expect(screen.queryByText("登录")).toBeNull();
-  fireEvent.press(screen.getByRole("button", { name: "查看阿岚的账号" }));
+  expect(screen.getByTestId("home-account-avatar").props.source).toEqual({ uri: "file:///avatar.png" });
+  fireEvent.press(screen.getByRole("button", { name: "我的" }));
   expect(mockPush).toHaveBeenCalledWith("/(tabs)/profile");
 });

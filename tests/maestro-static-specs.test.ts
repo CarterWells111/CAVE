@@ -30,7 +30,22 @@ describe("Maestro release selectors", () => {
   it("uses current onboarding, return actions, and an existing deep-link route", () => {
     const flow = read(".maestro/core-flow.yaml");
     for (const stale of ["我已满 18 岁，开始探索", "先跳过", "继续看看我的在意", "记录这个感受，继续", "这次没有"]) expect(flow).not.toContain(stale);
-    for (const current of ["我已年满 18 岁，继续", "我已了解，开始旅程", "进入行为地图", "返回练习入口"]) expect(flow).toContain(current);
+    for (const current of ["我已年满 18 岁", "跳到声明", "我已了解", "体验第一次过夜", "一个人探索", "进入行为地图", "返回练习入口"]) {
+      expect(flow).toContain(`tapOn: "${current}"`);
+    }
+    expect(flow).not.toContain('tapOn: "开启旅程"');
+    expect(flow).toContain('assertVisible: "我未满 18 岁"');
+    const gate = flow.indexOf('tapOn: "我已年满 18 岁"');
+    const skip = flow.indexOf('tapOn: "跳到声明"');
+    const notice = flow.indexOf('visible: "内界声明"');
+    const blocked = flow.indexOf('assertNotVisible: "选择一段旅程"');
+    const accept = flow.indexOf('tapOn: "我已了解"');
+    expect(skip).toBeGreaterThan(gate);
+    expect(notice).toBeGreaterThan(skip);
+    expect(blocked).toBeGreaterThan(notice);
+    expect(accept).toBeGreaterThan(blocked);
+    expect(flow.indexOf('assertVisible: "选择一段旅程"')).toBeGreaterThan(accept);
+    expect(flow.slice(gate, accept)).not.toMatch(/tapOn: "(?:这样称呼我|你｜|妳｜)/u);
     expect(read(".maestro/back-edit.yaml")).not.toContain("返回上一页");
     expect(read(".maestro/deep-links.yaml")).toContain("cave:///journey/body-knowledge");
     expect(read("apps/mobile/app/journey/body-knowledge.tsx")).toContain("JourneyRouteScreen");
@@ -44,36 +59,62 @@ describe("Maestro release selectors", () => {
     }
   });
 
-  it("opens retained journey reviews through the growth summary without clearing signed-in setup", () => {
+  it("returns from the journey and reaches the profile without clearing signed-in setup", () => {
     const profile = read("apps/mobile/src/features/shell/ui/ProfileScreen.tsx");
-    const records = read("apps/mobile/src/features/growth/growth-records.ts");
-    expect(profile).toContain('accessibilityLabel="打开关键事件与阶段回顾"');
-    expect(records).toContain('title: "完成旅程回顾"');
+    expect(profile).not.toContain("打开关键事件与阶段回顾");
+    expect(read("apps/mobile/src/features/shell/ui/HomeScreen.tsx")).toContain('accessibilityLabel="我的"');
     for (const path of [".maestro/back-edit.yaml", ".maestro/restart-recovery.yaml"]) {
       const flow = read(path);
-      expect(flow).toContain('tapOn: "打开关键事件与阶段回顾"');
-      expect(flow).toContain('text: "完成旅程回顾.*"');
-      expect(flow).toContain('assertVisible: "回顾区间.*"');
+      expect(flow).toContain('tapOn: "我的"');
+      for (const label of ["记忆卡片", "双人空间"]) {
+        expect(profile).toContain(`title="${label}"`);
+        expect(flow).toContain(`assertVisible: "${label}"`);
+      }
+      expect(flow).toContain('assertNotVisible: "打开关键事件与阶段回顾"');
+      expect(flow).toMatch(/tapOn: "返回"\s+- assertVisible: "选择一段旅程"/);
       expect(flow).toContain("sign in to a dedicated synthetic test account");
       expect(flow).not.toContain("clearState: true");
       expect(flow).not.toContain("runFlow: core-flow.yaml");
       expect(flow).not.toContain("profile-review-open");
     }
+    const back = read(".maestro/back-edit.yaml");
+    expect(back).toContain('tapOn: "返回上一步"');
+    expect(back).toContain('tapOn: "暂时不用，完成旅程"');
+    expect(read(".maestro/restart-recovery.yaml")).toMatch(/stopApp\s+- launchApp[\s\S]*visible: "选择一段旅程"/);
+    for (const label of ["我已年满 18 岁", "跳到声明", "内界声明"]) {
+      expect(read(".maestro/restart-recovery.yaml")).toContain(`assertNotVisible: "${label}"`);
+    }
   });
 
-  it("locks the five-page completion flow and practice handoff to the four-tab main shell", () => {
+  it("checks cold and warm retired links against the journey map, including after restart", () => {
+    const links = read(".maestro/deep-links.yaml");
+    for (const target of ["journal/p0-record-does-not-exist", "journal/p0-record-does-not-exist/edit", "cards/synthetic-card", "reviews/synthetic-review", "growth"]) {
+      const link = `openLink: "cave:///${target}"`;
+      expect(links).toContain(link);
+      expect(links.split(link)[1]?.split("openLink:")[0]).toContain('"选择一段旅程"');
+    }
+    const restart = read(".maestro/journal-restart.yaml");
+    const stages = restart.split("- stopApp");
+    expect(stages).toHaveLength(2);
+    for (const stage of stages) {
+      expect(stage).toContain('openLink: "cave:///journal/synthetic-record"');
+      expect(stage).toContain('visible: "选择一段旅程"');
+      expect(stage).toContain('assertNotVisible: "内界手记"');
+    }
+    expect(read("apps/mobile/src/features/shell/ui/RetiredRoute.tsx")).toContain('<Redirect href="/(tabs)"');
+  });
+
+  it("keeps the five-page completion flow and practice handoff without bottom tabs", () => {
     const flow = read(".maestro/core-flow.yaml");
-    const nav = read("apps/mobile/src/features/shell/ui/LongTermTabBar.tsx");
-    const destinations = read("apps/mobile/src/features/shell/ui/long-term-navigation.ts");
     const shell = read("apps/mobile/src/features/journey/ui/JourneyScreenShell.tsx");
 
-    expect(nav).toContain("MAIN_TAB_DESTINATIONS");
-    for (const label of ["旅程", "AI", "练习", "内界手记", "我的"]) {
-      expect(destinations).toContain(`label: "${label}"`);
+    for (const group of ["(tabs)", "journey", "explore"]) {
+      const layout = read(`apps/mobile/app/${group}/_layout.tsx`);
+      expect(layout).not.toMatch(/<Tabs\b|LongTermTabBar|JourneyLongTermNav|LongTermBottomNav/);
     }
-    for (const label of ["旅程", "内界手记", "AI", "我的"]) {
-      expect(flow).toContain(`"${label}"`);
-    }
+    expect(flow).toContain('assertNotVisible: "旅程工具"');
+    expect(flow).toContain('assertNotVisible: "内界手记"');
+    expect(flow).toContain('tapOn: "我的"');
     expect(flow).not.toContain('- assertVisible: "回顾"');
     for (const title of [
       "过夜期待与在意",
@@ -98,7 +139,10 @@ describe("Maestro release selectors", () => {
     expect(flow).toContain("external 07B");
     expect(flow).toContain("name: Local delete-all clears release state");
     expect(settings).toContain("账号与隐私");
+    expect(flow).toContain('tapOn: "账号与隐私.*"');
     expect(flow.indexOf('tapOn: "账号与隐私.*"')).toBeLessThan(flow.indexOf('tapOn: "删除全部本机数据"'));
+    expect(flow).toMatch(/assertVisible: "我已年满 18 岁"[\s\S]*stopApp\s+- launchApp[\s\S]*visible: "我已年满 18 岁"/);
+    expect(flow).toContain('assertNotVisible: "开启旅程"');
     for (const label of ["删除全部本机数据", "确认删除全部本机数据", "本机数据已删除。"]) {
       expect(privacy).toContain(label);
       expect(flow).toContain(label);
