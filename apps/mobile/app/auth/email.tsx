@@ -5,10 +5,8 @@ import { useOptionalAccountPreferences } from "../../src/features/account/runtim
 import { useAuth } from "../../src/features/auth/runtime/AuthProvider";
 import { EmailAuthScreen } from "../../src/features/auth/ui/EmailAuthScreen";
 import { useAdultDeclaration } from "../../src/features/journey/runtime/JourneyRuntimeProvider";
-import { backOrHome, journalReturnDestination } from "../../src/features/shell/ui/safe-navigation";
-import { onboardingHref, resolveJourneyEntry } from "../../src/features/shell/application/journey-entry";
-import { roomReturnPath } from "../../src/features/rooms/application/room-return-path";
-import type { Href } from "expo-router";
+import { backOrHome, loginReturnDestination } from "../../src/features/shell/ui/safe-navigation";
+import { onboardingHref, protectedDestination, resolveJourneyEntry } from "../../src/features/shell/application/journey-entry";
 
 export default function EmailAuthRoute() {
   const router = useRouter();
@@ -18,37 +16,34 @@ export default function EmailAuthRoute() {
   const preferences = useOptionalAccountPreferences();
   const adult = useAdultDeclaration();
   const returned = useRef(false);
+  const destination = loginReturnDestination(returnTo);
+  const onboarding = returnTo === "/journey/adult-gate" || returnTo === "/journey/preface";
   useEffect(() => {
     if (returned.current || auth.status !== "signedIn") return;
-    const roomPath = roomReturnPath(returnTo);
-    if (roomPath) {
+    if (!onboarding) {
+      // Without a return request this page doubles as account management.
+      if (returnTo === undefined) return;
       returned.current = true;
-      router.replace(roomPath as Href);
-      return;
-    }
-    if (returnTo === "/(tabs)/profile" || returnTo === "/(tabs)/journal" || returnTo === "/(tabs)/ai" || returnTo === "/growth") {
-      returned.current = true;
-      router.replace(returnTo);
+      router.replace(destination ?? "/(tabs)/profile");
       return;
     }
     if (preferences === null || !preferences.ready) return;
-    if (returnTo !== "/journey/adult-gate" && returnTo !== "/journey/preface") return;
     if (preferences.syncStatus === "pending" || preferences.syncStatus === "syncing") return;
     if (preferences.preferences.ageConfirmed && adult.status !== "authorized") return;
     returned.current = true;
-    router.replace(preferences.preferences.ageConfirmed && (entry === "journal" || entry === "ai")
-      ? entry === "journal" ? "/(tabs)/journal" : "/(tabs)/ai"
-      : onboardingHref(preferences.preferences.ageConfirmed ? "/journey/preface" : "/journey/adult-gate", entry));
-  }, [adult.status, auth.status, entry, preferences, returnTo, router]);
+    router.replace(preferences.preferences.ageConfirmed
+      ? protectedDestination(entry) ?? onboardingHref("/journey/preface", entry)
+      : onboardingHref("/journey/adult-gate", entry));
+  }, [adult.status, auth.status, destination, entry, onboarding, preferences, returnTo, router]);
   const completeLogin = () => {
-    if (returned.current || roomReturnPath(returnTo) || returnTo === "/(tabs)/profile" || returnTo === "/(tabs)/journal" || returnTo === "/(tabs)/ai" || returnTo === "/growth" || returnTo === "/journey/adult-gate" || returnTo === "/journey/preface") return;
+    if (returned.current || onboarding || destination) return;
     returned.current = true;
-    router.replace(journalReturnDestination(returnTo) ?? "/(tabs)/profile");
+    router.replace("/(tabs)/profile");
   };
   return <EmailAuthScreen
     adultAuthorized={adult.status === "authorized"}
     onAdultGate={() => router.push(onboardingHref("/journey/adult-gate", entry))}
-    onBack={() => backOrHome(router)}
+    onBack={() => { returned.current = true; backOrHome(router); }}
     onDeleteAccount={() => router.push("/auth/delete-account")}
     onLogout={async () => { await auth.logout(); router.replace("/settings"); }}
     onRequestEmail={auth.requestEmailChallenge}

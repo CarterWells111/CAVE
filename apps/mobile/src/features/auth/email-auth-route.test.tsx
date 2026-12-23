@@ -18,7 +18,7 @@ let mockAuthStatus: "signedOut" | "signedIn" = "signedOut";
 
 jest.mock("expo-router", () => ({
   useLocalSearchParams: () => ({ returnTo: mockReturnTo, entry: mockEntry }),
-  useRouter: () => ({ back: mockBack, push: mockPush, replace: mockReplace }),
+  useRouter: () => ({ back: mockBack, canGoBack: () => true, push: mockPush, replace: mockReplace }),
 }));
 
 jest.mock("./runtime/AuthProvider", () => ({
@@ -62,12 +62,12 @@ async function completeLogin() {
   ));
 }
 
-test("returns to the intended protected journal route after login", async () => {
+test("a legacy journal request falls back to the profile after login", async () => {
   render(<ThemeProvider repository={new InMemoryAppearancePreferencesRepository()}><EmailAuthRoute /></ThemeProvider>);
 
   await completeLogin();
 
-  expect(mockReplace).toHaveBeenCalledWith({ pathname: "/journal/new" });
+  expect(mockReplace).toHaveBeenCalledWith("/(tabs)/profile");
 });
 
 test("falls back to My page instead of honoring an unsupported return path", async () => {
@@ -123,18 +123,32 @@ test("ignores unrecognized scenario intent after login", async () => {
   await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/journey/preface"));
 });
 
-test.each([true, false])("journal login preserves only the adult prerequisite: %s", async (ageConfirmed) => {
+test.each([
+  ["ai", "/(tabs)/ai"], ["memory", "/memory"], ["rooms", "/(tabs)/rooms"],
+])("login from age confirmation preserves the %s request while waiting for sync", async (entry, destination) => {
   mockReturnTo = "/journey/adult-gate";
-  mockEntry = "journal";
+  mockEntry = entry;
   mockAuthStatus = "signedIn";
-  mockPreferences = { ready: true, syncStatus: "saved", preferences: { ageConfirmed } };
+  mockPreferences = { ready: true, syncStatus: "syncing", preferences: { ageConfirmed: true } };
+  const view = render(<EmailAuthRoute />);
+  expect(mockReplace).not.toHaveBeenCalled();
+  mockPreferences.syncStatus = "saved";
+  view.rerender(<EmailAuthRoute />);
+  await waitFor(() => expect(mockReplace).toHaveBeenCalledWith(destination));
+});
+
+test.each(["ai", "memory", "rooms"])("a new account must confirm adulthood before resuming %s", async entry => {
+  mockReturnTo = "/journey/adult-gate";
+  mockEntry = entry;
+  mockAuthStatus = "signedIn";
+  mockPreferences = { ready: true, syncStatus: "saved", preferences: { ageConfirmed: false } };
   render(<EmailAuthRoute />);
-  await waitFor(() => expect(mockReplace).toHaveBeenCalledWith(ageConfirmed ? "/(tabs)/journal" : {
-    pathname: "/journey/adult-gate", params: { entry: "journal" },
+  await waitFor(() => expect(mockReplace).toHaveBeenCalledWith({
+    pathname: "/journey/adult-gate", params: { entry },
   }));
 });
 
-test.each(["/(tabs)/journal", "/(tabs)/ai"])("returns a signed-in user to the requested tab %s", async (destination) => {
+test.each(["/memory", "/(tabs)/rooms", "/(tabs)/ai"])("returns a signed-in user to the requested destination %s", async (destination) => {
   mockReturnTo = destination;
   mockAuthStatus = "signedIn";
   render(<EmailAuthRoute />);
@@ -149,8 +163,9 @@ test("restores a pending room invitation after login", async () => {
 });
 
 
-test.each(["password", "registration"] as const)("returns to the journal after %s authentication", async (method) => {
-  render(<EmailAuthRoute />);
+test.each(["password", "registration"] as const)("returns to memory after %s authentication", async (method) => {
+  mockReturnTo = "/memory";
+  const view = render(<EmailAuthRoute />);
   fireEvent.press(screen.getByRole("button", { name: method === "password" ? "密码登录" : "注册 / 设置初始密码" }));
   fireEvent.changeText(screen.getByLabelText("邮箱地址"), "person@example.com");
   fireEvent.changeText(screen.getByLabelText(method === "password" ? "密码" : "设置密码"), "long password");
@@ -163,12 +178,25 @@ test.each(["password", "registration"] as const)("returns to the journal after %
     fireEvent.press(screen.getByRole("button", { name: "注册并登录" }));
     await waitFor(() => expect(mockRegister).toHaveBeenCalledWith("challenge-1", "123456", "person@example.com", "long password"));
   }
-  await waitFor(() => expect(mockReplace).toHaveBeenCalledWith({ pathname: "/journal/new" }));
+  mockAuthStatus = "signedIn";
+  view.rerender(<EmailAuthRoute />);
+  await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/memory"));
+  expect(mockReplace).toHaveBeenCalledTimes(1);
 });
 
-test("returns to the growth summary when sign in finishes", async () => {
-  mockReturnTo = "/growth";
+test.each(["/growth", "/(tabs)/journal", "/journal/new", "/memory?draft=text"])("rejects old or parameterized targets on remount: %s", async destination => {
+  mockReturnTo = destination;
   mockAuthStatus = "signedIn";
   render(<ThemeProvider repository={new InMemoryAppearancePreferencesRepository()}><EmailAuthRoute /></ThemeProvider>);
-  await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/growth"));
+  await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/(tabs)/profile"));
+});
+
+test("cancelled AI login cannot reopen chat on a later auth state change", () => {
+  mockReturnTo = "/(tabs)/ai";
+  const view = render(<EmailAuthRoute />);
+  fireEvent.press(screen.getByRole("button", { name: "返回" }));
+  expect(mockBack).toHaveBeenCalledTimes(1);
+  mockAuthStatus = "signedIn";
+  view.rerender(<EmailAuthRoute />);
+  expect(mockReplace).not.toHaveBeenCalled();
 });

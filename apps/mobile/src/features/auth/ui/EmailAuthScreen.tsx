@@ -85,7 +85,7 @@ export function EmailAuthScreen(props: Props) {
       keyboardDismissMode="interactive"
       keyboardShouldPersistTaps="handled"
     >
-      <PageHeader title="邮箱账户" onBack={props.onBack} help={<HelpText>邮箱用于登录和账户安全。成年确认与界面称呼会保存到账号；日记、沟通卡、回顾或亲密内容仍只在本机。</HelpText>} />
+      <PageHeader title="邮箱账户" onBack={props.onBack} help={<HelpText>邮箱用于登录和账户安全。成年确认与界面称呼会保存到账号。记忆卡片会随账号同步，对话历史只保存在本机。</HelpText>} />
 
       {props.status === "signedIn" || props.status === "offline" ? (
         <Card accessible={false}>
@@ -115,7 +115,7 @@ export function EmailAuthScreen(props: Props) {
                 style={inputStyle}
                 value={email}
               />
-              <Text selectable style={{ ...theme.typography.caption, color: theme.color.textSecondary }}>邮箱仅用于登录和账户安全，不会上传日记、沟通卡、回顾或亲密内容。</Text>
+              <Text selectable style={{ ...theme.typography.caption, color: theme.color.textSecondary }}>邮箱仅用于登录和账户安全。</Text>
               {mode !== "code" ? <TextInput
                 accessibilityLabel={mode === "register" ? "设置密码" : "密码"}
                 autoCapitalize="none" autoCorrect={false} secureTextEntry

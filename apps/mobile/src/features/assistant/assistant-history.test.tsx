@@ -3,7 +3,7 @@ import type { AssistantRequest, AssistantResponse } from "@cave/contracts";
 import { useState } from "react";
 import { View } from "react-native";
 
-import AssistantHistoryRoute from "../../../app/assistant-history";
+import LegacyHistoryFixture from "./legacy-history.fixture";
 
 import { AssistantHub } from "./AssistantHub";
 import { AssistantChat } from "./assistant-chat";
@@ -64,7 +64,7 @@ function HistoryHarness({ request, hub = false }: {
     <View accessibilityElementsHidden={historyOpen} importantForAccessibility={historyOpen ? "no-hide-descendants" : "auto"}>
       {hub ? <AssistantHub /> : <AssistantChat authorized journeyId="first-overnight" {...(request ? { request } : {})} />}
     </View>
-    {historyOpen ? <AssistantHistoryRoute /> : null}
+    {historyOpen ? <LegacyHistoryFixture /> : null}
   </AssistantHistoryProvider>;
 }
 

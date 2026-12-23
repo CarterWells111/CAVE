@@ -29,13 +29,6 @@ type AccountCapability = {
   saveDisplayName?(value: string): Promise<void>;
 };
 
-export type PrivacySettingsCapability = {
-  changeJournalSaveNotice(enabled: boolean): Promise<void>;
-  retry(): void;
-  showLocalJournalSaveNotice: boolean;
-  status: "loading" | "ready" | "error";
-};
-
 export type SettingsScreenProps = {
   account?: AccountCapability | undefined;
   appearancePreference: ThemePreference;
@@ -137,9 +130,9 @@ export function SettingsScreen({
     >
       <PageHeader title="设置" onBack={onBack} help={<>
         <HelpText>管理账户、保存方式、外观与这台设备上的内容。</HelpText>
-        <HelpText>旅程、练习、沟通卡和普通回顾无需账户；使用内界手记必须登录。已登录账号离线时仍可使用自己的本机手记。</HelpText>
-        <HelpText>本机保存（当前）：手记、卡片、回顾和设置只保存在这台设备上；登录只会把本机手记与账号关联，不会同步私密正文。</HelpText>
-        <HelpText>邮箱登录（不含同步）：登录不会上传日记、沟通卡、回顾或亲密内容。普通 AI 聊天发送后直接取得回复；开启「帮我批准」后，会将问题涉及的本账号日记和旅程内容发送至内界服务端，可能由 DeepSeek 生成回复。选择会延续到新对话和页面切换，退出 App 后恢复关闭，也可随时手动关闭。</HelpText>
+        <HelpText>旅程可以直接阅读。使用 AI、记忆卡片和双人空间需要登录。</HelpText>
+        <HelpText>旅程草稿和完整对话保存在这台设备上。记忆卡片会随账号同步，你可以逐条管理是否允许 AI 查看。</HelpText>
+        <HelpText>聊天时，AI 可以使用当前对话和你允许查看的相关记忆。只有你在共同报告中点「聊一聊」后，AI 才会收到该报告。</HelpText>
       </>} />
 
       {account ? (

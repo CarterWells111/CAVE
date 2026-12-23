@@ -28,12 +28,13 @@ test("landing, adult declaration and preface precede the map without login", () 
   expect(source).toContain('onStart={() => router.push(onboardingHref("/journey/adult-gate", entry))}');
   const gate = route("adult-gate");
   expect(gate).toContain("adultDeclaration.confirmAdult()");
-  expect(gate).toContain('router.replace(entry === "journal" ? "/(tabs)/journal" : entry === "ai" ? "/(tabs)/ai" : onboardingHref("/journey/preface", entry))');
+  expect(gate).toContain('router.replace(protectedDestination(entry) ?? onboardingHref("/journey/preface", entry))');
   expect(gate).toContain('router.replace("/underage-exit")');
   const preface = route("preface");
   expect(preface).not.toContain("service.beginJourney");
   expect(preface).toContain('router.replace(onboardingHref("/journey/welcome", entry))');
-  expect(preface).toContain('entry === "first-overnight" ? getResumePath(runtime.snapshot) : entry === "journal" ? "/(tabs)/journal" : entry === "ai" ? "/(tabs)/ai" : "/(tabs)"');
+  expect(preface).toContain('entry === "first-overnight" ? getResumePath(runtime.snapshot) : protectedDestination(entry) ?? "/(tabs)"');
+  expect([source, preface, gate].join("\n")).not.toContain("/(tabs)/journal");
   expect([source, preface, gate].join("\n")).not.toMatch(/邮箱|验证码|Supabase|OTP/u);
 });
 
@@ -98,7 +99,8 @@ test("standalone practice and final routes use real user-triggered local persist
   expect(final).toContain("controller.saveCommunicationCard()");
   expect(final).toContain("controller.completeInitialJourney()");
   expect(final).toContain('pathname: "/practice"');
-  expect(final).toContain("router.replace(`/cards/${cardId}`)");
+  expect(final).toContain('router.replace("/(tabs)")');
+  expect(final).not.toContain("/cards/");
   expect(final).not.toContain("saveCardImageToLibrary");
   expect(final).not.toContain("copyConfirmedCommunicationCard");
   expect(final).not.toContain("onUpdatePreparation");

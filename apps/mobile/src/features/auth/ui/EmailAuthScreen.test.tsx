@@ -34,7 +34,7 @@ test.each(["dark", "light"] as const)("paints the whole login page and inputs us
   expect(await screen.findByLabelText("6 位验证码")).toHaveProp("keyboardAppearance", mode);
 });
 
-test("explains the local-only boundary and completes an email code flow", async () => {
+test("explains account sync and private history and completes an email code flow", async () => {
   const requestEmail = jest.fn(async () => challenge);
   const verifyCode = jest.fn(async () => undefined);
   render(<EmailAuthScreen
@@ -46,9 +46,9 @@ test("explains the local-only boundary and completes an email code flow", async 
     onVerifyCode={verifyCode}
     status="signedOut"
   />);
-  expect(screen.getByText(/不会上传日记、沟通卡、回顾或亲密内容/u)).toBeTruthy();
+  expect(screen.getByText(/邮箱仅用于登录和账户安全/u)).toBeTruthy();
   fireEvent.press(screen.getByRole("button", { name: "邮箱账户，帮助" }));
-  expect(screen.getByText(/日记、沟通卡、回顾或亲密内容仍只在本机/u)).toBeTruthy();
+  expect(screen.getByText(/记忆卡片会随账号同步，对话历史只保存在本机/u)).toBeTruthy();
   fireEvent.press(screen.getByRole("button", { name: "关闭邮箱账户 · 帮助" }));
   fireEvent.changeText(screen.getByLabelText("邮箱地址"), " Person@Example.com ");
   fireEvent.press(screen.getByRole("button", { name: "发送验证码" }));

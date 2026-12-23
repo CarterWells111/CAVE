@@ -41,10 +41,10 @@ async function reachFinalConfirmation() {
   await screen.findByLabelText("6 位删除验证码");
   fireEvent.changeText(screen.getByLabelText("6 位删除验证码"), "123456");
   fireEvent.press(screen.getByRole("button", { name: "验证并继续" }));
-  await screen.findByText(/请选择本机手记的处理方式|本机手记已删除/u);
+  await screen.findByText(/请选择旧版本机记录的处理方式|旧版本机记录已删除/u);
 }
 
-test("最终删除前必须明确选择如何处理本机手记", async () => {
+test("最终删除前必须明确选择如何处理旧版本机记录", async () => {
   setup();
   await reachFinalConfirmation();
 
@@ -54,7 +54,7 @@ test("最终删除前必须明确选择如何处理本机手记", async () => {
   expect(screen.getByText(/删除账户后将无法再解锁/u)).toBeTruthy();
 });
 
-test("Expo Go 说明保留的手记仍是本机明文且删除云端账户后保持锁定", async () => {
+test("Expo Go 说明保留的旧版记录仍是本机明文且删除云端账户后保持锁定", async () => {
   setup({ journalPersistence: "plaintext-sqlite" });
   await reachFinalConfirmation();
 
@@ -76,11 +76,11 @@ test("memory-only fallback does not claim cross-restart persistence", async () =
 test("mount recovery preserves a previously committed local deletion", async () => {
   setup({ onEnsureJournalCleanup: jest.fn(async () => true) });
 
-  expect(await screen.findByText(/本机手记已永久删除/u)).toBeTruthy();
+  expect(await screen.findByText(/旧版本机记录已永久删除/u)).toBeTruthy();
   await reachFinalConfirmation();
 
-  expect(screen.getByText("本机手记已删除")).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "保留本机手记" })).toBeNull();
+  expect(screen.getByText("旧版本机记录已删除")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "保留旧版本机记录" })).toBeNull();
   expect(screen.getByRole("button", { name: "继续删除云端账户" })).toBeTruthy();
 });
 
@@ -91,13 +91,13 @@ test("mount recovery blocks cloud deletion while durable cleanup is still pendin
   setup({ onEnsureJournalCleanup: ensure });
 
   expect(await screen.findByRole("alert")).toHaveTextContent(
-    "本机手记已从 App 中删除，但安全清理尚未完成。请重试后再删除云端账户。",
+    "旧版本机记录已从 App 中删除，但安全清理尚未完成。请重试后再删除云端账户。",
   );
   expect(screen.queryByLabelText("账户邮箱")).toBeNull();
   fireEvent.press(screen.getByRole("button", { name: "重试本机安全清理" }));
 
   expect(await screen.findByLabelText("账户邮箱")).toBeTruthy();
-  expect(screen.getByText(/本机手记已永久删除/u)).toBeTruthy();
+  expect(screen.getByText(/旧版本机记录已永久删除/u)).toBeTruthy();
   expect(ensure).toHaveBeenCalledTimes(2);
 });
 
@@ -109,9 +109,9 @@ test("mount recovery reports an unreadable local deletion state without claiming
   });
 
   expect(await screen.findByRole("alert")).toHaveTextContent(
-    "无法确认本机手记删除状态。为保护本机数据，暂不能删除云端账户。请重试。",
+    "无法确认旧版本机记录删除状态。为保护本机数据，暂不能删除云端账户。请重试。",
   );
-  expect(screen.queryByText(/本机手记已永久删除/u)).toBeNull();
+  expect(screen.queryByText(/旧版本机记录已永久删除/u)).toBeNull();
   expect(screen.queryByLabelText("账户邮箱")).toBeNull();
   expect(screen.getByRole("button", { name: "重试本机删除状态检查" })).toBeTruthy();
 });
@@ -123,13 +123,13 @@ test("a single-item cleanup marker blocks cloud deletion without claiming all jo
     .mockResolvedValueOnce(false);
   const props = setup({ onEnsureJournalCleanup: ensure });
   await reachFinalConfirmation();
-  fireEvent.press(screen.getByRole("button", { name: "保留本机手记" }));
+  fireEvent.press(screen.getByRole("button", { name: "保留旧版本机记录" }));
   fireEvent.press(screen.getByRole("button", { name: "确认删除云端账户" }));
 
   expect(await screen.findByRole("alert")).toHaveTextContent(
     "本机有已删除内容的安全清理尚未完成。请重试后再删除云端账户。",
   );
-  expect(screen.queryByText(/本机手记已永久删除/u)).toBeNull();
+  expect(screen.queryByText(/旧版本机记录已永久删除/u)).toBeNull();
   expect(props.onDeleteAccount).not.toHaveBeenCalled();
 
   fireEvent.press(screen.getByRole("button", { name: "完成安全清理并删除云端账户" }));
@@ -173,10 +173,10 @@ test("验证删除验证码失败时显示过期原因并允许重新处理", as
   expect(screen.queryByLabelText("6 位删除验证码")).toBeNull();
 });
 
-test("保留本机手记时只删除云端账户", async () => {
+test("保留旧版本机记录时只删除云端账户", async () => {
   const props = setup();
   await reachFinalConfirmation();
-  fireEvent.press(screen.getByRole("button", { name: "保留本机手记" }));
+  fireEvent.press(screen.getByRole("button", { name: "保留旧版本机记录" }));
   fireEvent.press(screen.getByRole("button", { name: "确认删除云端账户" }));
 
   await waitFor(() => expect(props.onDeleteAccount).toHaveBeenCalledWith(
@@ -187,41 +187,41 @@ test("保留本机手记时只删除云端账户", async () => {
   expect(props.onComplete).toHaveBeenCalledTimes(1);
 });
 
-test("删除本机手记时先清除当前账户手记再删除云端账户", async () => {
+test("删除旧版本机记录时先清除当前账户旧版记录再删除云端账户", async () => {
   const calls: string[] = [];
   const props = setup({
     onClearCurrentAccountJournal: jest.fn(async () => { calls.push("local"); }),
     onDeleteAccount: jest.fn(async () => { calls.push("cloud"); }),
   });
   await reachFinalConfirmation();
-  fireEvent.press(screen.getByRole("button", { name: "永久删除本机手记" }));
-  fireEvent.press(screen.getByRole("button", { name: "删除手记并删除云端账户" }));
+  fireEvent.press(screen.getByRole("button", { name: "永久删除旧版本机记录" }));
+  fireEvent.press(screen.getByRole("button", { name: "删除旧版记录和云端账户" }));
 
   await waitFor(() => expect(props.onComplete).toHaveBeenCalledTimes(1));
   expect(calls).toEqual(["local", "cloud"]);
 });
 
-test("本机手记删除失败时不调用云端删除且可重试", async () => {
+test("旧版本机记录删除失败时不调用云端删除且可重试", async () => {
   const clear = jest.fn().mockRejectedValueOnce(new Error("disk failure")).mockResolvedValueOnce(undefined);
   const props = setup({ onClearCurrentAccountJournal: clear });
   await reachFinalConfirmation();
-  fireEvent.press(screen.getByRole("button", { name: "永久删除本机手记" }));
-  fireEvent.press(screen.getByRole("button", { name: "删除手记并删除云端账户" }));
+  fireEvent.press(screen.getByRole("button", { name: "永久删除旧版本机记录" }));
+  fireEvent.press(screen.getByRole("button", { name: "删除旧版记录和云端账户" }));
 
-  expect(await screen.findByText("本机手记未能删除，云端账户保持不变。请重试。")).toBeTruthy();
+  expect(await screen.findByText("旧版本机记录未能删除，云端账户保持不变。请重试。")).toBeTruthy();
   expect(props.onDeleteAccount).not.toHaveBeenCalled();
-  fireEvent.press(screen.getByRole("button", { name: "删除手记并删除云端账户" }));
+  fireEvent.press(screen.getByRole("button", { name: "删除旧版记录和云端账户" }));
   await waitFor(() => expect(props.onDeleteAccount).toHaveBeenCalledTimes(1));
   expect(clear).toHaveBeenCalledTimes(2);
 });
 
-test("本机手记已删除但云端删除失败时说明真实状态", async () => {
+test("旧版本机记录已删除但云端删除失败时说明真实状态", async () => {
   const props = setup({ onDeleteAccount: jest.fn(async () => { throw new Error("network"); }) });
   await reachFinalConfirmation();
-  fireEvent.press(screen.getByRole("button", { name: "永久删除本机手记" }));
-  fireEvent.press(screen.getByRole("button", { name: "删除手记并删除云端账户" }));
+  fireEvent.press(screen.getByRole("button", { name: "永久删除旧版本机记录" }));
+  fireEvent.press(screen.getByRole("button", { name: "删除旧版记录和云端账户" }));
 
-  expect(await screen.findByText("本机手记已删除，但云端账户未能删除。请重试云端删除。")).toBeTruthy();
+  expect(await screen.findByText("旧版本机记录已删除，但云端账户未能删除。请重试云端删除。")).toBeTruthy();
   expect(props.onComplete).not.toHaveBeenCalled();
 });
 
@@ -234,13 +234,13 @@ test("删除已提交但安全清理失败时锁定选择并在重试成功后�
     .mockResolvedValueOnce(undefined);
   const props = setup({ onClearCurrentAccountJournal: clear });
   await reachFinalConfirmation();
-  fireEvent.press(screen.getByRole("button", { name: "永久删除本机手记" }));
-  fireEvent.press(screen.getByRole("button", { name: "删除手记并删除云端账户" }));
+  fireEvent.press(screen.getByRole("button", { name: "永久删除旧版本机记录" }));
+  fireEvent.press(screen.getByRole("button", { name: "删除旧版记录和云端账户" }));
 
   expect(await screen.findByRole("alert")).toHaveTextContent(
-    "本机手记已从 App 中删除，但安全清理尚未完成。请重试后再删除云端账户。",
+    "旧版本机记录已从 App 中删除，但安全清理尚未完成。请重试后再删除云端账户。",
   );
-  expect(screen.queryByRole("button", { name: "保留本机手记" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "保留旧版本机记录" })).toBeNull();
   expect(screen.queryByText(/若保留/u)).toBeNull();
   expect(props.onDeleteAccount).not.toHaveBeenCalled();
 
@@ -264,13 +264,13 @@ test("删除授权过期时保留本机删除结果并重新完成邮箱验证",
     onDeleteAccount: deleteAccount,
   });
   await reachFinalConfirmation();
-  fireEvent.press(screen.getByRole("button", { name: "永久删除本机手记" }));
-  fireEvent.press(screen.getByRole("button", { name: "删除手记并删除云端账户" }));
+  fireEvent.press(screen.getByRole("button", { name: "永久删除旧版本机记录" }));
+  fireEvent.press(screen.getByRole("button", { name: "删除旧版记录和云端账户" }));
 
   expect(await screen.findByRole("alert")).toHaveTextContent(
     "删除验证已失效。请重新获取验证码。",
   );
-  expect(screen.getByText(/本机手记已永久删除/u)).toBeTruthy();
+  expect(screen.getByText(/旧版本机记录已永久删除/u)).toBeTruthy();
   expect(screen.getByLabelText("账户邮箱")).toBeTruthy();
   expect(clearJournal).toHaveBeenCalledTimes(1);
 
@@ -278,9 +278,9 @@ test("删除授权过期时保留本机删除结果并重新完成邮箱验证",
   await screen.findByLabelText("6 位删除验证码");
   fireEvent.changeText(screen.getByLabelText("6 位删除验证码"), "123456");
   fireEvent.press(screen.getByRole("button", { name: "验证并继续" }));
-  await screen.findByText("本机手记已删除");
-  expect(screen.queryByRole("button", { name: "保留本机手记" })).toBeNull();
-  expect(screen.queryByRole("button", { name: "永久删除本机手记" })).toBeNull();
+  await screen.findByText("旧版本机记录已删除");
+  expect(screen.queryByRole("button", { name: "保留旧版本机记录" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "永久删除旧版本机记录" })).toBeNull();
   expect(screen.queryByText(/若保留/u)).toBeNull();
   expect(screen.getByText(/只能继续删除云端账户/u)).toBeTruthy();
   fireEvent.press(screen.getByRole("button", { name: "继续删除云端账户" }));

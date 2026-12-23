@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Pressable, ScrollView, Switch, Text, View } from "react-native";
+import { Pressable, ScrollView, Text, View } from "react-native";
 import { useTheme } from "../../../core/design/theme-provider";
 import { Button } from "../../../core/ui/Button";
 import { Card } from "../../../core/ui/Card";
@@ -8,10 +8,8 @@ import { HelpText, PageHeader } from "../../../core/ui/page-header";
 import { ActionRow } from "../../../core/ui/action-row";
 import { BottomSheet } from "../../../core/ui/bottom-sheet";
 import { TextAction } from "../../../core/ui/text-action";
-import type {
-  DeleteCapability,
-  PrivacySettingsCapability,
-} from "./SettingsScreen";
+import type { DeleteCapability } from "./SettingsScreen";
+
 type DeleteState = "idle" | "confirming" | "deleting" | "error" | "success";
 
 function DestructiveButton({
@@ -85,7 +83,6 @@ export type AccountPrivacyScreenProps = {
   onDeleteAccount?: (() => void) | undefined;
   onBack(): void;
   deletion?: DeleteCapability | undefined;
-  privacy?: PrivacySettingsCapability | undefined;
 };
 export function AccountPrivacyScreen({
   signedIn,
@@ -94,14 +91,10 @@ export function AccountPrivacyScreen({
   onDeleteAccount,
   onBack,
   deletion,
-  privacy,
 }: AccountPrivacyScreenProps) {
   const theme = useTheme();
   const [deleteState, setDeleteState] = useState<DeleteState>("idle");
   const deletionInFlight = useRef(false);
-  const [privacySaveState, setPrivacySaveState] = useState<
-    "idle" | "saving" | "error"
-  >("idle");
   const [logoutOpen, setLogoutOpen] = useState(false);
   const [logoutSaving, setLogoutSaving] = useState(false);
   const [logoutError, setLogoutError] = useState(false);
@@ -135,17 +128,6 @@ export function AccountPrivacyScreen({
     }
   };
 
-  const changeJournalSaveNotice = async (enabled: boolean) => {
-    if (!privacy || privacySaveState === "saving") return;
-    setPrivacySaveState("saving");
-    try {
-      await privacy.changeJournalSaveNotice(enabled);
-      setPrivacySaveState("idle");
-    } catch {
-      setPrivacySaveState("error");
-    }
-  };
-
   return (
     <ScrollView
       contentInsetAdjustmentBehavior="automatic"
@@ -166,7 +148,7 @@ export function AccountPrivacyScreen({
         help={
           <>
             <HelpText>
-              邮箱登录不包含私密正文同步；旅程、手记、沟通卡和回顾保存在这台设备上。
+              你可以在记忆卡片中管理 AI 的查看权限。完整对话只保存在这台设备上。
             </HelpText>
             <HelpText>
               本机清理与删除账号是不同操作，请分别查看确认说明。
@@ -179,7 +161,7 @@ export function AccountPrivacyScreen({
           selectable
           style={{ ...theme.typography.body, color: theme.color.textSecondary }}
         >
-          本机保存（当前） · 邮箱登录不含同步
+          旅程草稿保存在本机。登录后，记忆卡片会随账号同步。
         </Text>
       </InfoCard>
       {!signedIn ? <ActionRow title="邮箱登录" onPress={onSignIn} /> : null}
@@ -188,96 +170,8 @@ export function AccountPrivacyScreen({
           selectable
           style={{ ...theme.typography.body, color: theme.color.textSecondary }}
         >
-          旅程、练习、手记、沟通卡和回顾保存在本机。永久删除后无法恢复；能解锁这台设备的人仍可能看到这些内容，请按自己的情况决定是否保留。
+          能解锁这台设备的人可能看到本机内容。永久删除本机数据后，未同步的内容无法恢复。
         </Text>
-        {privacy ? (
-          <>
-            <View
-              style={{
-                alignItems: "center",
-                flexDirection: "row",
-                gap: theme.space.md,
-                justifyContent: "space-between",
-              }}
-            >
-              <Text
-                selectable
-                style={{
-                  ...theme.typography.body,
-                  color: theme.color.text,
-                  flex: 1,
-                }}
-              >
-                保存私人记录前显示本机提示
-              </Text>
-              <Switch
-                accessibilityLabel="保存私人记录前显示本机提示"
-                disabled={
-                  privacy.status !== "ready" || privacySaveState === "saving"
-                }
-                onValueChange={(enabled) => {
-                  void changeJournalSaveNotice(enabled);
-                }}
-                trackColor={{
-                  false: theme.color.disabled,
-                  true: theme.color.brandSoft,
-                }}
-                value={privacy.showLocalJournalSaveNotice}
-              />
-            </View>
-            {privacy.status === "loading" ? (
-              <Text
-                accessibilityLiveRegion="polite"
-                selectable
-                style={{
-                  ...theme.typography.caption,
-                  color: theme.color.textSecondary,
-                }}
-              >
-                正在读取本机隐私设置…
-              </Text>
-            ) : null}
-            {privacySaveState === "saving" ? (
-              <Text
-                accessibilityLiveRegion="polite"
-                selectable
-                style={{
-                  ...theme.typography.caption,
-                  color: theme.color.textSecondary,
-                }}
-              >
-                正在保存设置…
-              </Text>
-            ) : null}
-            {privacy.status === "error" ? (
-              <View style={{ gap: theme.space.sm }}>
-                <Text
-                  accessibilityRole="alert"
-                  selectable
-                  style={{
-                    ...theme.typography.caption,
-                    color: theme.color.error,
-                  }}
-                >
-                  暂时无法读取本机隐私设置；保存提示会保持开启。
-                </Text>
-                <TextAction label="重试读取隐私设置" onPress={privacy.retry} />
-              </View>
-            ) : null}
-            {privacySaveState === "error" ? (
-              <Text
-                accessibilityRole="alert"
-                selectable
-                style={{
-                  ...theme.typography.caption,
-                  color: theme.color.error,
-                }}
-              >
-                设置尚未保存，请重试。
-              </Text>
-            ) : null}
-          </>
-        ) : null}
       </InfoCard>
 
       {deletion ? (
@@ -296,7 +190,7 @@ export function AccountPrivacyScreen({
               color: theme.color.textSecondary,
             }}
           >
-            删除后，当前旅程、手记、卡片、回顾和本机设置都需要重新开始。
+            删除后，本机的旅程进度、草稿、对话和设置会被清除。
           </Text>
 
           {deleteState === "idle" ? (
@@ -411,8 +305,7 @@ export function AccountPrivacyScreen({
               color: theme.color.textSecondary,
             }}
           >
-            删除账号会进入身份验证与最终确认页面，随后选择保留或永久删除当前账号的本机手记；也会清除该账号的本机
-            AI 对话历史。
+            删除账号前需要验证身份并再次确认。删除后，该账号在这台设备上的 AI 对话历史会被清除。
           </Text>
         </Card>
       ) : null}
@@ -425,7 +318,7 @@ export function AccountPrivacyScreen({
         <Text
           style={{ ...theme.typography.body, color: theme.color.textSecondary }}
         >
-          退出后，本机资料会保留。需要登录的手记与 AI 功能需重新登录后使用。
+          退出后，本机资料会保留。重新登录后才能使用 AI、记忆卡片和双人空间。
         </Text>
         {logoutError ? (
           <Text

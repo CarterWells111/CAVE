@@ -61,7 +61,7 @@ jest.mock("expo-router", () => ({
     mockRedirect(props);
     return null;
   },
-  useRouter: () => ({ back: mockBack, push: mockPush, replace: mockReplace }),
+  useRouter: () => ({ canGoBack: () => true, back: mockBack, push: mockPush, replace: mockReplace }),
 }));
 
 jest.mock("../../core/design/theme-provider", () => ({
@@ -122,7 +122,9 @@ test("authorized settings navigates to the public tabs as soon as deletion succe
   mockAdultStatus = "authorized";
   render(<AccountPrivacyRoute />);
 
-  expect(await screen.findByRole("switch", { name: "保存私人记录前显示本机提示" })).toHaveProp("value", true);
+  expect(screen.queryByRole("switch")).toBeNull();
+  expect(mockGetPrivacySettings).not.toHaveBeenCalled();
+  expect(mockSetPrivacySettings).not.toHaveBeenCalled();
 
   fireEvent.press(screen.getByRole("button", { name: "删除全部本机数据" }));
   fireEvent.press(screen.getByRole("button", { name: "确认删除全部本机数据" }));

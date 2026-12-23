@@ -3,6 +3,7 @@ import { useRouter } from "expo-router";
 import { useThemePreference } from "../../src/core/design/theme-provider";
 import { useAccountProfile } from "../../src/features/account/runtime/AccountProfileProvider";
 import { SettingsScreen } from "../../src/features/shell/ui/SettingsScreen";
+import { backOrHome } from "../../src/features/shell/ui/safe-navigation";
 
 export default function SettingsRoute() {
   const accountProfile = useAccountProfile();
@@ -44,7 +45,7 @@ export default function SettingsRoute() {
       appearanceSaving={saving}
       onOpenAccountPrivacy={() => router.push("/settings/account-privacy")}
       onAppearancePreferenceChange={setPreference}
-      onBack={() => router.back()}
+      onBack={() => backOrHome(router)}
       onAdultRevoked={() => router.replace("/journey/adult-gate")}
       resolvedTheme={resolvedTheme}
     />

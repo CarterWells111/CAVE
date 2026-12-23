@@ -286,6 +286,8 @@ test("a signed-in account can start account deletion without confirming adulthoo
   expect(h.declared()).toBe(false);
   await act(async () => { mockNavigate("/auth/delete-account"); });
   await screen.findByLabelText("账户邮箱");
+  expect(screen.queryByText(/手记|日记/u)).toBeNull();
+  expect(screen.getByText(/这台设备上的旧版记录/u)).toBeTruthy();
   expect(h.journalAccess()?.status).toBe("locked");
   expect(h.journalAccess()?.service).toBeUndefined();
   expect(h.runtimeContext()).toBeNull();

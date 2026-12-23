@@ -5,9 +5,14 @@ import { useEffect } from "react";
 import { AppState, Text } from "react-native";
 
 import RootLayout from "../../../app/_layout";
+import UnderageExitRoute from "../../../app/underage-exit";
+import AuthLayout from "../../../app/auth/_layout";
 import EmailAuthRoute from "../../../app/auth/email";
 import TabsLayout from "../../../app/(tabs)/_layout";
+import AiRoute from "../../../app/(tabs)/ai";
+import AdultGateRoute from "../../../app/journey/adult-gate";
 import JourneyLayout from "../../../app/journey/_layout";
+import { CaveActionsContext } from "../cave-bridge";
 import { useAuth, type AuthDependencies } from "./runtime/AuthProvider";
 import { AccountPreferencesService } from "../account/application/account-preferences-service";
 import { composeJourneyRuntime } from "../journey/runtime/journey-runtime";
@@ -29,6 +34,8 @@ const accountId = "cb02004c-7b5b-4680-9b16-8a6a33511bc9";
 const requestId = "7cbbc0f9-9d12-4b08-9741-75bbb399e7c6";
 const now = "2026-09-04T12:00:00.000Z";
 let profileMounts = 0;
+const actions = { openAI: jest.fn(), openRooms: jest.fn(), openMemory: jest.fn(), discussReport: jest.fn() };
+const Root = () => <CaveActionsContext.Provider value={actions}><RootLayout /></CaveActionsContext.Provider>;
 function Profile() {
   const auth = useAuth();
   useEffect(() => { profileMounts += 1; }, []);
@@ -41,6 +48,7 @@ function PrivatePage() {
 }
 
 function setup(ageConfirmed = true) {
+  jest.clearAllMocks();
   profileMounts = 0;
   let encoded: string | null = null;
   let declared = false;
@@ -69,10 +77,10 @@ function setup(ageConfirmed = true) {
     getInstallationToken: async () => "test-installation", createRequestId: () => requestId, now: () => Date.parse(now),
   };
   const result = renderRouter({
-    _layout: RootLayout, "auth/email": EmailAuthRoute, "(tabs)/_layout": TabsLayout,
-    "(tabs)/index": Home, "(tabs)/ai": Home, "(tabs)/journey": Home, "(tabs)/profile": Profile, "(tabs)/reviews": Home, "(tabs)/practice": Home, "(tabs)/journal": Home,
+    _layout: Root, "auth/_layout": AuthLayout, "auth/email": EmailAuthRoute, "(tabs)/_layout": TabsLayout,
+    "(tabs)/index": Home, "(tabs)/ai": AiRoute, "(tabs)/journey": Home, "(tabs)/profile": Profile, "underage-exit": UnderageExitRoute,
     "journey/_layout": JourneyLayout, "journey/welcome": Home, "journey/body-knowledge": PrivatePage,
-    "journey/adult-gate": Home, "journey/preface": PrivatePage, "journey/overnight": PrivatePage,
+    "journey/adult-gate": AdultGateRoute, "journey/preface": PrivatePage, "journey/overnight": PrivatePage,
     "journey/behavior-map": PrivatePage, "journey/reflection": PrivatePage, "journey/final-preparation": PrivatePage,
     "journey/behavior-attitudes": PrivatePage, "journey/checklist": PrivatePage,
     "journey/communication-card": PrivatePage, "journey/preset-practice": PrivatePage,
@@ -82,6 +90,10 @@ function setup(ageConfirmed = true) {
 
 async function login() {
   await act(async () => { router.push({ pathname: "/auth/email", params: { returnTo: "/(tabs)/profile" } }); });
+  await submitEmail();
+}
+
+async function submitEmail() {
   fireEvent.changeText(await screen.findByLabelText("邮箱地址"), "person@example.com");
   fireEvent.press(screen.getByRole("button", { name: "发送验证码" }));
   fireEvent.changeText(await screen.findByLabelText("6 位验证码"), "123456");
@@ -116,10 +128,77 @@ test.each([false, true])("login keeps the real navigator stable with account adu
     }
     expect(profileMounts).toBe(mountsAfterLogin);
     expect(loadAppearance).toHaveBeenCalledTimes(ageConfirmed ? 1 : 0);
-    fireEvent.press(screen.getByRole("tab", { name: "旅程" }));
-    fireEvent.press(screen.getByRole("tab", { name: "我的" }));
+    expect(screen.queryByRole("tab")).toBeNull();
+    await act(async () => { router.push("/(tabs)"); });
+    await screen.findByText("首页");
+    await act(async () => { router.back(); });
     expect(result.getPathname()).toBe("/profile");
   } finally { listener.mockImplementation(originalAdd ?? (() => ({ remove: jest.fn() }))); }
+});
+
+test("AI restores the originating profile after guest declaration and authentication", async () => {
+  const { result } = setup();
+  await screen.findByText("游客我的页面");
+  await act(async () => { router.push("/(tabs)/ai"); });
+  fireEvent.press(await screen.findByRole("button", { name: "我已年满 18 岁，继续" }));
+  await submitEmail();
+  await waitFor(() => expect(actions.openAI).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(result.getPathname()).toBe("/profile"));
+  expect(actions.discussReport).not.toHaveBeenCalled();
+  expect(screen.getByText("已登录的我的页面")).toBeTruthy();
+});
+
+test("cancelling AI login returns to the original profile without opening the panel", async () => {
+  const { result } = setup();
+  await screen.findByText("游客我的页面");
+  await act(async () => { router.push("/(tabs)/ai"); });
+  fireEvent.press(await screen.findByRole("button", { name: "我已年满 18 岁，继续" }));
+  await screen.findByLabelText("邮箱地址");
+  fireEvent.press(screen.getByRole("button", { name: "返回" }));
+  await screen.findByText("游客我的页面");
+  expect(result.getPathname()).toBe("/profile");
+  expect(actions.openAI).not.toHaveBeenCalled();
+});
+
+test("AI waits for a remote revocation to settle before deciding access", async () => {
+  const { result } = setup();
+  await screen.findByText("游客我的页面");
+  await login();
+  await waitFor(() => expect(mockPreferences.getSnapshot().syncStatus).toBe("saved"));
+  await waitFor(() => expect(mockRuntime.service.getSnapshot()?.ageConfirmed).toBe(true));
+  let finish!: () => void;
+  const response = new Promise<void>(resolve => { finish = resolve; });
+  let sync!: Promise<void>;
+  await act(async () => {
+    sync = mockPreferences.sync({
+      get: async () => {
+        await response;
+        return { ageConfirmed: false, addressPreference: "妳", updatedAt: now, revision: 2 };
+      },
+      update: jest.fn(),
+    });
+  });
+  await act(async () => { router.push("/(tabs)/ai"); });
+  await screen.findByText("正在确认访问权限…");
+  expect(actions.openAI).not.toHaveBeenCalled();
+  await act(async () => { finish(); await sync; });
+  await screen.findByRole("button", { name: "我已年满 18 岁，继续" });
+  expect(result.getPathname()).toBe("/journey/adult-gate");
+  expect(actions.openAI).not.toHaveBeenCalled();
+});
+
+test("an underage decision blocks back navigation and subsequent AI links in the same session", async () => {
+  const { result } = setup();
+  await screen.findByText("游客我的页面");
+  await act(async () => { router.push("/(tabs)/ai"); });
+  fireEvent.press(await screen.findByRole("button", { name: "我未满 18 岁" }));
+  await screen.findByTestId("underage-exit");
+  await act(async () => { router.back(); });
+  expect(result.getPathname()).toBe("/underage-exit");
+  await act(async () => { router.push("/(tabs)/ai"); });
+  await waitFor(() => expect(result.getPathname()).toBe("/underage-exit"));
+  expect(screen.getByTestId("underage-exit")).toBeTruthy();
+  expect(actions.openAI).not.toHaveBeenCalled();
 });
 
 test("revocation locks a mounted private route and blocks reopening its deep link", async () => {

@@ -1,15 +1,21 @@
 appId: com.neijie.cave
-name: Synthetic journal persistence after process restart
+name: Retired journal links stay closed after restart
 tags:
   - pending-device
-# Precondition: signed-in test account; create a synthetic record through UI,
-# then supply its ID with maestro test -e RECORD_ID=... (never production data).
+# Prerequisite: signed-in synthetic test account with completed onboarding.
 ---
-- openLink: "cave:///journal/${RECORD_ID}"
-- assertVisible: "后来"
-- stopApp
 - launchApp
-- openLink: "cave:///journal/${RECORD_ID}"
+- tapOn: "我的"
+- assertVisible: "记忆卡片"
+- openLink: "cave:///journal/synthetic-record"
 - extendedWaitUntil:
-    visible: "后来"
+    visible: "选择一段旅程"
     timeout: 20000
+- assertNotVisible: "内界手记"
+- stopApp
+- openLink: "cave:///journal/synthetic-record"
+- extendedWaitUntil:
+    visible: "选择一段旅程"
+    timeout: 20000
+- assertNotVisible: "内界手记"
+- assertNotVisible: "无法打开这条手记"

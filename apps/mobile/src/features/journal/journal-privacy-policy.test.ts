@@ -16,22 +16,23 @@ test("journal production modules contain no network, analytics or console calls"
   }
 });
 
-test("journal routes wire explicit back navigation and focus-driven list refresh", () => {
+test("retired journal routes no longer read private records or prompt for login", () => {
   const appRoot = join(__dirname, "../../../app/journal");
   const detailRoute = readFileSync(join(appRoot, "[id].tsx"), "utf8");
   const listRoute = readFileSync(join(appRoot, "../(tabs)/journal.tsx"), "utf8");
 
-  expect(detailRoute).toContain("onBack={() => backOrHome(router)}");
-  expect(listRoute).toContain("useFocusEffect");
-  expect(listRoute).toContain("focusRevision");
+  for (const route of [detailRoute, listRoute]) {
+    expect(route).toContain("RetiredRoute");
+    expect(route).not.toMatch(/JournalService|JournalRouteGate|JournalListScreen|useFocusEffect|auth\/email/u);
+  }
 });
 
-test("root and journal layouts mount account access before rendering protected routes", () => {
+test("root preserves local account data access while journal links are closed", () => {
   const appRoot = join(__dirname, "../../../app");
   const rootLayout = readFileSync(join(appRoot, "_layout.tsx"), "utf8");
   const journalLayout = readFileSync(join(appRoot, "journal/_layout.tsx"), "utf8");
 
   expect(rootLayout).toContain("JournalAccessProvider");
   expect(rootLayout).toMatch(/<AuthProvider[\s\S]*<JournalAccessProvider>[\s\S]*<\/JournalAccessProvider>[\s\S]*<\/AuthProvider>/u);
-  expect(journalLayout).toContain("JournalRouteGate");
+  expect(journalLayout).toContain("RetiredRoute");
 });

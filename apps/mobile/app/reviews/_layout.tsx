@@ -1,5 +1,1 @@
-import { Stack } from "expo-router";
-
-export default function ReviewsLayout() {
-  return <Stack screenOptions={{ headerShown: false }} />;
-}
+export { default } from "../../src/features/shell/ui/RetiredRoute";
