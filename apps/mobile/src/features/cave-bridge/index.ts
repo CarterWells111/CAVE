@@ -20,6 +20,7 @@ export type OverlayProps = Readonly<{
   draft: string;
   onDraftChange: (value: string) => void;
   onSend: (text: string) => void;
+  onNewConversation?: () => void;
   busy: boolean;
   error: string | null;
   remaining: number | null;

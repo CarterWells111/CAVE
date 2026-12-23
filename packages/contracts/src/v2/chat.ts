@@ -73,6 +73,7 @@ const Conversation = {
   ...RequestBase,
   memories: z.array(MemoryContextSchema).max(10).refine(uniqueIds, "Duplicate memory"),
   extractMemory: z.boolean().optional(),
+  includeSuggestions: z.boolean().optional(),
   firstChat: z.boolean().optional(),
   nickname: z.string().trim().min(1).max(96).optional(),
 };
@@ -100,6 +101,13 @@ export const ChatRequestSchema = z.discriminatedUnion("kind", [
     "Message window too long");
 export type ChatRequest = z.infer<typeof ChatRequestSchema>;
 
+// Reject line breaks before trimming, then compare the displayed suggestions.
+const Suggestion = z.string().regex(/^[^\r\n\v\f\u0085\u2028\u2029]*$/u).trim()
+  .regex(/[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\u{20000}-\u{2a6df}]/u, "Expected Chinese text")
+  .refine(text => text.length <= 96 && Array.from(text).length <= 48, "Suggestion exceeds 48 characters");
+const Suggestions = z.array(Suggestion).length(3)
+  .refine(items => new Set(items).size === items.length, "Duplicate suggestion");
+
 export const ChatResponseSchema = z.strictObject({
   ...Envelope,
   sessionId: Id,
@@ -108,8 +116,11 @@ export const ChatResponseSchema = z.strictObject({
   usage: ChatUsageSchema,
   references: z.array(MemoryReferenceSchema).max(10).refine(uniqueIds, "Duplicate reference"),
   proposal: MemoryProposalSchema.optional(),
+  suggestions: Suggestions.optional(),
 }).refine(response => response.status === "ok" || (!response.references.length && !response.proposal),
-  "Only successful responses may reference or propose memories");
+  "Only successful responses may reference or propose memories")
+  .refine(response => response.status === "ok" || !response.suggestions,
+    "Only successful responses may include suggestions");
 export type ChatResponse = z.infer<typeof ChatResponseSchema>;
 
 // Parse the pair before using any references or applying a proposal. The app must
@@ -121,6 +132,9 @@ export const ChatExchangeSchema = z.strictObject({
   // The account's effective usage time zone can differ from this device's zone.
   if (response.requestId !== request.requestId || response.sessionId !== request.sessionId) {
     ctx.addIssue({ code: "custom", message: "Response does not match this request" });
+  }
+  if (response.suggestions && (request.kind === "greeting" || request.includeSuggestions !== true)) {
+    ctx.addIssue({ code: "custom", path: ["response", "suggestions"], message: "Suggestions not requested" });
   }
   const allowed = new Map(request.memories.map(memory => [memory.id, memory.version]));
   if (response.references.some(ref => allowed.get(ref.id) !== ref.version)) {
