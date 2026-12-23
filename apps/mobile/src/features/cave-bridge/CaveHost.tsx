@@ -149,6 +149,7 @@ export function CaveHost({ children, blocked }: PropsWithChildren<{ blocked: boo
         onNewConversation={() => { if (owner && permitted.current === owner) chat.onNewConversation(); }}
         onRetry={() => { if (owner && permitted.current === owner) chat.onRetry(); }}
         retryable={chat.retryable}
+        localSaveRetry={chat.localSaveRetry === true}
         busy={chat.busy || !!pending || profile.status === "loading"}
         error={chat.error}
         suggestions={chat.suggestions}

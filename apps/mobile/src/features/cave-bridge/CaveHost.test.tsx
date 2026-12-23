@@ -56,14 +56,14 @@ afterEach(() => {
   mockDisplayName = "小禾";
 });
 
-function mockGateway(suggestions?: string[]) {
+function mockGateway(suggestions?: string[], used = examples.usage.used) {
   const requests: Record<string, unknown>[] = [];
   jest.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
     const path = new URL(String(url));
     const body = JSON.parse(String(init?.body || "{}"));
     const requestId = body.requestId || path.searchParams.get("requestId");
     const envelope = { contractVersion: "2", requestId };
-    const usage = examples.usage;
+    const usage = { ...examples.usage, used };
     let value: unknown;
     if (path.pathname.endsWith("/sync")) {
       value = { ...envelope, ownerAccountId: mockAccount, hasMore: false, cursor: "a", changes: [], conflicts: [] };
@@ -141,4 +141,25 @@ test("a reply offers three editable next steps and a new chat keeps the quota an
   await waitFor(() => expect(requests).toHaveLength(2));
   expect(requests[1]?.sessionId).not.toBe(requests[0]?.sessionId);
   expect(requests[1]?.messages).toEqual([expect.objectContaining({ role: "user", content: next })]);
+});
+
+test("saving a new session can be retried at zero quota without submitting a message or losing a draft", async () => {
+  mockAccount = "00000000-0000-4000-8000-000000000082";
+  const requests = mockGateway(undefined, examples.usage.limit);
+  render(<CaveHost blocked={false}><Report /></CaveHost>);
+  fireEvent.press(screen.getByRole("button", { name: "内界 AI" }));
+  await screen.findByText(/剩余 0%/);
+  await waitFor(async () => expect((await mockHistory.list(mockAccount)).some(row => row.turns.length)).toBe(true));
+  jest.spyOn(mockHistory, "save").mockRejectedValueOnce(new Error("storage unavailable"));
+  jest.spyOn(mockHistory, "delete").mockRejectedValueOnce(new Error("storage unavailable"));
+  fireEvent.press(screen.getByLabelText("开启新会话"));
+  const retry = await screen.findByRole("button", { name: "重试本机保存" });
+  expect(screen.getByText(/重启后可能恢复旧对话/)).toBeVisible();
+  const input = screen.getByLabelText("发给内界 AI 的消息");
+  fireEvent.changeText(input, "明天接着说");
+  fireEvent.press(retry);
+  await waitFor(() => expect(screen.queryByText(/重启后可能恢复旧对话/)).toBeNull());
+  expect(input).toHaveProp("value", "明天接着说");
+  expect(screen.getByLabelText("发送")).toBeDisabled();
+  expect(requests).toHaveLength(0);
 });
