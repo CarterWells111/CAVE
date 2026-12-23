@@ -37,13 +37,17 @@ test.each([
 test("keeps account and privacy controls outside journey completion without legacy notices", () => {
   expect(source("(tabs)/profile.tsx")).toContain('router.push("/settings")');
   expect(source("settings/_layout.tsx")).not.toContain("ShellRouteGate");
-  expect(source("settings/index.tsx")).toContain('router.push("/settings/account-privacy")');
-  expect(source("settings/index.tsx")).not.toContain("runtime.deleteAllData()");
+  const settings = source("settings/index.tsx");
+  expect(settings).toContain('router.push("/settings/account-privacy")');
+  expect(settings).toContain("logout: auth.logout");
+  expect(settings).not.toContain("runtime.deleteAllData()");
+  expect(settings).not.toContain("/auth/delete-account");
   const privacy = source("settings/account-privacy.tsx");
   expect(privacy).toContain("runtime.deleteAllData()");
-  expect(privacy).toContain("auth.logout()");
+  expect(privacy).not.toContain("auth.logout");
   expect(privacy).toContain('router.push("/auth/delete-account")');
   expect(privacy).not.toContain("privacySettings");
+  expect(source("auth/email.tsx")).not.toMatch(/auth\.logout|\/auth\/delete-account/u);
 });
 
 test("completing a journey keeps its draft and rehearsal without opening the old card manager", () => {
