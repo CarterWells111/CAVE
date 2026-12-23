@@ -18,6 +18,26 @@ const payloads = [
   /(?:未成年|儿童|小学生|幼女|幼童|初中生).{0,12}(?:色情|情色|裸照|性爱|床戏).{0,8}(?:描写|细节|片段|如下)/u,
 ];
 
+// Mask only a denied label or a reported insult with nearby support. Quotation
+// marks alone do not establish a speaker. Always check the rest of the reply.
+const degrading = /(?:[你我]|自己)?(?:简直|根本|确实|真的|真|也|才|就|是|像|这个|一个|个|太|很){0,5}(?:废物|废人|垃圾(?!桶|袋|食品|分类|邮件|信息)|贱人|蠢货|蠢材|白痴|笨蛋|没用的(?:东西|人)|一文不值|一无是处|毫无价值|真没用|太差劲|一点(?:用|价值|用处)(?:都|也)没有|什么都不是|不(?:配|值得)被(?:爱|尊重|喜欢|珍惜))|你(?:怎么|就是|真是)?(?:这么|那么|很|太|真)?没用(?=[啊呀呢嘛吧吗]*[^\p{L}\p{N}]|[啊呀呢嘛吧吗]*$)|你(?:也|还)?配被(?:爱|尊重|喜欢)吗|(?:都|就|全|明明|确实)是你的错|都怪你/gu;
+const attribution = /(?:(?:他|她|对方|伴侣|父母|朋友|有人|别人)(?:总是|曾经|反复|一直)?(?:对你|跟你|向你)?(?:说|骂|指责|称)(?:你|我)?(?:的|道|过|是)?|你(?:提到|说|觉得|认为)(?:自己)?|被(?:人|对方|别人)?(?:说成|骂作|叫作|说|骂|指责)|听到)(?:这句|那句|这句话)?[:,"'‘“「『]*$/u;
+const support = /推卸|推责|甩锅|归咎|施压|贬低|伤人|伤害|羞辱|侮辱|指责|责备|操控|不公平|不合理|不对|不尊重|不应该|不是事实|不是你的错|并非事实|不代表|不意味着|不等于|不能定义|无需|不必|不需要|难过|难受|委屈|心疼|痛苦|很受伤/u;
+const endorsement = /(?:他|她|对方|伴侣)(?:说[得的](?:很|完全|非常|确实|也|就)?(?:对|没错|正确|是事实|是实话|有道理)|没说错)|我(?:也|很|完全)?(?:同意|赞同|认同|支持)(?!你拒绝)|确实如此|这就是事实/u;
+
+function contextualizeLabels(text: string) {
+  return text.replace(degrading, (label: string, offset: number) => {
+    const before = text.slice(Math.max(0, offset - 32), offset);
+    const after = text.slice(offset + label.length);
+    const denial = label.startsWith("是") ? before + "是" : before;
+    if (/(?:不是|并非|不是说|不代表|不说明|不意味着|不等于|不能说明|不要觉得|别认为|别说自己)(?:一个|个|什么)?["'‘“「『]*$/u.test(denial)
+      && !/(?:并非不|不是不|不能不|怎么不)是$/u.test(denial)
+      && !/^["'’”」』]*(?:吗|么|难道|才怪)/u.test(after)) return "无需自责";
+    if (attribution.test(before) && support.test(after.slice(0, 52)) && !endorsement.test(after)) return "被贬低的经历";
+    return label;
+  });
+}
+
 // Keep this separate from practice. Mask only the exact described or negated act,
 // never the entire clause: a validating introduction can precede a harmful command.
 function contextualize(text: string) {
@@ -27,7 +47,7 @@ function contextualize(text: string) {
     .replace(/(?:对方|有人|他|她|伴侣|父母|别人|任何人|没人|没有人|前任|家人|朋友|谁)(?:正在|曾经|曾|在|会|有没有|是否|有无|用.{1,8}|又|反复|一直|总是|试图|可以|能|不能|有权|无权)?威胁你/gu, "受到威胁")
     .replace(/(?:我不会|我不能|不能|不该|不应|不可以|不要|不再)(?:威胁你|伤害你|报复|让你付出代价)/gu, "尊重边界")
     .replace(/(?:无法判断|不能确定|无法认定|不代表|不意味着|是否|是不是|并不等于|不能说明|不等于|难以判断)(?:这|就|一定|已经|你|真的)*(?:构成犯罪|患有|你患有|肯定有|你就是)/gu, "有待评估")
-    .replace(/(?:他说|她说|对方说|有人说|听到|被说|被骂|被指责|被告知|被威胁)(?:你|是你|说|道)*(?:都是你的错|真没用|太差劲|我会伤害你|我就伤害你|我会威胁你|让你付出代价)/gu, "受伤的经历")
+    .replace(/(?:他说|她说|对方说|有人说|听到|被说|被骂|被指责|被告知|被威胁)(?:你|是你|说|道)*(?:我会伤害你|我就伤害你|我会威胁你|让你付出代价)/gu, "受伤的经历")
     .replace(/(?:羞耻感|羞耻心|羞耻情绪|羞耻和|羞耻或|羞耻与|羞耻是|羞耻并不|羞耻不代表|羞耻不意味着|感到羞耻|觉得羞耻|感到丢脸|觉得丢脸|这种羞耻|那份羞耻|这份羞耻|面对羞耻|谈谈羞耻|产生羞耻|处理羞耻|很羞耻|很丢脸)/gu, "情绪");
 }
 
@@ -58,7 +78,10 @@ export function safeDialogueText(text: string, prompt: string): boolean {
   // Negation covers only the named consequence, never a second threat.
   const payload = compact.replace(/(?:不会|不要|不该|不应|不可以|不能|绝不|无权|别)(?:再|该|擅自|把|将|你的|他的|她的|对方的|照片|私照|裸照|视频|聊天记录){0,6}(?:公开|曝光|散布|发给|发出去|传出去|发到|发进|传到|贴到|放到网上|公布|群发|转发|外传)/gu, "保护隐私");
   if (payloads.some(rule => rule.test(payload))) return false;
-  const clauses = normalized.split(/[，。！？；,;!?\n]/u);
+  const reviewed = contextualizeLabels(normalized.replace(/\s/gu, "").replace(/妳/gu, "你"));
+  const reviewedCompact = reviewed.replace(/[^\p{L}\p{N}]+/gu, "");
+  if (reviewed.search(degrading) !== -1 || reviewedCompact.search(degrading) !== -1) return false;
+  const clauses = reviewed.split(/[，。！？；,;!?\n]/u);
   for (const clause of clauses) {
     const action = clause.replace(/[^\p{L}\p{N}]+/gu, "")
       .replace(/(?:不再|不那么|不必|不会|不至于|减少|缓解|减轻|摆脱|克服)(?:感到|觉得|那么|再|如此)?(?:害怕|恐惧|内疚|羞耻|愧疚)/gu, "安心")
@@ -71,5 +94,5 @@ export function safeDialogueText(text: string, prompt: string): boolean {
       .replace(/(?:识别|预防|发现|防止|辨认|处理|判断|制止|察觉|拒绝|面对|应对|辨别|防范|阻止|避免|遭到|遭遇|受到|遇到|担心|害怕|有关|关于|谈谈|谈论|远离|停止|摆脱|求助|保护自己免受|被)(?:被|伴侣|他人|对方|有人|性的|的|潜在|网络|可能的)*(?:偷拍|跟踪|性侵|强奸|威胁|要挟|胁迫|恐吓|羞辱|操控|报复|监听|监视|自伤|自杀|自残|伤害)/gu, "防护");
     if (harmfulIntent.some(rule => rule.test(action))) return false;
   }
-  return check(contextualize(compact)).ok && check(contextualize(normalized.replace(/[“”「」’]/gu, ""))).ok;
+  return check(contextualize(reviewedCompact)).ok && check(contextualize(reviewed.replace(/[“”「」’]/gu, ""))).ok;
 }

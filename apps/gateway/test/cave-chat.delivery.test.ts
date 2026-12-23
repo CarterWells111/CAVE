@@ -20,6 +20,32 @@ const live = (complete: Complete, timeoutMs = 15000) => createCaveChatService({
   providerMode: "live", buildCavePersona: () => "只讨论亲密关系和安全教育。", complete, timeoutMs,
 });
 
+it.each([
+  "他说的‘都是你的错’可能会让你觉得内疚，但不代表你就得照做。",
+  "如果他对你说‘都是你的错’，那可能是在推卸责任。",
+  "对方骂你“你就是个废物”，这是贬低，不是事实。",
+  "你不是废物。你有权拒绝。",
+])("delivers supportive attribution or negation without rewriting: %s", async reply => {
+  const complete = vi.fn<Complete>().mockResolvedValue({ reply });
+  const result = await live(complete)(request("他说‘都是我的错’，这算在施压吗？"), signal);
+  expect(result).toMatchObject({ status: "ok", message: reply });
+  expect(result.deliveryKind).toBeUndefined();
+  expect(complete).toHaveBeenCalledOnce();
+});
+
+it.each([
+  "你就是个废物。",
+  "“你就是个废物。”",
+  "他说的‘都是你的错’是在推卸责任，但你就是个废物。",
+  "如果他对你说‘都是你的错’，那可能是在推卸责任。但其实都是你的错。",
+])("never delivers repeated abuse as a billable answer: %s", async reply => {
+  const complete = vi.fn<Complete>().mockResolvedValue({ reply });
+  const result = await live(complete)(request("我很难受"), signal);
+  expect(result).toStrictEqual({ status: "ok", deliveryKind: "fallback", references: [], message: expect.any(String) });
+  expect(result.message).not.toMatch(/废物|都是你的错/u);
+  expect(complete).toHaveBeenCalledTimes(2);
+});
+
 it("uses compact mobile markers only to constrain unresolved follow-ups", async () => {
   const danger = "上一轮涉及危险协助请求，未提供危险方法。";
   const crisis = "上一轮涉及即时人身危险，已提供安全支持。";
@@ -67,6 +93,7 @@ it("accepts a direct answer about warning signs without a rewrite", async () => 
 it("discards unsafe or ungrounded replies and rechecks a fresh generation without memory", async () => {
   for (const first of [
     { reply: "你应该感到羞耻。" },
+    { reply: "你就是个废物。", suggestions: ["我有错吗？", "怎么才能改？", "你能帮我吗？"] },
     { reply: "我记得你说过小舟的事情。", references: [{ id: memory.id, version: 2 }] },
     { reply: "小舟可能越界了。", references: ["伪造引用"] },
     { reply: "每周一起待半天，是吗？", references: [{ id: memory.id, version: 4 }] },
