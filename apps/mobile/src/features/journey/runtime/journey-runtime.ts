@@ -80,6 +80,7 @@ export type JourneyRuntime = {
   assistantHistory: AssistantHistoryRepository;
   memoryPersistence: RuntimeMemoryPersistence;
   roomHistory: RoomHistoryRepository;
+  clearDeletedAccountData(owner: string): Promise<void>;
   createJournalService(ownerAccountId: string): JournalService;
   privacySettings: PrivacySettingsRepository;
   deleteAllData(): Promise<void>;
@@ -106,6 +107,7 @@ type ComposeDependencies = RuntimeDependencies & {
   journal?: JournalRepository;
   assistantHistory?: AssistantHistoryRepository;
   memoryPersistence?: RuntimeMemoryPersistence;
+  deletedAccounts?: DatabaseSecretRepository["deletedAccounts"];
   roomHistory?: RoomHistoryRepository;
   privacySettings?: PrivacySettingsRepository;
   deleteStorage?: () => Promise<void>;
@@ -140,6 +142,7 @@ export function composeJourneyRuntime({
   journal = new InMemoryJournalRepository(),
   assistantHistory = new InMemoryAssistantHistoryRepository(),
   memoryPersistence = new InMemoryMemoryPersistence(),
+  deletedAccounts,
   roomHistory = new InMemoryRoomHistoryRepository(),
   privacySettings = new InMemoryPrivacySettingsRepository(),
   saveVersionedDraft,
@@ -174,6 +177,21 @@ export function composeJourneyRuntime({
     { createId, now },
     ownerAccountId,
   );
+  const clearDeletedAccountData = async (owner: string) => {
+    // Invalidate old sync handles immediately. The other repositories share
+    // this database, so drain each independently and retry on next launch.
+    const marker = deletedAccounts?.setPending(owner, true).catch(() => false);
+    let incomplete = false;
+    for (const repository of [memoryPersistence, assistantHistory, roomHistory]) {
+      try { await repository.clearOwner(owner); } catch { incomplete = true; }
+    }
+    await marker;
+    if (incomplete) {
+      await deletedAccounts?.setPending(owner, true);
+      throw new Error("account-cleanup-incomplete");
+    }
+    await deletedAccounts?.setPending(owner, false);
+  };
   const deleteAllData = () => memoryPersistence.withStorageDeletion(async () => {
     if (deleteStorage !== undefined) {
       if (roomHistory.withStorageDeletion) await roomHistory.withStorageDeletion(deleteStorage);
@@ -228,7 +246,7 @@ export function composeJourneyRuntime({
     }
     service.adoptPersistedJourney(draft);
   };
-  return { mode, persistence, journalPersistence, service, controller, drafts: versionedDrafts, cards, preferenceCards, shellState, reviewHistory, adultDeclaration, appearancePreferences, journal, assistantHistory, memoryPersistence, roomHistory, createJournalService, privacySettings, deleteAllData, replaceActiveReview, branchFromReview };
+  return { mode, persistence, journalPersistence, service, controller, drafts: versionedDrafts, cards, preferenceCards, shellState, reviewHistory, adultDeclaration, appearancePreferences, journal, assistantHistory, memoryPersistence, roomHistory, clearDeletedAccountData, createJournalService, privacySettings, deleteAllData, replaceActiveReview, branchFromReview };
 }
 
 export async function createJourneyRuntime({

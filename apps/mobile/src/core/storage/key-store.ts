@@ -5,6 +5,7 @@ export const SECRET_NAMES = {
   installationToken: "installation.token.v1",
   adultDeclaration: "adult.declaration.v1",
   deletionPending: "local-data.deletion-pending.v1",
+  deletedAccounts: "deleted-accounts.cleanup.v1",
   authSession: "auth.session.v1"
 } as const;
 
@@ -26,6 +27,10 @@ export interface SecureStoreAdapter {
 }
 
 export interface DatabaseSecretRepository extends SecretRepository {
+  deletedAccounts?: {
+    list(): Promise<string[]>;
+    setPending(owner: string, pending: boolean): Promise<void>;
+  };
   getDatabaseKey(): Promise<string | null>;
   deleteDatabaseKey(): Promise<void>;
   hasAdultDeclaration(): Promise<boolean>;
@@ -89,6 +94,31 @@ export function createSecretRepository({
   secureStore,
   randomBytes
 }: SecretRepositoryDependencies): DatabaseSecretRepository {
+  // This is a post-commit recovery marker, never a request to delete an
+  // account. It holds only the owners whose device cleanup is incomplete.
+  const deletedAccountsKey = SECRET_NAMES.deletedAccounts;
+  async function listDeletedAccounts(): Promise<string[]> {
+    const encoded = await secureStore.getItemAsync(deletedAccountsKey);
+    if (encoded === null) return [];
+    try {
+      const owners: unknown = JSON.parse(encoded);
+      if (Array.isArray(owners) && owners.every(id => typeof id === "string" &&
+        /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/iu.test(id))) return owners;
+    } catch { /* Never surface a malformed SecureStore value. */ }
+    throw new Error("account-cleanup-state-invalid");
+  }
+  let updates = Promise.resolve();
+  function updateDeletedAccounts(change: (owners: Set<string>) => void) {
+    const update = updates.then(async () => {
+      const owners = new Set(await listDeletedAccounts());
+      change(owners);
+      if (owners.size === 0) await secureStore.deleteItemAsync(deletedAccountsKey);
+      else await secureStore.setItemAsync(deletedAccountsKey, JSON.stringify([...owners]), DEVICE_ONLY_OPTIONS);
+    });
+    updates = update.catch(() => undefined);
+    return update;
+  }
+
   async function getOrCreate(name: string): Promise<string> {
     const existing = await secureStore.getItemAsync(name);
     if (existing !== null) return existing;
@@ -103,6 +133,13 @@ export function createSecretRepository({
   }
 
   return {
+    deletedAccounts: {
+      list: listDeletedAccounts,
+      setPending: (owner, pending) => updateDeletedAccounts(owners => {
+        if (pending) owners.add(owner);
+        else owners.delete(owner);
+      }),
+    },
     getDatabaseKey: () => secureStore.getItemAsync(SECRET_NAMES.databaseKey),
     getOrCreateDatabaseKey: () => getOrCreate(SECRET_NAMES.databaseKey),
     getOrCreateInstallationToken: () => getOrCreate(SECRET_NAMES.installationToken),
@@ -126,9 +163,11 @@ export function createSecretRepository({
       DELETION_PENDING_VALUE,
       DEVICE_ONLY_OPTIONS
     ),
-    clearPendingLocalDataDeletion: () => secureStore.deleteItemAsync(
-      SECRET_NAMES.deletionPending
-    ),
+    async clearPendingLocalDataDeletion() {
+      await updates;
+      await secureStore.deleteItemAsync(deletedAccountsKey);
+      await secureStore.deleteItemAsync(SECRET_NAMES.deletionPending);
+    },
     deleteInstallationToken: () => secureStore.deleteItemAsync(
       SECRET_NAMES.installationToken
     ),
@@ -138,6 +177,7 @@ export function createSecretRepository({
       await secureStore.deleteItemAsync(SECRET_NAMES.databaseKey);
       await secureStore.deleteItemAsync(SECRET_NAMES.installationToken);
       await secureStore.deleteItemAsync(SECRET_NAMES.authSession);
+      await secureStore.deleteItemAsync(deletedAccountsKey);
     }
   };
 }

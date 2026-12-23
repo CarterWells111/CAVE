@@ -8,6 +8,8 @@ const StateSchema = z.strictObject({
   cards: z.array(MemoryCardSchema),
   tombstones: z.array(MemoryTombstoneSchema),
   pending: z.array(MemoryMutationSchema),
+  // Local-only provenance of the latest queued edit. Older snapshots lack it.
+  privateEditIds: z.array(z.uuid()).optional(),
   retry: z.array(z.strictObject({ id: z.uuid().nullable(), requestId: z.uuid() })).default([]),
   unresolved: z.array(MemoryCardSchema).default([]),
   cursor: z.string().min(1).max(512).refine(value => value.trim() === value).nullable(),
