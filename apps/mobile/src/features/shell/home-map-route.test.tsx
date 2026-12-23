@@ -13,7 +13,9 @@ const mockGetSnapshot = jest.fn();
 const mockRunAndRefresh = jest.fn(async (action: () => Promise<unknown>) => action());
 let mockRuntime: ReturnType<typeof runtime> | null = null;
 let mockAccount = { status: "signedOut" as "signedOut" | "ready" | "loading", profile: { displayName: "阿岚" } };
-jest.mock("expo-router", () => ({ useRouter: () => mockRouter, useFocusEffect: (callback: () => (() => void) | undefined) => mockUseEffect(() => callback(), [callback]) }));
+jest.mock("expo-router", () => ({
+  useNavigationContainerRef: () => ({ current: null }),
+  useRouter: () => mockRouter, useFocusEffect: (callback: () => (() => void) | undefined) => mockUseEffect(() => callback(), [callback]) }));
 jest.mock("../journey/runtime/JourneyRuntimeProvider", () => ({ useOptionalJourneyRuntime: () => mockRuntime, useAdultDeclaration: () => ({ status: mockRuntime ? "authorized" : "public" }) }));
 jest.mock("../account/runtime/AccountProfileProvider", () => ({ useAccountProfile: () => mockAccount }));
 jest.mock("../journal/runtime/JournalAccessProvider", () => ({ useJournalAccess: () => ({ status: "ready", service: { listRecords: mockJournal } }) }));

@@ -31,6 +31,7 @@ type MockRuntime = {
 let mockRuntime: MockRuntime | null = null;
 
 jest.mock("expo-router", () => ({
+  useNavigationContainerRef: () => ({ current: null }),
   useFocusEffect: (callback: () => void) => jest.requireActual("react").useEffect(callback, [callback]),
   useRouter: () => ({ push: mockPush }),
 }));

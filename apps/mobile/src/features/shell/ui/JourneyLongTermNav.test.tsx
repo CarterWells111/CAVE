@@ -11,7 +11,9 @@ let mockRuntime: {
   snapshot: { ageConfirmed: boolean } | null;
 } | null = null;
 
-jest.mock("expo-router", () => ({ useRouter: () => mockRouter }));
+jest.mock("expo-router", () => ({
+  useNavigationContainerRef: () => ({ current: null }),
+  useRouter: () => mockRouter }));
 jest.mock("../../journey/runtime/JourneyRuntimeProvider", () => ({
   useOptionalJourneyRuntime: () => mockRuntime
 }));

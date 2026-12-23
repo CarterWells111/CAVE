@@ -95,7 +95,7 @@ test("standalone practice and final routes use real user-triggered local persist
   expect(final).toContain("controller.saveCommunicationCard()");
   expect(final).toContain("controller.completeInitialJourney()");
   expect(final).toContain('pathname: "/practice"');
-  expect(final).toContain('router.replace("/(tabs)")');
+  expect(final).toContain("returnHome();");
   expect(final).not.toContain("/cards/");
   expect(final).not.toContain("saveCardImageToLibrary");
   expect(final).not.toContain("copyConfirmedCommunicationCard");

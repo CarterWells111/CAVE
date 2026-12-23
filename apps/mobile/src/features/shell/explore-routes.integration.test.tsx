@@ -28,7 +28,7 @@ function open(initialUrl: string) {
   const context = Object.fromEntries(actual.keys().map((key) => [
     key.replace(/^\.\//u, "").replace(/\.[tj]sx?$/u, ""),
     key === "./_layout.tsx" ? Root
-      : key === "./(tabs)/journey.tsx" ? MapMarker
+      : key === "./(tabs)/journey.tsx" || key === "./(tabs)/index.tsx" ? MapMarker
         : key === "./journey/_layout.tsx" ? (() => <Stack screenOptions={{ headerShown: false }} />)
           : () => { const Page = actual(key).default; return <Page />; },
   ]));
@@ -49,7 +49,8 @@ test("real dynamic sample route pages through and exits to the map", async () =>
   expect(screen.getByText("1 / 3")).toBeTruthy();
   fireEvent.press(screen.getByRole("button", { name: "退出旅程" }));
   await screen.findByText("地图入口");
-  expect(view.getPathname()).toBe("/journey");
+  expect(view.getPathname()).toBe("/");
+  expect(router.canGoBack()).toBe(false);
   expect(mockRuntime?.snapshot).toBe(draft);
 });
 
@@ -57,7 +58,8 @@ test("unknown journey IDs have a working map-return action", async () => {
   const view = open("/explore/unknown");
   fireEvent.press(await screen.findByRole("button", { name: "返回地图" }));
   await screen.findByText("地图入口");
-  expect(view.getPathname()).toBe("/journey");
+  expect(view.getPathname()).toBe("/");
+  expect(router.canGoBack()).toBe(false);
 });
 
 test("undeclared cold links cannot show sample content or read completion", async () => {

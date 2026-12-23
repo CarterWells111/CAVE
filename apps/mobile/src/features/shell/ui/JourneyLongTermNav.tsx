@@ -1,3 +1,4 @@
+import { useReturnHome } from "./use-return-home";
 import { useRouter } from "expo-router";
 
 import { LongTermBottomNav, type LongTermTab } from "./LongTermBottomNav";
@@ -10,13 +11,18 @@ export type JourneyLongTermNavProps = Readonly<{
 
 export function JourneyLongTermNav({ activeTab, disabled = false }: JourneyLongTermNavProps) {
   const router = useRouter();
+  const returnHome = useReturnHome();
 
   return (
     <LongTermBottomNav
       activeTab={activeTab}
       destinations={MAIN_TAB_DESTINATIONS}
       disabled={disabled}
-      navigate={(tab) => { if (!disabled) router.replace(getLongTermDestination(tab).path); }}
+      navigate={(tab) => {
+        if (disabled) return;
+        if (tab === "journey") returnHome();
+        else router.replace(getLongTermDestination(tab).path);
+      }}
     />
   );
 }

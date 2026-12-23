@@ -1,3 +1,4 @@
+import { useReturnHome } from "./use-return-home";
 import { useFocusEffect, useLocalSearchParams, useRouter, type Href } from "expo-router";
 import { useCallback, useRef, type PropsWithChildren } from "react";
 
@@ -73,12 +74,14 @@ function PrefaceStep({ runtime }: { runtime: JourneyRuntimeContextValue }) {
 // never replace the active deep link when its declaration state changes.
 function Forward({ href }: { href: Href }) {
   const router = useRouter();
+  const returnHome = useReturnHome();
   const sent = useRef(false);
   useFocusEffect(useCallback(() => {
     if (sent.current) return;
     sent.current = true;
-    router.replace(href);
-  }, [href, router]));
+    if (href === "/(tabs)") returnHome();
+    else router.replace(href);
+  }, [href, returnHome, router]));
   return null;
 }
 

@@ -1,3 +1,4 @@
+import { useReturnHome } from "../../src/features/shell/ui/use-return-home";
 import { useRouter } from "expo-router";
 
 import { useOptionalAuth } from "../../src/features/auth/runtime/AuthProvider";
@@ -13,6 +14,7 @@ export default function AccountPrivacyRoute() {
   const auth = useOptionalAuth();
   const adult = useAdultDeclaration();
   const router = useRouter();
+  const returnHome = useReturnHome();
   return (
     <AccountPrivacyScreen
       signedIn={auth?.status === "signedIn" || auth?.status === "offline"}
@@ -31,9 +33,9 @@ export default function AccountPrivacyRoute() {
                 await auth?.clearLocalSession();
                 if (runtime !== null) await runtime.deleteAllData();
                 else await adult.deleteAllData?.();
-                router.replace("/(tabs)");
+                returnHome();
               },
-              onContinue: () => router.replace("/(tabs)"),
+              onContinue: returnHome,
             }
       }
       onBack={() => backOrHome(router)}

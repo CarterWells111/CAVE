@@ -3,8 +3,8 @@ import { fireEvent, render, screen } from "@testing-library/react-native";
 import PracticeRoute from "../../../app/(tabs)/practice";
 import ProfileRoute from "../../../app/(tabs)/profile";
 import ReviewsRoute from "../../../app/(tabs)/reviews";
-import { Text as MockText } from "react-native";
 
+const mockReplace = jest.fn();
 const mockPush = jest.fn();
 const mockCardsListMetadata = jest.fn();
 const mockReviewsListMetadata = jest.fn();
@@ -14,13 +14,13 @@ let mockAuthorized = false;
 let mockRuntime: unknown | null = null;
 
 jest.mock("expo-router", () => ({
+  useNavigationContainerRef: () => ({ current: null }),
   useLocalSearchParams: () => ({}),
   useFocusEffect: (callback: () => void | (() => void)) => {
     const { useEffect } = jest.requireActual<typeof import("react")>("react");
     useEffect(callback, [callback]);
   },
-  Redirect: ({ href }: { href: string }) => <MockText>{href}</MockText>,
-  useRouter: () => ({ push: mockPush }),
+  useRouter: () => ({ push: mockPush, replace: mockReplace }),
 }));
 
 jest.mock("../journey/runtime/JourneyRuntimeProvider", () => ({
@@ -48,7 +48,7 @@ beforeEach(() => {
 
 test("legacy reviews redirects home without reading private shell state", () => {
   render(<ReviewsRoute />);
-  expect(screen.getByText("/(tabs)")).toBeTruthy();
+  expect(mockReplace).toHaveBeenCalledWith("/(tabs)");
   expect(mockShellStateLoad).not.toHaveBeenCalled();
 });
 
@@ -68,7 +68,7 @@ test("shows signed-out profile without archive reads", () => {
 
 test("practice returns to the journey landing until age is confirmed", () => {
   render(<PracticeRoute />);
-  expect(screen.getByText("/(tabs)")).toBeTruthy();
+  expect(mockReplace).toHaveBeenCalledWith("/(tabs)");
   expect(mockPush).not.toHaveBeenCalled();
 });
 
@@ -91,7 +91,7 @@ test("keeps authorized preset-practice destinations session-only", () => {
 test("legacy reviews redirect does not replace an active draft", () => {
   mockRuntime = { shellState: { load: mockShellStateLoad }, replaceActiveReview: mockReplaceActiveReview };
   render(<ReviewsRoute />);
-  expect(screen.getByText("/(tabs)")).toBeTruthy();
+  expect(mockReplace).toHaveBeenCalledWith("/(tabs)");
   expect(mockReplaceActiveReview).not.toHaveBeenCalled();
   expect(mockShellStateLoad).not.toHaveBeenCalled();
 });

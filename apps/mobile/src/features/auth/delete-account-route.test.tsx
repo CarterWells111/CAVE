@@ -26,6 +26,7 @@ jest.mock("../account/runtime/account-journal-deletion-context", () => ({
 let capturedProps: Record<string, unknown> | undefined;
 
 jest.mock("expo-router", () => ({
+  useNavigationContainerRef: () => ({ current: null }),
   Redirect: () => null,
   useRouter: () => ({ back: mockBack, canGoBack: () => mockHasHistory, replace: mockReplace }),
 }));

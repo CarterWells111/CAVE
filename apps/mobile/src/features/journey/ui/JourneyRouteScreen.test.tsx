@@ -21,6 +21,7 @@ const mockRuntime = {
 };
 
 jest.mock("expo-router", () => ({
+  useNavigationContainerRef: () => ({ current: null }),
   useRouter: () => ({ replace: mockReplace }),
   useFocusEffect: (callback: () => void) => {
     const focused = mockFocused;

@@ -5,7 +5,9 @@ const mockRedirect = jest.fn();
 const mockStage = jest.fn();
 const mockRead = jest.fn();
 jest.mock("expo-router", () => ({
-  Redirect: ({ href }: { href: string }) => { mockRedirect(href); return null; },
+  useNavigationContainerRef: () => ({ current: null }),
+  useFocusEffect: (callback: () => void) => jest.requireActual("react").useEffect(callback, [callback]),
+  useRouter: () => ({ replace: mockRedirect }),
 }));
 jest.mock("../assistant/growth-review-entry", () => ({ stageGrowthReviewEntry: () => mockStage() }));
 jest.mock("./use-growth-records", () => ({ useGrowthRecords: () => mockRead() }));
