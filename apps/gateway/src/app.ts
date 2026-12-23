@@ -350,7 +350,10 @@ export function createApp(
     rateLimitStore,
     chat: createCaveChatService({
       ...chatPorts, providerMode: env.MODEL_MODE, record: createCaveRecorder(logger),
-      ...(assistantProvider ? { complete: (prompt, data, signal) => assistantProvider.generateAssistant(prompt, data, signal) } : {}),
+      ...(assistantProvider ? {
+        complete: (prompt, data, signal) => assistantProvider.generateAssistant(prompt, data, signal),
+        completeSuggestions: (prompt, data, signal) => assistantProvider.generateSuggestions(prompt, data, signal),
+      } : {}),
     }),
   }));
   app.route("/", createAssistantRoutes({

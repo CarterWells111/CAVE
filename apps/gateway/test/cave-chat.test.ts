@@ -116,22 +116,21 @@ it("requests next messages only on opt-in and keeps them separate from memory ex
 });
 
 it("recovers malformed or missing suggestions without losing a valid answer, references or proposal", async () => {
-  for (const raw of [undefined, null, {}, "继续", [null, 1, {}], [reply], [...suggestions, reply], Array(3).fill(reply)]) {
+  for (const raw of [undefined, null, {}, "继续", [null, 1, {}], [reply], Array(3).fill(reply)]) {
     const complete = vi.fn(async () => ({ reply, references: [ref], proposal, suggestions: raw }));
     const send = createCaveChatService({ ...options, complete });
     const result = await send({ ...chat, includeSuggestions: true }, signal);
     expect(result).toMatchObject({ status: "ok", message: reply, references: [ref], proposal: { kind: "update", id: ref.id } });
-    expect(result.suggestions).toHaveLength(3);
-    expect(new Set(result.suggestions).size).toBe(3);
-    expect(complete).toHaveBeenCalledOnce();
+    expect(result).not.toHaveProperty("suggestions");
+    expect(complete).toHaveBeenCalledTimes(2);
   }
 });
 
-it("suggests locally on mock chat and report only, never on greetings or rejected responses", async () => {
+it("never fabricates suggestions on mock chat, reports, greetings or rejected responses", async () => {
   const complete = vi.fn();
   const mock = createCaveChatService({ providerMode: "mock", complete });
   for (const request of [chat, report]) {
-    expect((await mock({ ...request, includeSuggestions: true }, signal)).suggestions).toHaveLength(3);
+    expect(await mock({ ...request, includeSuggestions: true }, signal)).not.toHaveProperty("suggestions");
     expect(await mock(request, signal)).not.toHaveProperty("suggestions");
   }
   expect(await mock(greeting, signal)).not.toHaveProperty("suggestions");

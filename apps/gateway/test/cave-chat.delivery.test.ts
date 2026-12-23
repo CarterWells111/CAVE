@@ -18,6 +18,7 @@ function request(content = "怎样分辨关系中是否被越界？"): ChatReque
 }
 type Complete = NonNullable<CaveChatOptions["complete"]>;
 const live = (complete: Complete, timeoutMs = 15000) => createCaveChatService({
+  completeSuggestions: async () => ({ suggestions: [] }),
   providerMode: "live", buildCavePersona: () => "只讨论亲密关系和安全教育。", complete, timeoutMs,
 });
 

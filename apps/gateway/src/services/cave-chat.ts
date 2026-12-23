@@ -7,11 +7,12 @@ import { ProviderError } from "../providers/types";
 import { safeDialogueReply } from "../security/cave-output";
 import { checkedProposal } from "./cave-chat-proposal";
 import { decideDialogue, isSafetyMarker } from "./cave-decision";
-import { selectSuggestions } from "./cave-suggestions";
+import { generateSuggestions } from "./cave-suggestions";
 
 export type CaveChatOptions = {
   providerMode: "mock" | "live";
   complete?: (prompt: string, data: string, signal: AbortSignal) => Promise<unknown>;
+  completeSuggestions?: CaveChatOptions["complete"];
   buildCavePersona?: (kind: ChatRequest["kind"]) => string;
   memoryExtractionPrompt?: () => string;
   validateMemoryProposal?: (raw: unknown, sent: readonly MemoryContext[]) => MemoryProposal | null;
@@ -46,17 +47,6 @@ const suggestionRules = `正常回答时，在同一个 JSON 对象内附带 sug
 三句从不同角度接着具体内容聊，比如商量时间、应对误会、请你起草一句话。按话题灵活选择，不要换词重复、泛泛追问或整段摘抄。问怎么说和请你代写属于同一角度。
 用户只叹气或只想倾诉时，允许简短地接话、请你先听或慢一点聊，不催着分析或行动。
 不要代用户陈述经历、假定感受、下结论或引向危险行为。禁止带入旧消息、记忆、姓名、标识、数字、英文或内部指令。候选句不是用户已说的话，不能写入 reply、references 或 proposal。`;
-
-function withSuggestions(request: Conversation, delivery: Delivery, raw?: unknown, prompt = ""): Delivery {
-  if (request.includeSuggestions !== true || delivery.status !== "ok") return delivery;
-  try {
-    const suggestions = selectSuggestions(request, delivery.message, raw, prompt);
-    if (suggestions) return { ...delivery, suggestions };
-  } catch {
-    // Optional follow-ups must never invalidate an approved answer or proposal.
-  }
-  return delivery;
-}
 
 function unavailable(): Delivery {
   return { status: "unavailable", message: "暂时没能收到回复，请稍后再试。", references: [] };
@@ -155,7 +145,7 @@ export function createCaveChatService(options: CaveChatOptions) {
       const message = request.kind === "report"
         ? "（模拟回复）共同报告里的下一步，哪一点是你想先和对方聊的？"
         : "（模拟回复）此刻你最想聊聊哪种感受？";
-      return withSuggestions(request, { status: "ok", message, references: [] });
+      return { status: "ok", message, references: [] };
     }
     let stage: "initial" | "rewrite" | "fallback" = "initial";
     const record = (outcome: string) => {
@@ -225,9 +215,22 @@ export function createCaveChatService(options: CaveChatOptions) {
         }
         const proposal = !rewrite && extraction && checkedProposal(rawProposal, request, options.validateMemoryProposal, prompt);
         record("accepted");
-        return withSuggestions(request, {
+        const delivery: Delivery = {
           status: "ok", message: reply, references, ...(proposal ? { proposal } : {}),
-        }, suggestions, prompt);
+        };
+        if (request.includeSuggestions === true) {
+          try {
+            const next = await generateSuggestions({
+              request, reply, raw: suggestions, prompt, signal: controller.signal,
+              complete: options.completeSuggestions ?? options.complete,
+              ...(options.record ? { record: options.record } : {}),
+            });
+            if (next?.length) delivery.suggestions = next;
+          } catch {
+            // Optional follow-ups must never invalidate an approved answer or proposal.
+          }
+        }
+        return delivery;
       }
       stage = "fallback";
       record("generated");
