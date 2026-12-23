@@ -1,5 +1,5 @@
-import { fireEvent, render, screen } from "@testing-library/react-native";
-import { FlatList } from "react-native";
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { Alert, FlatList, TextInput } from "react-native";
 
 import type { OverlayProps } from "../cave-bridge";
 import { CaveChat } from "./CaveChat";
@@ -15,7 +15,10 @@ function model(): OverlayProps {
   };
 }
 
+afterEach(() => { jest.restoreAllMocks(); });
+
 test("each long suggestion wraps in its own full-width touch target and remains editable", () => {
+  const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
   const props = model();
   const view = render(<CaveChat {...props} />);
   for (const text of prompts) {
@@ -27,7 +30,73 @@ test("each long suggestion wraps in its own full-width touch target and remains 
     view.rerender(<CaveChat {...props} draft={text} />);
     fireEvent.changeText(screen.getByDisplayValue(text), text + "好");
     expect(props.onDraftChange).toHaveBeenLastCalledWith(text + "好");
+    view.rerender(<CaveChat {...props} />);
   }
+  expect(alert).not.toHaveBeenCalled();
+  expect(props.onSend).not.toHaveBeenCalled();
+});
+
+function pendingReplacement() {
+  const props = { ...model(), draft: "我的未发草稿" };
+  const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+  const view = render(<CaveChat {...props} />);
+  const press = (index = 0) => {
+    fireEvent.press(screen.getByRole("button", { name: prompts[index]! }));
+    const buttons = alert.mock.calls.at(-1)?.[2];
+    const replace = buttons?.find(button => button.style === "destructive");
+    expect(replace?.text).toBe("替换草稿");
+    expect(replace?.onPress).toEqual(expect.any(Function));
+    return () => act(() => { replace?.onPress?.(); });
+  };
+  return { props, view, alert, press, confirm: press() };
+}
+
+test("cancel preserves the draft, confirmation replaces it only once and leaves it editable", () => {
+  const { props, view, alert, press, confirm: cancelled } = pendingReplacement();
+  const focus = screen.UNSAFE_getByType(TextInput).instance.focus;
+  focus.mockClear();
+  expect(alert.mock.calls[0]?.[0]).toContain("替换草稿");
+  const cancel = alert.mock.calls[0]?.[2]?.find(button => button.style === "cancel");
+  expect(cancel?.text).toBe("取消");
+  act(() => { cancel?.onPress?.(); });
+  cancelled();
+  expect(screen.getByDisplayValue(props.draft)).toBeVisible();
+  expect(props.onDraftChange).not.toHaveBeenCalled();
+  expect(focus).not.toHaveBeenCalled();
+  const confirm = press(1);
+  confirm();
+  confirm();
+  expect(props.onDraftChange).toHaveBeenCalledTimes(1);
+  expect(props.onDraftChange).toHaveBeenCalledWith(prompts[1]);
+  view.rerender(<CaveChat {...props} draft={prompts[1]!} />);
+  expect(focus).toHaveBeenCalledTimes(1);
+  fireEvent.press(screen.getByRole("button", { name: prompts[1]! }));
+  expect(focus).toHaveBeenCalledTimes(2);
+  expect(alert).toHaveBeenCalledTimes(2);
+  expect(props.onDraftChange).toHaveBeenCalledTimes(1);
+  expect(props.onSend).not.toHaveBeenCalled();
+});
+
+test.each([
+  { draft: "新草稿" }, { conversationRevision: 1 }, { onDraftChange: jest.fn() },
+  { suggestions: ["下一轮"] }, { busy: true }, { error: "请求失败" }, { remaining: 0 },
+])("a late confirmation cannot overwrite a draft after %p", change => {
+  const { props, view, confirm } = pendingReplacement();
+  const next = { ...props, ...change };
+  view.rerender(<CaveChat {...next} />);
+  confirm();
+  expect(props.onDraftChange).not.toHaveBeenCalled();
+  expect(next.onDraftChange).not.toHaveBeenCalled();
+  expect(props.onSend).not.toHaveBeenCalled();
+});
+
+test("another selection or closing the panel invalidates pending replacements", () => {
+  const { props, view, press, confirm } = pendingReplacement();
+  const newer = press(1);
+  confirm();
+  view.unmount();
+  newer();
+  expect(props.onDraftChange).not.toHaveBeenCalled();
   expect(props.onSend).not.toHaveBeenCalled();
 });
 
