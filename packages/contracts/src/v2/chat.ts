@@ -101,10 +101,19 @@ export const ChatRequestSchema = z.discriminatedUnion("kind", [
     "Message window too long");
 export type ChatRequest = z.infer<typeof ChatRequestSchema>;
 
+// Keep the Chinese prose rule in sync with mobile and gateway isChineseProse.
+function isChineseProse(text: string) {
+  const han = (text.match(/\p{Script=Han}/gu) ?? []).length;
+  const latin = (text.match(/[A-Za-z]/gu) ?? []).length;
+  return han > 0 && latin <= han * 1.5;
+}
+
 // Reject line breaks before trimming, then compare the displayed suggestions.
 const Suggestion = z.string().regex(/^[^\r\n\v\f\u0085\u2028\u2029]*$/u).trim()
-  .regex(/[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\u{20000}-\u{2a6df}]/u, "Expected Chinese text")
-  .refine(text => text.length <= 96 && Array.from(text).length <= 48, "Suggestion exceeds 48 characters");
+  .refine(text => text.length <= 96 && Array.from(text).length <= 48, {
+    message: "Suggestion exceeds 48 characters", abort: true,
+  })
+  .refine(isChineseProse, "Expected Chinese text");
 const Suggestions = z.array(Suggestion).length(3)
   .refine(items => new Set(items).size === items.length, "Duplicate suggestion");
 
