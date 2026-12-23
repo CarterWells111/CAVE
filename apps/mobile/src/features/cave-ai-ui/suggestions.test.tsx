@@ -17,11 +17,12 @@ function model(): OverlayProps {
 
 afterEach(() => { jest.restoreAllMocks(); });
 
-test("each long suggestion wraps in its own full-width touch target and remains editable", () => {
+test.each([1, 2, 3])("%i long suggestions wrap in editable full-width touch targets", count => {
   const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
-  const props = model();
+  const props = { ...model(), suggestions: prompts.slice(0, count) };
   const view = render(<CaveChat {...props} />);
-  for (const text of prompts) {
+  for (const text of prompts.slice(count)) expect(screen.queryByText(text)).toBeNull();
+  for (const text of props.suggestions) {
     const button = screen.getByRole("button", { name: text });
     expect(button).toHaveStyle({ alignSelf: "stretch", minHeight: 44 });
     expect(screen.getByText(text).props.numberOfLines).toBeUndefined();

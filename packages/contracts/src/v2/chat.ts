@@ -115,7 +115,7 @@ const Suggestion = z.string().regex(/^[^\r\n\v\f\u0085\u2028\u2029]*$/u).trim()
     message: "Suggestion exceeds 48 characters", abort: true,
   })
   .refine(isChineseProse, "Expected Chinese text");
-const Suggestions = z.array(Suggestion).length(3)
+const Suggestions = z.array(Suggestion).min(1).max(3)
   .refine(items => new Set(items).size === items.length, "Duplicate suggestion");
 
 export const ChatResponseSchema = z.strictObject({
