@@ -107,7 +107,7 @@ test("a legacy completion unlocks services only after a successful lookup", asyn
   expect(screen.getByLabelText("发给内界 AI 的消息")).toHaveProp("value", "尚未发送");
 });
 
-function mockGateway(suggestions?: string[], used = examples.usage.used) {
+function mockGateway(suggestions?: string[], used = examples.usage.used, failFirstChat = false) {
   const requests: Record<string, unknown>[] = [];
   jest.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
     const path = new URL(String(url));
@@ -122,6 +122,7 @@ function mockGateway(suggestions?: string[], used = examples.usage.used) {
       value = { ...envelope, usage };
     } else {
       if (body.kind !== "greeting") requests.push(body);
+      if (failFirstChat && body.kind === "chat" && requests.length === 1) return new Response(null, { status: 503 });
       value = { ...envelope, sessionId: body.sessionId, status: "ok", references: [], usage,
         message: "你希望怎样安排回家的时间？",
         ...(body.kind !== "greeting" && suggestions ? { suggestions } : {}) };
@@ -130,6 +131,31 @@ function mockGateway(suggestions?: string[], used = examples.usage.used) {
   });
   return requests;
 }
+
+test("a service failure offers a manual retry and preserves the suggested draft's extraction boundary", async () => {
+  mockAccount = "00000000-0000-4000-8000-000000000083";
+  const choice = "我想先想想自己的感受";
+  const requests = mockGateway(["怎样约定回家时间？", choice, "能帮我练习怎么开口吗？"], examples.usage.used, true);
+  render(<CaveHost blocked={false}><Report /></CaveHost>);
+  const open = () => fireEvent.press(screen.getByRole("button", { name: "内界 AI" }));
+  const reopen = () => { fireEvent.press(screen.getByLabelText("收起")); open(); };
+  open();
+  await screen.findByText(/一小时/);
+  fireEvent.changeText(screen.getByLabelText("发给内界 AI 的消息"), "怎样分辨关系中是否被越界？");
+  fireEvent.press(screen.getByLabelText("发送"));
+  expect(await screen.findByText(/服务暂时不可用/)).toBeVisible();
+  expect(screen.queryByText(/网络连接失败/)).toBeNull();
+  expect(requests).toHaveLength(1);
+  reopen();
+  fireEvent.press(screen.getByRole("button", { name: "重试" }));
+  fireEvent.press(await screen.findByRole("button", { name: choice }));
+  expect(requests[1]).toEqual(requests[0]);
+  reopen();
+  fireEvent.press(screen.getByLabelText("发送"));
+  await waitFor(() => expect(requests).toHaveLength(3));
+  expect(requests[2]).toMatchObject({ kind: "chat", extractMemory: false });
+  expect(requests[2]?.requestId).not.toBe(requests[0]?.requestId);
+});
 
 test("only the explicit report button analyzes a ready report, without a draft or manual send", async () => {
   const requests = mockGateway();

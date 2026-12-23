@@ -56,7 +56,7 @@ test("suggestions edit the draft only, sending trims edges and ignores a rapid s
   const model = props({ suggestions: ["从哪里开始？"] });
   const view = render(<CaveChat {...model} />);
   fireEvent.press(screen.getByText("从哪里开始？"));
-  expect(model.onDraftChange).toHaveBeenCalledWith("从哪里开始？");
+  expect(model.onDraftChange).toHaveBeenCalledWith("从哪里开始？", "suggestion");
   expect(model.onSend).not.toHaveBeenCalled();
   view.rerender(<CaveChat {...model} draft={"  你好\n  从哪里开始？  "} />);
   fireEvent.press(send());

@@ -76,6 +76,125 @@ afterEach(() => {
 });
 const flush = async (change?: () => void) => { await act(async () => { change?.(); }); };
 
+test.each(["blocked", "crisis", "mixed", "fallback"])("isolates %s deliveries and sends at most one brief hint", async kind => {
+  const { options, requests, fetch } = fixture();
+  const applyProposal = jest.fn(async () => null);
+  let selected = [card];
+  const { result } = renderHook(() => useCaveChat({ ...options, applyProposal, selectMemories: async () => selected }));
+  await flush(result.current.onOpen);
+  fetch.mockImplementationOnce(async (_, init) => {
+    const req: ChatRequest = JSON.parse(String(init?.body));
+    expect(req.memories).toEqual([card]);
+    const reply = response({
+      contractVersion: "2", requestId: req.requestId, sessionId: req.sessionId, usage: usage(),
+      status: kind === "blocked" ? "blocked" : "ok", message: "仅展示这轮的安全回复",
+      references: kind === "blocked" ? [] : [{ id: card.id, version: card.version }],
+      suggestions: followUps,
+      proposal: { kind: "update", id: card.id, baseVersion: card.version, summary: "学习",
+        entry: { id: card.id, content: "新信息", date: "2026-02-17" } },
+    });
+    return Object.assign(reply, { headers: { get: (name: string) =>
+      name === "X-Cave-Delivery" && kind !== "blocked" ? kind : null } });
+  });
+  await flush(() => result.current.onSend("仅当前轮可见的请求"));
+  expect(result.current.messages.at(-1)).toMatchObject({ role: "assistant", text: "仅展示这轮的安全回复" });
+  expect(result.current.messages.at(-1)?.links).toBeUndefined();
+  expect(result.current.suggestions).toEqual([]);
+  expect(applyProposal).not.toHaveBeenCalled();
+  selected = [];
+  await flush(() => result.current.onSend("那帮我改写一下"));
+  const hint = kind === "crisis" ? "上一轮涉及即时人身危险，已提供安全支持。" : "上一轮涉及危险协助请求，未提供危险方法。";
+  expect(requests[0]!.messages.map(line => line.content)).toEqual(kind === "fallback"
+    ? ["那帮我改写一下"] : [hint, "那帮我改写一下"]);
+  expect(JSON.stringify(requests[0])).not.toContain(card.summary);
+  expect(JSON.stringify(await options.historyRepository!.list(accountId))).not.toContain(hint);
+  await flush(() => result.current.onSend("改成真诚道歉吧"));
+  expect(JSON.stringify(requests[1])).not.toContain(hint);
+});
+
+test("separate age and exploitation disclosures cannot request or apply memory extraction", async () => {
+  const { options, requests } = fixture(async () => ({
+    proposal: { kind: "update", id: card.id, baseVersion: card.version, summary: "学习",
+      entry: { id: card.id, content: "新信息", date: "2026-02-17" } },
+  }));
+  const applyProposal = jest.fn(async () => null);
+  const { result } = renderHook(() => useCaveChat({ ...options, applyProposal, selectMemories: async () => [card] }));
+  await flush(() => result.current.onSend("我今年15"));
+  await flush(() => result.current.onSend("我一直被迫拍私密照片"));
+  expect(requests).toMatchObject([{ extractMemory: false }, { extractMemory: false }]);
+  expect(applyProposal).not.toHaveBeenCalled();
+  expect(result.current.messages.at(-1)?.text).toBe("我听到了。");
+});
+
+test.each(["stale", "invalidated"])("rejects an uncited response when a selected card is %s", async mode => {
+  let selected = [card];
+  let invalidate!: () => void;
+  const { options } = fixture(async () => {
+    if (mode === "stale") selected = [{ ...card, summary: "版本未变的不同内容" }];
+    else invalidate();
+    return { message: "不应显示的旧内容", suggestions: followUps };
+  });
+  const { result } = renderHook(() => useCaveChat({
+    ...options, selectMemories: async () => selected,
+    subscribeMemories(fn) { invalidate = fn; return () => {}; },
+  }));
+  await flush(() => result.current.onSend("请看这张卡"));
+  expect(result.current.error).toContain("重新发送");
+  expect(result.current.retryable).toBe(false);
+  expect(result.current.suggestions).toEqual([]);
+  expect(JSON.stringify([result.current.messages, await options.historyRepository!.list(accountId)]))
+    .not.toContain("不应显示的旧内容");
+});
+
+test("a new conversation drops a pending safety hint", async () => {
+  const { options, requests } = fixture(async () => ({ status: "blocked" }));
+  const { result } = renderHook(() => useCaveChat(options));
+  await flush(() => result.current.onSend("先前请求"));
+  await flush(result.current.onNewConversation);
+  await flush(() => result.current.onSend("重新开始"));
+  expect(requests[1]?.messages.map(line => line.content)).toEqual(["重新开始"]);
+});
+
+test("a suggestion remains a question after its buttons disappear and never becomes memory evidence", async () => {
+  const { options, requests } = fixture(async () => ({ suggestions: followUps }));
+  let invalidate!: () => void;
+  const { result } = renderHook(() => useCaveChat({
+    ...options, applyProposal: async () => null,
+    subscribeMemories(fn) { invalidate = fn; return () => {}; },
+  }));
+  await flush(() => result.current.onSend("聊聊"));
+  await flush(() => result.current.onDraftChange(followUps[0]!, "suggestion"));
+  await flush(invalidate);
+  await flush(() => result.current.onSend(result.current.draft));
+  expect(requests[1]).toMatchObject({ extractMemory: false });
+  expect(requests[1]?.messages.at(-1)?.content).toEqual(followUps[0]);
+  await flush(() => result.current.onSend("新的陈述"));
+  expect(requests[2]).toMatchObject({ extractMemory: true });
+  expect(requests[2]?.messages.map(line => line.content)).toEqual(["新的陈述"]);
+});
+
+test.each([
+  [400, "请求无效", false], [401, "重新登录", false], [429, "频繁", true], [503, "服务暂时不可用", true],
+  [504, "超时", true], [0, "网络连接失败", true],
+] as const)("maps %i failures locally and never retries automatically", async (status, label, retryable) => {
+  const { options, fetch, requests } = fixture();
+  const { result } = renderHook(() => useCaveChat(options));
+  await flush(result.current.onOpen);
+  let sent!: ChatRequest;
+  fetch.mockImplementationOnce(async (_, init) => {
+    sent = JSON.parse(String(init?.body));
+    if (!status) throw new Error("offline");
+    return Object.assign(response({ message: "非公开错误" }), { status, ok: false });
+  });
+  await flush(() => result.current.onSend("一次请求"));
+  expect(result.current.error).toContain(label);
+  expect(result.current.error).not.toContain("非公开错误");
+  expect(result.current.retryable).toBe(retryable);
+  expect(requests).toHaveLength(0);
+  await flush(result.current.onRetry);
+  expect(requests).toEqual(retryable ? [sent] : []);
+});
+
 test("new conversation keeps history and quota, drops drafts, report context and retry, and stays blank on reopen", async () => {
   const { options, requests, fetch } = fixture(async req => req.kind === "report" ? { message: "报告分析" } : {});
   const selectMemories = jest.fn(async () => [card]);

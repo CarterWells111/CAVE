@@ -18,7 +18,7 @@ export type OverlayProps = Readonly<{
   messages: readonly ChatLine[];
   suggestions: readonly string[];
   draft: string;
-  onDraftChange: (value: string) => void;
+  onDraftChange: (value: string, source?: "suggestion") => void;
   onSend: (text: string) => void;
   onNewConversation?: () => void;
   busy: boolean;

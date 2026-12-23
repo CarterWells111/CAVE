@@ -71,9 +71,7 @@ test("validates the actual sent exchange before exposing replies, references or 
     .rejects.toMatchObject({ code: "invalid-response" });
   for (const patch of [
     { requestId: id(5) }, { sessionId: id(6) }, { usage: { ...usage, timeZone: "Unknown/Zone" } },
-    { references: [{ id: memory.id, version: 2 }] }, { proposal: {
-      kind: "update", id: memory.id, baseVersion: 1, summary: "学习", entry: { id: id(7), date: "2026-07-01", content: "新变化" },
-    } },
+    { references: [{ id: memory.id, version: 2 }] },
   ]) {
     await expect(fixture({ ...result, ...patch }).send(request, signal())).rejects.toMatchObject({ code: "invalid-response" });
   }
@@ -107,7 +105,10 @@ test("sends the local zone and requires an echoed ID, accepting the account's ef
 test("distinguishes a shared quota from throttling and never surfaces server details", async () => {
   const quota = { ...result, status: "quota-exceeded", usage: { ...usage, used: 50 } };
   await expect(fixture(quota, 429).send(request, signal())).resolves.toEqual(quota);
-  for (const [status, code] of [[401, "unauthorized"], [429, "rate-limit"], [500, "network"]] as const) {
+  for (const [status, code] of [
+    [400, "invalid-input"], [401, "unauthorized"], [429, "rate-limit"],
+    [500, "unavailable"], [503, "unavailable"], [504, "timeout"],
+  ] as const) {
     await expect(fixture({ error: "sensitive" }, status).send(request, signal())).rejects.toMatchObject({ code, message: code });
   }
 });
@@ -144,5 +145,29 @@ test("settles on cancellation and timeout even when the underlying token or fetc
   controller.abort();
   await expect(pending).rejects.toMatchObject({ code: "cancelled" });
   const stalled = createCaveClient({ ...settings, timeoutMs: 5, fetch: () => new Promise<Response>(() => {}) });
-  await expect(stalled.send(request, signal())).rejects.toMatchObject({ code: "network" });
+  await expect(stalled.send(request, signal())).rejects.toMatchObject({ code: "timeout" });
+});
+
+test("discards only broken or unrequested additions, keeping a validated reply", async () => {
+  const suggestions = ["先说说自己的想法", "该怎么开口？", "可以先暂停吗？"];
+  const proposal = {
+    kind: "update", id: memory.id, baseVersion: 1, summary: "学习", entry: { id: id(7), date: "2026-07-01", content: "新变化" },
+  };
+  const full = { ...request, includeSuggestions: true, extractMemory: true };
+  await expect(fixture({ ...result, suggestions, proposal }).send(request, signal())).resolves.toEqual(result);
+  await expect(fixture({ ...result, suggestions, proposal: { ...proposal, baseVersion: 2 } }).send(full, signal()))
+    .resolves.toEqual({ ...result, suggestions });
+  await expect(fixture({ ...result, suggestions: ["异常"], proposal }).send(full, signal()))
+    .resolves.toEqual({ ...result, proposal });
+  await expect(fixture({ ...result, deliveryKind: "fallback" }).send(full, signal()))
+    .rejects.toMatchObject({ code: "invalid-response" });
+});
+
+test("distinguishes rejected credentials from connectivity problems before sending", async () => {
+  const fetch = jest.fn(async () => reply(result));
+  const client = createCaveClient({ ...settings, fetch, getAccessToken: async () => {
+    throw Object.assign(new Error("private"), { code: "AUTH_UNAUTHORIZED" });
+  } });
+  await expect(client.send(request, signal())).rejects.toMatchObject({ code: "unauthorized" });
+  expect(fetch).not.toHaveBeenCalled();
 });
