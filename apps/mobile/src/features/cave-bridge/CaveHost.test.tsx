@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import { Text } from "react-native";
 import { caveV2Examples as examples } from "@cave/contracts/v2/examples";
+import { DEFAULT_ACCOUNT_DISPLAY_NAME } from "../account/domain/account-profile";
 import { InMemoryAssistantHistoryRepository } from "../assistant/history/in-memory-assistant-history-repository";
 import { InMemoryMemoryPersistence } from "../memory-storage";
 import { CaveHost } from "./CaveHost";
@@ -12,6 +13,7 @@ const mockPersistence = new InMemoryMemoryPersistence();
 const mockToken = jest.fn(async () => "test-only");
 let mockAccount = examples.syncResponse.ownerAccountId;
 let mockProfileLoading = false;
+let mockDisplayName = "小禾";
 let mockId = 0;
 jest.mock("expo-crypto", () => ({
   randomUUID: () => `10000000-0000-4000-8000-${String(++mockId).padStart(12, "0")}`,
@@ -29,7 +31,7 @@ jest.mock("../journey/runtime/JourneyRuntimeProvider", () => ({
 jest.mock("../account/runtime/AccountProfileProvider", () => ({
   useAccountProfile: () => mockProfileLoading
     ? { status: "loading", accountId: mockAccount }
-    : { status: "ready", accountId: mockAccount, profile: { displayName: "小禾" } },
+    : { status: "ready", accountId: mockAccount, profile: { displayName: mockDisplayName } },
 }));
 jest.mock("../../config/gateway", () => ({
   getGatewayUrl: () => "https://local.invalid", isAllowedGatewayUrl: () => true,
@@ -51,9 +53,10 @@ afterEach(() => {
   jest.restoreAllMocks();
   mockAccount = examples.syncResponse.ownerAccountId;
   mockProfileLoading = false;
+  mockDisplayName = "小禾";
 });
 
-test("only the explicit report button analyzes a ready report, without a draft or manual send", async () => {
+function mockGateway(suggestions?: string[]) {
   const requests: Record<string, unknown>[] = [];
   jest.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
     const path = new URL(String(url));
@@ -69,17 +72,23 @@ test("only the explicit report button analyzes a ready report, without a draft o
     } else {
       if (body.kind !== "greeting") requests.push(body);
       value = { ...envelope, sessionId: body.sessionId, status: "ok", references: [], usage,
-        message: "你希望怎样安排回家的时间？" };
+        message: "你希望怎样安排回家的时间？",
+        ...(body.kind !== "greeting" && suggestions ? { suggestions } : {}) };
     }
     return new Response(JSON.stringify(value), { status: 200 });
   });
+  return requests;
+}
+
+test("only the explicit report button analyzes a ready report, without a draft or manual send", async () => {
+  const requests = mockGateway();
   mockProfileLoading = true;
   const root = render(<CaveHost blocked={false}><Report /></CaveHost>);
   fireEvent.press(screen.getByRole("button", { name: "内界 AI" }));
   expect(screen.queryByText(/希望我怎么称呼你/)).toBeNull();
   mockProfileLoading = false;
   root.rerender(<CaveHost blocked={false}><Report /></CaveHost>);
-  expect(await screen.findByText(/小禾，你好/)).toBeTruthy();
+  expect(await screen.findByText(/小禾，妳好/)).toBeTruthy();
   expect(requests).toHaveLength(0);
   fireEvent.press(screen.getByLabelText("收起"));
   fireEvent.press(screen.getByText("聊一聊"));
@@ -87,6 +96,7 @@ test("only the explicit report button analyzes a ready report, without a draft o
   expect(requests[0]).toMatchObject({ kind: "report", memories: [], messages: [],
     reportContext: examples.reportRequest.kind === "report" && examples.reportRequest.reportContext });
   expect(requests[0]?.extractMemory).not.toBe(true);
+  expect(requests[0]).toMatchObject({ includeSuggestions: true, nickname: "小禾", addressPreference: "妳" });
   expect(await screen.findByText("你希望怎样安排回家的时间？")).toBeTruthy();
   mockAccount = "00000000-0000-4000-8000-000000000009";
   root.rerender(<CaveHost blocked={false}><Report /></CaveHost>);
@@ -94,4 +104,41 @@ test("only the explicit report button analyzes a ready report, without a draft o
   expect(screen.queryByText("你希望怎样安排回家的时间？")).toBeNull();
   root.rerender(<CaveHost blocked><Report /></CaveHost>);
   expect(screen.queryByTestId("cave-launcher")).toBeNull();
+});
+
+test("a reply offers three editable next steps and a new chat keeps the quota and archived conversation", async () => {
+  mockAccount = "00000000-0000-4000-8000-000000000081";
+  mockDisplayName = DEFAULT_ACCOUNT_DISPLAY_NAME;
+  const choices = ["怎样约定回家时间？", "我想先想想自己的感受", "能帮我练习怎么开口吗？"];
+  const requests = mockGateway(choices);
+  render(<CaveHost blocked={false}><Report /></CaveHost>);
+  fireEvent.press(screen.getByRole("button", { name: "内界 AI" }));
+  await screen.findByText(/一小时/);
+  const input = () => screen.getByLabelText("发给内界 AI 的消息");
+  fireEvent.changeText(input(), "我担心说想早点回家会让对方失望");
+  fireEvent.press(screen.getByLabelText("发送"));
+  await screen.findByText(choices[0]!);
+  for (const choice of choices) expect(screen.getByText(choice)).toBeVisible();
+  expect(requests[0]).toMatchObject({ kind: "chat", includeSuggestions: true, nickname: "妳", addressPreference: "妳" });
+  expect(screen.getByText(/98%/)).toBeVisible();
+  fireEvent.press(screen.getByText(choices[1]!));
+  expect(input()).toHaveProp("value", choices[1]);
+  fireEvent.changeText(input(), "");
+  fireEvent.press(screen.getByLabelText("开启新会话"));
+  await waitFor(() => expect(screen.queryByText("你希望怎样安排回家的时间？")).toBeNull());
+  for (const choice of choices) expect(screen.queryByText(choice)).toBeNull();
+  expect(screen.getByText(/98%/)).toBeVisible();
+  expect(input()).toHaveProp("value", "");
+  expect(requests).toHaveLength(1);
+  const rows = await mockHistory.list(mockAccount);
+  const archived = rows.find(row => row.id === requests[0]?.sessionId);
+  expect(archived?.turns.at(-1)?.response.message).toBe("你希望怎样安排回家的时间？");
+  expect(JSON.stringify(archived)).not.toContain(choices[1]);
+
+  const next = "明天发言很紧张，睡前怎么放松？";
+  fireEvent.changeText(input(), next);
+  fireEvent.press(screen.getByLabelText("发送"));
+  await waitFor(() => expect(requests).toHaveLength(2));
+  expect(requests[1]?.sessionId).not.toBe(requests[0]?.sessionId);
+  expect(requests[1]?.messages).toEqual([expect.objectContaining({ role: "user", content: next })]);
 });

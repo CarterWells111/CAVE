@@ -5,7 +5,7 @@ import { AppState } from "react-native";
 import { getGatewayUrl } from "../../config/gateway";
 import { ScreenBottomClearance } from "../../core/ui/Screen";
 import { DEFAULT_ACCOUNT_DISPLAY_NAME } from "../account/domain/account-profile";
-import { useOptionalAccountPreferences } from "../account/runtime/AccountPreferencesProvider";
+import { useEffectiveAddressPreference, useOptionalAccountPreferences } from "../account/runtime/AccountPreferencesProvider";
 import { useAccountProfile } from "../account/runtime/AccountProfileProvider";
 import { useAuth } from "../auth/runtime/AuthProvider";
 import { useCaveChat } from "../cave-ai-runtime";
@@ -63,6 +63,7 @@ export function CaveHost({ children, blocked }: PropsWithChildren<{ blocked: boo
   const profile = useAccountProfile();
   const path = usePathname();
   const preferences = useOptionalAccountPreferences();
+  const addressPreference = useEffectiveAddressPreference();
   const candidate = !blocked && accountId && adult.status === "authorized" && runtime &&
     (status === "signedIn" || status === "offline") ? accountId : null;
   // Wait for the initial age decision, without losing a draft on routine foreground refresh.
@@ -92,6 +93,7 @@ export function CaveHost({ children, blocked }: PropsWithChildren<{ blocked: boo
   const chat = useCaveChat({
     enabled: !!owner, accountId: owner, historyRepository: runtime?.assistantHistory,
     displayName: name === DEFAULT_ACCOUNT_DISPLAY_NAME ? undefined : name,
+    addressPreference,
     baseUrl,
     getAccessToken: async () => {
       if (!owner) throw new Error("signed-out");
@@ -144,9 +146,10 @@ export function CaveHost({ children, blocked }: PropsWithChildren<{ blocked: boo
         draft={chat.draft}
         onDraftChange={chat.onDraftChange}
         onSend={text => { if (owner && permitted.current === owner) chat.onSend(text); }}
+        onNewConversation={() => { if (owner && permitted.current === owner) chat.onNewConversation(); }}
         onRetry={() => { if (owner && permitted.current === owner) chat.onRetry(); }}
         retryable={chat.retryable}
-        busy={chat.busy || profile.status === "loading"}
+        busy={chat.busy || !!pending || profile.status === "loading"}
         error={chat.error}
         suggestions={chat.suggestions}
         greeting={!pending && chat.greeting ? greetingFor(path, library?.memories ?? [], chat.greeting) : null}
