@@ -172,7 +172,7 @@ export function CaveChat({
     const replace = () => {
       if (confirmation.current !== ticket) return;
       confirmation.current++;
-      onDraftChange(text);
+      onDraftChange(text, "suggestion");
       input.current?.focus();
     };
     if (!currentDraft.current.trim()) return replace();

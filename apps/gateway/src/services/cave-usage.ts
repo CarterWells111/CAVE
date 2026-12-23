@@ -6,12 +6,28 @@ import { digestOpaqueToken } from "../auth/crypto";
 type Kind = "chat" | "report" | "greeting";
 type Outcome = "accepted" | "duplicate" | "exhausted";
 type Decision = { outcome: Outcome; usage: ChatUsage };
-export type RequestLease = { token: string; release(): Promise<void> };
+type Grants = readonly { id: string; version: number }[];
+
+// Every card mutation (including disabling and deleting) advances its version.
+// Fence the final write itself against changes after the projection check.
+function memoryFence(accountId: string, grants: Grants = []) {
+  return {
+    sql: grants.map(() => " AND EXISTS (SELECT 1 FROM memory_cards WHERE account_id = ? AND id = ? AND version = ?)").join(""),
+    values: grants.flatMap(({ id, version }) => [accountId, id.toLowerCase(), version]),
+  };
+}
+
+export type RequestLease = {
+  token: string;
+  grants?: Grants;
+  release(): Promise<void>;
+  completeFree(now: number): Promise<boolean>;
+};
 // Longer than the bounded model call. A lost Worker cannot lock a request forever.
 const LEASE_MS = 60_000;
 export interface CaveUsageStore {
   read(accountId: string, timeZone: string | undefined, now: number): Promise<ChatUsage>;
-  claim(accountId: string, requestId: string, payload: unknown, now: number): Promise<RequestLease | null>;
+  claim(accountId: string, requestId: string, payload: unknown, now: number, grants?: Grants): Promise<RequestLease | null>;
   consume(accountId: string, timeZone: string | undefined, now: number, requestId: string, kind: Kind, lease?: RequestLease): Promise<Outcome>;
   consumeWithUsage(accountId: string, timeZone: string | undefined, now: number, requestId: string, kind: Kind, lease?: RequestLease): Promise<Decision>;
   has(accountId: string, requestId: string): Promise<boolean>;
@@ -122,7 +138,7 @@ export class D1CaveUsageStore implements CaveUsageStore {
     return row !== null;
   }
 
-  async claim(accountId: string, requestId: string, payload: unknown, now: number): Promise<RequestLease | null> {
+  async claim(accountId: string, requestId: string, payload: unknown, now: number, grants: Grants = []): Promise<RequestLease | null> {
     const key = requestId.toLowerCase();
     // Both routes pass a strict schema projection, so equivalent JSON key
     // orders produce the same fingerprint. Include the account and request ID.
@@ -142,6 +158,18 @@ export class D1CaveUsageStore implements CaveUsageStore {
     if (!result.meta.changes) return null;
     return {
       token,
+      grants,
+      // A zero-cost usage event would count as a greeting. Instead seal the
+      // existing lease with a non-digest marker until normal seven-day pruning.
+      // claim() cannot match this marker to any payload, even after expiry.
+      completeFree: async finishedAt => {
+        const fence = memoryFence(accountId, grants);
+        const closed = await this.db.prepare(`UPDATE cave_usage_leases SET lease_id = NULL, payload_digest = 'completed'
+          WHERE account_id = ? AND request_digest = ? AND lease_id = ? AND expires_at > ?${fence.sql}`)
+          .bind(accountId, digest, token, finishedAt, ...fence.values).run();
+        if (!closed.success) throw new Error("usage-completion-unavailable");
+        return closed.meta.changes === 1;
+      },
       release: async () => {
         await this.db.prepare(`UPDATE cave_usage_leases SET lease_id = NULL
           WHERE account_id = ? AND request_digest = ? AND lease_id = ?`).bind(accountId, digest, token).run();
@@ -177,15 +205,16 @@ export class D1CaveUsageStore implements CaveUsageStore {
            AND cost = 0 AND occurred_at > ?)`
       : `(SELECT COALESCE(SUM(cost), 0) FROM cave_usage_events WHERE account_id = z.account_id
            AND occurred_at >= z.paid_from) < ?`;
+    const fence = memoryFence(accountId, lease?.grants);
     const charge = this.db.prepare(`INSERT INTO cave_usage_events (account_id, request_digest, occurred_at, cost)
       SELECT z.account_id, ?, ?, ? FROM cave_usage_zones z
       WHERE z.account_id = ? AND z.time_zone IS ? AND z.resets_at = ? AND ${allowance}
         AND (SELECT lease_id FROM cave_usage_leases WHERE account_id = z.account_id
-             AND request_digest = ? AND expires_at > ?) IS ?
+             AND request_digest = ? AND expires_at > ?) IS ?${fence.sql}
       ON CONFLICT(account_id, request_digest) DO NOTHING`)
       .bind(digest, now, greeting ? 0 : 1, accountId, window.time_zone, window.resets_at,
         ...(greeting ? [GREETING_DAILY_LIMIT, now - GREETING_INTERVAL_MS] : [CHAT_DAILY_LIMIT]),
-        digest, now, lease?.token ?? null);
+        digest, now, lease?.token ?? null, ...fence.values);
     // D1 rolls back the entire batch if the snapshot query fails.
     const [result, snapshot] = await this.db.batch<Counts>([charge, this.counts(accountId, window, digest, now)]);
     if (!result?.success || !snapshot?.success) throw new Error("usage-charge-unavailable");

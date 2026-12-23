@@ -1,2 +1,2 @@
 export { filterMemoryReferences, selectMemoryContext } from "./retrieval";
-export { planMemoryMutation } from "./mutation";
+export { canExtractMemory, planMemoryMutation } from "./mutation";

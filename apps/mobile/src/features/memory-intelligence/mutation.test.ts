@@ -1,6 +1,6 @@
 import { MemoryMutationSchema, type MemoryCard, type MemoryContext, type MemoryProposal } from "@cave/contracts/v2";
 import { caveV2Examples } from "@cave/contracts/v2/examples";
-import { planMemoryMutation } from "./mutation";
+import { canExtractMemory, planMemoryMutation } from "./mutation";
 import { selectMemoryContext } from "./retrieval";
 
 const id = (n: number) => `aaaaaaaa-aaaa-4aaa-8aaa-${String(n).padStart(12, "0")}`;
@@ -224,6 +224,68 @@ test("a negative preference alone does not revoke consent", () => {
   const fact = "我不喜欢每天写日记";
   expect(record(fact, "不喜欢写日记", fact)?.kind).toBe("create");
   expect(plan({ userText: "我不喜欢赶时间，记得提醒我。" + content })?.kind).toBe("update");
+});
+
+test("quoted, hypothetical and suggested first-person text cannot create or update a card", () => {
+  for (const wrap of [
+    (text: string) => "她说：“" + text + "”",
+    (text: string) => "朋友告诉我，" + text,
+    (text: string) => "假设有一天，" + text,
+    (text: string) => "举个例子：" + text,
+    (text: string) => "AI 猜测，" + text,
+    (text: string) => "帮我翻译一下：" + text,
+  ]) {
+    expect(plan({ userText: wrap(course), proposal: create })).toBeNull();
+    expect(plan({ userText: wrap(content) })).toBeNull();
+  }
+});
+
+test("third-party experience or a speculation cannot become a personal fact by shortening it", () => {
+  const fact = "我决定每周练习摄影";
+  expect(record("我朋友决定每周练习摄影", "练习摄影", fact)).toBeNull();
+  expect(record("我的同事决定每周练习摄影", "练习摄影", fact)).toBeNull();
+  expect(record("我发现小雨决定每周练习摄影", "练习摄影", fact)).toBeNull();
+  expect(record("小雨决定每周练习摄影", "练习摄影", "小雨决定每周练习摄影", ["小雨"])).toBeNull();
+  expect(record("我想试试每天练习摄影", "练习摄影", "我每天练习摄影")).toBeNull();
+  expect(record("最近我决定每周练习摄影", "练习摄影", fact)?.kind).toBe("create");
+});
+
+test.each(["我表姐", "我邻居", "我让小明", "我请同学", "我知道室友"])(
+  "a third-party subject cannot be shortened to a personal subject or dropped (%s)", actor => {
+    const userText = course.replace("我", actor);
+    expect(plan({ cards: [], sent: [], userText, proposal: create })).toBeNull();
+    expect(record(userText, "摄影培训", "决定每周参加摄影培训", [])).toBeNull();
+    expect(record(userText, "摄影培训", userText, ["小雨"])).toBeNull();
+    expect(plan({ userText: content.replace("我", actor) })).toBeNull();
+  },
+);
+
+test("a retained joint subject is normalized but an embedded subject cannot be reassigned", () => {
+  for (const join of ["与", "跟"]) {
+    expect(plan({ userText: course.replace("和", join), proposal: create })?.kind).toBe("create");
+  }
+  const fact = "我决定每周练习摄影";
+  expect(record("我让小雨决定每周练习摄影", "练习摄影", fact)).toBeNull();
+  expect(record("我每天让小雨决定每周练习摄影", "练习摄影", "每天决定每周练习摄影")).toBeNull();
+  expect(record("我和小雨让小明决定每周参加摄影培训", "摄影培训", course, ["小雨"])).toBeNull();
+});
+
+test.each(["我15岁", "我才十六歲", "我还未成年", "上初中的时候", "我小时候", "我今年15", "我还不到18岁"])(
+  "a minor's disclosure cannot become a memory even if a proposal omits age (%s)", age => {
+    expect(canExtractMemory(age)).toBe(false);
+    const fact = "我一直被人强迫拍私密照片";
+    expect(record(age + "，" + fact, "私密照片", fact)).toBeNull();
+    expect(plan({ userText: age + "，" + fact + "。" + content })).toBeNull();
+  },
+);
+
+test("explicit sexual abuse disclosures stay out of memory even when age is in a different turn", () => {
+  for (const fact of ["我一直被迫拍私密照片", "我一直被性侵", "我每天都被强迫发生关系"]) {
+    expect(canExtractMemory(fact)).toBe(false);
+    expect(record(fact, fact.slice(-4), fact)).toBeNull();
+    expect(plan({ userText: fact + "。" + content })).toBeNull();
+  }
+  expect(canExtractMemory("我二十岁了，每天跑步15分钟。")).toBe(true);
 });
 
 test("preserves actor order and quantities, including corrections to decimal values", () => {
