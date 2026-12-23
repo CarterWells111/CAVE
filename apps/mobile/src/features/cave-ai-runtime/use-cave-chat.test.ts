@@ -12,6 +12,7 @@ jest.mock("expo-crypto", () => ({
 
 const start = Date.parse("2026-02-17T09:00:00Z");
 const hour = 3600_000;
+const followUps = ["先说说我的顾虑", "有哪些可选的做法？", "我想练习表达边界"];
 const accountId = "00000000-0000-4000-8000-000000000001";
 const card: MemoryContext = {
   id: "00000000-0000-4000-8000-000000000003", version: 1, title: "成长",
@@ -74,6 +75,90 @@ afterEach(() => {
   jest.useRealTimers();
 });
 const flush = async (change?: () => void) => { await act(async () => { change?.(); }); };
+
+test("new conversation keeps history and quota, drops drafts, report context and retry, and stays blank on reopen", async () => {
+  const { options, requests, fetch } = fixture(async req => req.kind === "report" ? { message: "报告分析" } : {});
+  const selectMemories = jest.fn(async () => [card]);
+  const mounted = renderHook(() => useCaveChat({ ...options, selectMemories }));
+  const { result } = mounted;
+  await flush(() => result.current.discussReport(ready));
+  await flush(() => result.current.onDraftChange("上一段草稿"));
+  fetch.mockRejectedValueOnce(new Error("offline"));
+  await flush(() => result.current.discussReport(ready));
+  expect(result.current.retryable).toBe(true);
+  const previous = result.current.history;
+  const count = fetch.mock.calls.length;
+  await flush(() => { result.current.onNewConversation(); result.current.onNewConversation(); });
+  await flush(() => { result.current.onOpen(); result.current.onRetry(); });
+  expect(result.current).toMatchObject({
+    messages: [], draft: "", error: null, retryable: false, remaining: 49, history: previous,
+  });
+  expect(fetch).toHaveBeenCalledTimes(count);
+  mounted.unmount();
+  const next = renderHook(() => useCaveChat({ ...options, selectMemories }));
+  await flush(next.result.current.onOpen);
+  expect(next.result.current.messages).toEqual([]);
+  expect(next.result.current.history).toHaveLength(1);
+  await flush(() => next.result.current.onSend("独立的话题"));
+  const request = requests.at(-1)!;
+  expect(request.sessionId).not.toBe(requests[0]!.sessionId);
+  expect(request.messages.map(item => item.content)).toEqual(["独立的话题"]);
+  expect(request).not.toHaveProperty("reportContext");
+  expect(request.memories).toEqual([card]);
+  expect(next.result.current.history).toHaveLength(2);
+  await flush(() => jest.advanceTimersByTime(hour));
+  expect(next.result.current.messages).toEqual([]);
+});
+
+test("a new conversation clears recommendations immediately and starts a distinct session before remount", async () => {
+  const suggestions = ["怎样开口？", "说说暂停", "先聊第一点"];
+  const { options, requests } = fixture(async () => ({ suggestions }));
+  const { result } = renderHook(() => useCaveChat(options));
+  await flush(() => result.current.discussReport(ready));
+  expect(result.current.suggestions).toEqual(suggestions);
+  act(result.current.onNewConversation);
+  expect(result.current.suggestions).toEqual([]);
+  expect(result.current.messages).toEqual([]);
+  await flush(() => result.current.onSend("新的话题"));
+  expect(requests[1]!.sessionId).not.toBe(requests[0]!.sessionId);
+  expect(requests[1]!.messages.map(line => line.content)).toEqual(["新的话题"]);
+  expect(result.current.history).toHaveLength(2);
+});
+
+test("a new conversation wins over a late startup restore and a queued report", async () => {
+  const { options, requests } = fixture();
+  const mounted = renderHook(() => useCaveChat(options));
+  await flush(() => mounted.result.current.onSend("上次的聊天"));
+  mounted.unmount();
+  const repo = options.historyRepository!;
+  const rows = await repo.list(accountId);
+  let finish!: () => void;
+  jest.spyOn(repo, "list").mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve(rows); }));
+  const { result } = renderHook(() => useCaveChat(options));
+  await flush();
+  expect(result.current.historyLoading).toBe(true);
+  await flush(() => { result.current.discussReport(ready); result.current.onNewConversation(); });
+  await flush(finish);
+  expect(result.current.history).toHaveLength(1);
+  expect(result.current.messages).toEqual([]);
+  expect(requests).toHaveLength(1);
+  await flush(() => result.current.onSend("新的聊天"));
+  expect(requests[1]!.messages.map(line => line.content)).toEqual(["新的聊天"]);
+});
+
+test("new conversation is disabled while sending and does not create an empty archive", async () => {
+  let finish!: () => void;
+  const { options } = fixture(() => new Promise(resolve => { finish = () => resolve({ message: "正常回复" }); }));
+  const { result } = renderHook(() => useCaveChat(options));
+  await flush(result.current.onNewConversation);
+  expect(result.current.history).toEqual([]);
+  await flush(() => result.current.onSend("一条消息"));
+  expect(result.current.busy).toBe(true);
+  await flush(result.current.onNewConversation);
+  await flush(finish);
+  expect(result.current.messages.map(line => line.text)).toEqual(["一条消息", "正常回复"]);
+  expect(result.current.history).toHaveLength(1);
+});
 
 test("history retry reads the signed-in owner's archive and does not replace a newer conversation", async () => {
   const { options, requests } = fixture();
@@ -153,7 +238,7 @@ test("intro and draft survive navigation, expire at exactly an idle hour, archiv
   expect(result.current.messages[0]!.text).toContain("记忆卡片");
   expect(result.current.messages[0]!.text).not.toContain("怎么称呼");
   await flush(() => result.current.onSend("以前说过的"));
-  expect(requests[0]).toMatchObject({ kind: "chat", nickname: "小云" });
+  expect(requests[0]).toMatchObject({ kind: "chat", nickname: "小云", addressPreference: "妳" });
   expect(result.current.remaining).toBe(49);
   await flush(() => {
     jest.advanceTimersByTime(hour - 1);
@@ -179,6 +264,57 @@ test("intro and draft survive navigation, expire at exactly an idle hour, archiv
   expect(next.result.current.history).toHaveLength(1);
 });
 
+test("defaults to 妳 without asking for a name, and follows address changes within the same chat", async () => {
+  const { options, requests } = fixture();
+  const { result, rerender } = renderHook((preferences: Pick<CaveChatOptions, "addressPreference" | "displayName">) =>
+    useCaveChat({ ...options, ...preferences }), { initialProps: { displayName: "   " } });
+  await flush(result.current.onOpen);
+  const intro = result.current.messages[0]!.text;
+  expect(intro).toMatch(/^妳好/);
+  expect(intro).not.toMatch(/你|称呼/);
+  expect(intro).not.toMatch(/左上角|右上角/);
+  await flush(() => result.current.onSend("我有点紧张"));
+  expect(requests[0]).toMatchObject({ kind: "chat", nickname: "妳", addressPreference: "妳" });
+  rerender({ addressPreference: "你" });
+  await flush(() => result.current.discussReport(ready));
+  expect(requests[1]).toMatchObject({
+    kind: "report", nickname: "你", addressPreference: "你", sessionId: requests[0]!.sessionId,
+  });
+  rerender({ addressPreference: "你", displayName: "  小禾  " });
+  await flush(() => result.current.onSend("接着聊聊"));
+  expect(requests[2]).toMatchObject({
+    kind: "chat", nickname: "小禾", addressPreference: "你", sessionId: requests[0]!.sessionId,
+  });
+});
+
+test("a changed pronoun cannot reuse a request key even when the nickname stays the same", async () => {
+  const { options, requests } = fixture(async () => { throw new Error("offline"); });
+  const { result, rerender } = renderHook((addressPreference: "妳" | "你") =>
+    useCaveChat({ ...options, displayName: "小禾", addressPreference }), { initialProps: "妳" });
+  await flush(() => result.current.discussReport(ready));
+  expect(requests[0]).toMatchObject({ kind: "report", nickname: "小禾", addressPreference: "妳" });
+  expect(result.current.retryable).toBe(true);
+  rerender("你");
+  await flush(result.current.onRetry);
+  expect(requests).toHaveLength(1);
+  expect(result.current.error).toContain("重新发送");
+  expect(result.current.retryable).toBe(false);
+});
+
+test("uses the selected pronoun locally without sending a nickname in public greetings", async () => {
+  const { options, requests } = fixture(undefined, () => usage());
+  const { result } = renderHook(() => useCaveChat({ ...options, displayName: "小禾", addressPreference: "你" }));
+  await flush();
+  expect(requests[0]).toMatchObject({ kind: "greeting" });
+  expect(requests[0]).not.toHaveProperty("nickname");
+  expect(requests[0]).not.toHaveProperty("addressPreference");
+  expect(result.current.greeting).toBeTruthy();
+  expect(result.current.greeting).not.toContain("小禾");
+  await flush(result.current.onOpen);
+  expect(result.current.messages[0]!.text).toMatch(/^小禾，你好/);
+  expect(result.current.messages[0]!.text).not.toMatch(/妳|称呼/);
+});
+
 test("only explicit public ready reports with a scenario trigger one immediate isolated analysis", async () => {
   const analysis = "第一点是怎么开口，第二点是怎样暂停。你更想先聊哪一点？";
   const { options, requests } = fixture(async req => req.kind === "report" ? { message: analysis } : {});
@@ -198,7 +334,7 @@ test("only explicit public ready reports with a scenario trigger one immediate i
     kind: "report", extractMemory: false, messages: [], memories: [],
     reportContext: { explicitConsent: true, report: { scenarioId: "adjust", status: "ready" } },
   });
-  expect(result.current.messages[0]!.text).toContain("怎么称呼");
+  expect(result.current.messages[0]!.text).not.toContain("称呼");
   expect(result.current.draft).toBe("原草稿");
   expect(selectMemories).not.toHaveBeenCalled();
   expect(applyProposal).not.toHaveBeenCalled();
@@ -292,7 +428,7 @@ test("transient failure checking response permissions allows an identical idempo
 test.each(["revoked", "updated", "edited"])("rechecks the final version after extraction (%s)", async change => {
   const summary = "这次的更新";
   const { options } = fixture(async () => ({
-    message: "依赖授权的回复", references: [{ id: card.id, version: card.version }],
+    message: "依赖授权的回复", references: [{ id: card.id, version: card.version }], suggestions: followUps,
     proposal: { kind: "update", id: card.id, baseVersion: card.version, summary,
       entry: { id: card.id, content: "新信息", date: "2026-02-17" } },
   }));
@@ -311,6 +447,7 @@ test.each(["revoked", "updated", "edited"])("rechecks the final version after ex
   ];
   await flush(() => { invalidate(); finish(); });
   expect(result.current.busy).toBe(false);
+  expect(result.current.suggestions).toEqual(change === "updated" ? followUps : []);
   expect(result.current.messages.at(-1)?.links).toBeUndefined();
   if (change === "updated") {
     expect(result.current.messages.at(-1)?.text).toBe("依赖授权的回复");
@@ -324,6 +461,7 @@ test.each(["revoked", "updated", "edited"])("rechecks the final version after ex
 test.each([true, false])("rechecks a creation link after a memory notification (allowed=%s)", async allowed => {
   const { id, title, category, summary, people } = card;
   const { options } = fixture(async () => ({
+    suggestions: followUps,
     proposal: { kind: "create", draft: { title, category, summary, people,
       timeline: [{ id, content: "合成", date: "2026-02-17" }] } },
   }));
@@ -341,6 +479,7 @@ test.each([true, false])("rechecks a creation link after a memory notification (
   await flush(() => result.current.onSend("新的进展"));
   expect(result.current.messages.at(-1)?.text).toBe("我听到了。");
   expect(result.current.messages.at(-1)?.links).toEqual(allowed ? [{ kind: "created", id, title }] : undefined);
+  expect(result.current.suggestions).toEqual(allowed ? followUps : []);
 });
 
 test("a retry reuses the payload but cannot resend disallowed context or switch payload under its key", async () => {
@@ -457,6 +596,8 @@ test("greetings only on authorized opens, not brief background jitter, and use n
   await flush();
   expect(requests).toHaveLength(1);
   expect(requests[0]).toMatchObject({ kind: "greeting", messages: [], memories: [] });
+  expect(requests[0]).not.toHaveProperty("includeSuggestions");
+  expect(result.current.suggestions).toEqual([]);
   expect(result.current.remaining).toBe(50);
   expect(result.current.greeting).toBeTruthy();
   expect(result.current.greeting).not.toContain("不应公开");
@@ -524,4 +665,81 @@ test("403 UNSAFE_CONTEXT stops retries and never resends revoked memories", asyn
   await flush(result.current.onRetry);
   expect(fetch).toHaveBeenCalledTimes(1);
   expect(result.current.remaining).toBe(50);
+});
+
+test("suggestions come only from this successful chat or report and stay out of storage and context", async () => {
+  const reportChoices = ["先看共同点", "聊聊不同的节奏", "怎么商量下一步？"];
+  const { requests, options } = fixture(async request => {
+    if (request.kind === "report") return { suggestions: reportChoices };
+    return request.messages.at(-1)?.content === "旧服务" ? {} : { suggestions: followUps };
+  });
+  const { result, unmount } = renderHook(() => useCaveChat(options));
+  await flush(result.current.onOpen);
+  expect(result.current.suggestions).toEqual([]);
+  await flush(() => result.current.onSend("我有点顾虑"));
+  expect(result.current.suggestions).toEqual(followUps);
+  await flush(() => result.current.discussReport(ready));
+  expect(result.current.suggestions).toEqual(reportChoices);
+  await flush(() => result.current.onSend("旧服务"));
+  expect(result.current.suggestions).toEqual([]);
+  expect(result.current.error).toBeNull();
+  expect(requests).toMatchObject([
+    { kind: "chat", includeSuggestions: true }, { kind: "report", includeSuggestions: true },
+    { kind: "chat", includeSuggestions: true },
+  ]);
+  const stored = await options.historyRepository!.list(accountId);
+  for (const option of [...followUps, ...reportChoices]) {
+    expect(JSON.stringify([requests, result.current.history, stored])).not.toContain(option);
+  }
+  await flush(() => result.current.onSend("继续"));
+  expect(result.current.suggestions).toEqual(followUps);
+  unmount();
+  const next = renderHook(() => useCaveChat(options));
+  await flush();
+  expect(next.result.current.messages.length).toBeGreaterThan(0);
+  expect(next.result.current.suggestions).toEqual([]);
+});
+
+test("suggestions clear on send, permission notifications, errors, timeout and account switch", async () => {
+  let invalidate!: () => void;
+  let finish!: () => void;
+  const { options, fetch } = fixture(async request => {
+    if (request.messages.at(-1)?.content === "安全阻止") return { status: "blocked" };
+    if (request.messages.at(-1)?.content === "稍等") await new Promise<void>(resolve => { finish = resolve; });
+    return { suggestions: followUps };
+  });
+  const { result, rerender } = renderHook((id: string) => useCaveChat({
+    ...options, accountId: id, subscribeMemories(fn) { invalidate = fn; return () => {}; },
+  }), { initialProps: accountId });
+  const send = async () => {
+    await flush(() => result.current.onSend("试试看"));
+    expect(result.current.suggestions).toEqual(followUps);
+  };
+  await send();
+  await flush(() => invalidate());
+  expect(result.current.suggestions).toEqual([]);
+  await send();
+  await flush(() => result.current.onSend("稍等"));
+  expect(result.current.busy).toBe(true);
+  expect(result.current.suggestions).toEqual([]);
+  await flush(() => { invalidate(); finish(); });
+  expect(result.current.suggestions).toEqual([]);
+  await send();
+  await flush(() => result.current.onSend("安全阻止"));
+  expect(result.current.suggestions).toEqual([]);
+  await send();
+  await flush(() => result.current.onSend("长".repeat(2001)));
+  expect(result.current.error).toBeTruthy();
+  expect(result.current.suggestions).toEqual([]);
+  await send();
+  fetch.mockRejectedValueOnce(new Error("offline"));
+  await flush(() => result.current.onSend("离线"));
+  expect(result.current.retryable).toBe(true);
+  expect(result.current.suggestions).toEqual([]);
+  await send();
+  await flush(() => jest.advanceTimersByTime(hour));
+  expect(result.current.suggestions).toEqual([]);
+  await send();
+  await flush(() => rerender("00000000-0000-4000-8000-000000000002"));
+  expect(result.current.suggestions).toEqual([]);
 });

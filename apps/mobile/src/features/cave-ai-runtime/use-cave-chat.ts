@@ -18,13 +18,14 @@ export type CaveChatOptions = CaveClientOptions & {
   accountId: string | null | undefined;
   historyRepository: AssistantHistoryRepository | null | undefined;
   displayName?: string | null | undefined;
+  addressPreference?: "你" | "妳";
   /** Invalidate visible source links synchronously on local edits or sync. */
   subscribeMemories?(listener: () => void): () => void;
   selectMemories?(text: string): Promise<MemoryContext[]>;
   applyProposal?(proposal: MemoryProposal, sent: readonly MemoryContext[], userText: string): Promise<MemoryLink | null>;
 };
 
-type Snapshot = Pick<OverlayProps, "messages" | "draft" | "busy" | "error" | "remaining" | "greeting"> & {
+type Snapshot = Pick<OverlayProps, "messages" | "draft" | "busy" | "error" | "remaining" | "greeting" | "suggestions"> & {
   retryable: boolean;
   history: readonly HistoryItem[];
   historyLoading: boolean;
@@ -32,6 +33,7 @@ type Snapshot = Pick<OverlayProps, "messages" | "draft" | "busy" | "error" | "re
 };
 export type CaveChat = Snapshot & Omit<OverlayProps, "panel" | "onPanelChange" | "onOpenRooms" | "onOpenMemory"> & {
   onOpen(): void;
+  onNewConversation(): void;
   discussReport(report: ReadyReport): void;
   refreshHistory(): void;
   deleteHistory(id: string): Promise<void>;
@@ -39,9 +41,8 @@ export type CaveChat = Snapshot & Omit<OverlayProps, "panel" | "onPanelChange" |
 type Pending = { text: string; report?: ReportContext; requestId: string; payloadKey?: string };
 const EMPTY: Snapshot = {
   messages: [], draft: "", busy: false, error: null, retryable: false, remaining: null, greeting: null,
-  history: [], historyLoading: false, historyError: null,
+  suggestions: [], history: [], historyLoading: false, historyError: null,
 };
-const suggestions = ["我想聊聊最近的感受", "怎样表达自己的边界？", "亲密关系中怎么说不？"];
 const historyError = "本机对话记录暂时不可用，请稍后再试。";
 const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 const iso = (now: number) => new Date(now).toISOString();
@@ -84,18 +85,23 @@ function createRuntime(
 
   function invalidateLinks() {
     revision++;
-    if (!session?.messages.some(line => line.links?.length)) return;
+    // Even a reply without visible citations may have drawn on a memory.
+    if (!session?.messages.some(line => line.links?.length)) {
+      if (snapshot.suggestions.length) publish({ suggestions: [] });
+      return;
+    }
     const messages = session.messages.map(({ id, role, text, createdAt, replay }) => (
       { id, role, text, createdAt, replay }
     ));
     session = { ...session, messages };
-    publish({ messages, history: snapshot.history.map(row => row.id === session?.id ? { ...row, messages } : row) });
+    publish({ messages, suggestions: [], history: snapshot.history.map(row => row.id === session?.id ? { ...row, messages } : row) });
   }
 
   function publish(change: Partial<Snapshot>) {
     // A retry applies only to the specific send error that enabled it.
     const retryable = change.error === undefined ? snapshot.retryable : change.retryable === true;
-    snapshot = { ...snapshot, ...change, retryable };
+    const suggestions = change.error || change.busy ? [] : change.suggestions ?? snapshot.suggestions;
+    snapshot = { ...snapshot, ...change, retryable, suggestions };
     listeners.forEach(listener => listener());
   }
 
@@ -104,7 +110,19 @@ function createRuntime(
     sending?.abort();
     sending = null;
     session = retry = queued = null;
-    publish({ messages: [], draft: "", busy: false, error: null });
+    publish({ messages: [], suggestions: [], draft: "", busy: false, error: null });
+  }
+
+  function onNewConversation() {
+    if (!mounted || !store || sending) return;
+    const generation = epoch;
+    const previousId = session?.id;
+    opened = true;
+    openQueued = false;
+    stopSession();
+    void store.startNew(previousId).catch(() => {
+      if (generation === epoch) publish({ historyError });
+    });
   }
 
   function reset() {
@@ -131,7 +149,7 @@ function createRuntime(
     } else timer = setTimeout(checkExpiry, CHAT_SESSION_IDLE_MS - elapsed);
   }
 
-  function save(next: LocalSession) {
+  function save(next: LocalSession, suggestions: readonly string[] = []) {
     session = next;
     checkExpiry();
     if (!session) return;
@@ -140,7 +158,8 @@ function createRuntime(
       messages: next.messages.map(({ id, role, text }) => ({ id, role, text })),
       title: next.messages.find(line => line.role === "user")?.text.slice(0, 40) || "与内界 AI 的对话",
     };
-    publish({ messages: next.messages, history: [item, ...snapshot.history.filter(row => row.id !== item.id)] });
+    // Suggestions are transient UI state, never part of the local session or the model's history.
+    publish({ messages: next.messages, suggestions, history: [item, ...snapshot.history.filter(row => row.id !== item.id)] });
     const generation = epoch;
     void store?.save(next).catch(() => {
       if (epoch === generation) publish({ historyError });
@@ -187,7 +206,7 @@ function createRuntime(
       }, operation.signal);
       if (checking !== operation) return;
       recordUsage(reply.usage);
-      if (reply.status === "ok" && foreground) publish({ greeting: "你好，我在这里。想聊聊吗？" });
+      if (reply.status === "ok" && foreground) publish({ greeting: "想聊聊吗？我在这里。" });
     } catch {
       // A failed background check must never manufacture a greeting or a balance.
     } finally {
@@ -215,18 +234,19 @@ function createRuntime(
     void store?.markOpened().catch(() => {
       if (epoch === generation) publish({ historyError });
     });
-    append("assistant", introduction(options().displayName?.trim().slice(0, 96)));
+    const { displayName, addressPreference } = options();
+    append("assistant", introduction(displayName?.trim().slice(0, 96), addressPreference));
   }
 
   async function perform(pending: Pending) {
     if (!session || sending) return;
     const operation = sending = new AbortController();
     const { text, report, requestId } = pending;
-    const { selectMemories, applyProposal, displayName } = options();
-    const nickname = displayName?.trim().slice(0, 96);
+    const { selectMemories, applyProposal, displayName, addressPreference = "妳" } = options();
+    const nickname = displayName?.trim().slice(0, 96) || addressPreference;
     const base = {
-      consent: true, contractVersion: "2", requestId, sessionId: session.id,
-      timeZone: timeZone(), ...(nickname ? { nickname } : {}),
+      consent: true, contractVersion: "2", requestId, sessionId: session.id, includeSuggestions: true,
+      timeZone: timeZone(), nickname, addressPreference,
     } as const;
     const request: ChatRequest = report
       ? { ...base, memories: [], kind: "report", messages: [], reportContext: report, extractMemory: false }
@@ -235,6 +255,7 @@ function createRuntime(
     retry = pending;
     publish({ busy: true, error: null });
     let sent: MemoryContext[] = [];
+    let requestRevision = revision;
     let changed = false;
     const current = () => {
       if (sending !== operation) return false;
@@ -248,12 +269,13 @@ function createRuntime(
         if (!current()) throw new CaveClientError("cancelled");
         // The gateway rejects a different body under the same idempotency key.
         // Store only identifiers and versions, never a second copy of memory text.
-        const key = JSON.stringify([base.timeZone, nickname, request.extractMemory, sent.map(m => [m.id, m.version])]);
+        const key = JSON.stringify([base.timeZone, nickname, addressPreference, request.extractMemory, sent.map(m => [m.id, m.version])]);
         if (revision !== selectedAt || (pending.payloadKey && pending.payloadKey !== key)) {
           changed = true;
           throw new CaveClientError("cancelled");
         }
         pending.payloadKey = key;
+        requestRevision = selectedAt;
         return sent;
       });
       if (!current()) return;
@@ -265,6 +287,7 @@ function createRuntime(
       }
       const links: MemoryLink[] = [];
       const checkedAt = revision;
+      let canSuggest = requestRevision === checkedAt;
       if (sent.length) {
         const fresh = await options().selectMemories?.(text) ?? [];
         if (!current()) return;
@@ -273,6 +296,7 @@ function createRuntime(
           publish({ error: "记忆权限或内容已变化，请重新发送。" });
           return;
         }
+        canSuggest = true;
         for (const ref of reply.references) {
           const card = fresh.find(it => it.id === ref.id && it.version === ref.version);
           if (card) links.push({ id: card.id, title: card.title, kind: "reference" });
@@ -305,6 +329,9 @@ function createRuntime(
           if (revision !== checkedAt || !sent.every(card => stillAllowed(card, fresh))) links.length = 0;
           const latest = fresh.find(it => it.id === created?.id && it.aiEnabled);
           if (appliedAt !== revision || !latest || latest.title !== created?.title) created = null;
+          // Our own mutation can notify subscribers. Only retain its follow-ups
+          // once we have verified the corresponding card is still authorized.
+          if (revision !== checkedAt) canSuggest = proposal.kind === "update" || created?.kind === "created";
         }
         if (created?.kind === "created") links.push(created);
       }
@@ -319,7 +346,8 @@ function createRuntime(
         createdAt: iso(now), replay,
         ...(links.length ? { links } : {}),
       });
-      save({ id: session.id, lastActivityAt: now, messages });
+      save({ id: session.id, lastActivityAt: now, messages },
+        reply.status === "ok" && canSuggest && !snapshot.error && !queued ? reply.suggestions : []);
     } catch (error) {
       if (!current()) return;
       if (changed) {
@@ -361,6 +389,7 @@ function createRuntime(
     if (!mounted) return;
     if (snapshot.historyLoading || sending) {
       if (!queued && (!sending || (pending.report && !retry?.report))) queued = pending;
+      if (queued && snapshot.suggestions.length) publish({ suggestions: [] });
       return;
     }
     checkExpiry();
@@ -385,7 +414,8 @@ function createRuntime(
       if (generation !== epoch) return;
       // Only startup can restore a session. An archive refresh may finish after
       // a reply was received but before its queued save reached the repository.
-      if (restoreSession) session = loaded.active;
+      // Starting a blank conversation during startup supersedes this restore.
+      if (restoreSession && !opened) session = loaded.active;
       opened ||= loaded.opened;
       const live = snapshot.history.find(row => row.id === session?.id);
       const history = live ? [live, ...loaded.history.filter(row => row.id !== live.id)] : loaded.history;
@@ -448,7 +478,8 @@ function createRuntime(
       return () => { listeners.delete(listener); };
     },
     actions: {
-      suggestions, onOpen, deleteHistory, onDismissGreeting: dismiss,
+      onOpen, deleteHistory, onDismissGreeting: dismiss,
+      onNewConversation,
       refreshHistory() { readHistory(false); },
       onDraftChange(draft: string) { if (mounted) { checkExpiry(); publish({ draft }); } },
       onSend(value: string) {
