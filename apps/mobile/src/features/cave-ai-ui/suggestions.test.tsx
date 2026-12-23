@@ -26,7 +26,7 @@ test("each long suggestion wraps in its own full-width touch target and remains 
     expect(button).toHaveStyle({ alignSelf: "stretch", minHeight: 44 });
     expect(screen.getByText(text).props.numberOfLines).toBeUndefined();
     fireEvent.press(button);
-    expect(props.onDraftChange).toHaveBeenLastCalledWith(text);
+    expect(props.onDraftChange).toHaveBeenLastCalledWith(text, "suggestion");
     view.rerender(<CaveChat {...props} draft={text} />);
     fireEvent.changeText(screen.getByDisplayValue(text), text + "好");
     expect(props.onDraftChange).toHaveBeenLastCalledWith(text + "好");
@@ -67,7 +67,7 @@ test("cancel preserves the draft, confirmation replaces it only once and leaves 
   confirm();
   confirm();
   expect(props.onDraftChange).toHaveBeenCalledTimes(1);
-  expect(props.onDraftChange).toHaveBeenCalledWith(prompts[1]);
+  expect(props.onDraftChange).toHaveBeenCalledWith(prompts[1], "suggestion");
   view.rerender(<CaveChat {...props} draft={prompts[1]!} />);
   expect(focus).toHaveBeenCalledTimes(1);
   fireEvent.press(screen.getByRole("button", { name: prompts[1]! }));

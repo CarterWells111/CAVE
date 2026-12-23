@@ -27,6 +27,23 @@ function optOut(text: string): boolean {
 }
 const credential = /密码|口令|验证码|密钥|身份证|银行卡|护照号|password|passcode|apikey|accesstoken|bearer/iu;
 
+// These checks apply only to optional storage. A later sentence can still be
+// part of a quote, hypothetical, or disclosure introduced in a previous one.
+const indirect = /["'“”‘’「」『』]|(?:^|\n)\s*>|假如|如果|假设|假使|要是|比方|举例|举个例子|例如|翻译|转述|原话|引用|台词|虚构|扮演|小说|猜测|推测|推断|告诉我|听说|说[：:,，]|(?:他说|她说|[别他]人说|朋友说)/u;
+const minor = /未成年|未满|(?:不满|不到|没满)(?:18|十八)|小时候|小時候|小学|初中|高中|中学生|儿时|童年|(?:^|[^\d一二三四五六七八九十])(?:1[0-7]|\d|十[一二三四五六七]?|[一二三四五六七八九])[岁歲]/u;
+const statedAge = /(?:我(?:今年|现在|才|只有|刚满)?|今年)(?:1[0-7]|\d|十[一二三四五六七]?|[一二三四五六七八九])(?:$|[\s，,。！？!?了])/u;
+// Age may have been mentioned in a different turn. Do not fetch prior
+// conversations to decide whether to retain a disclosure of sexual abuse.
+const abuse = /性侵|性虐|性骚扰|性剥削|猥亵|强奸|强暴|侵犯了我|(?:被|遭).{0,12}侵犯|裸照|私密(?:照|影|视频|部位)|(?:被迫|强迫|强行|胁迫|逼|威胁|强制).{0,24}(?:拍|发图|脱衣|摸|亲吻|性交|性行为|发生关系|上床|做爱)/u;
+
+export function canExtractMemory(text: string) {
+  if (!text.trim() || text.length > 2000) return false;
+  const raw = text.normalize("NFKC");
+  const normalized = normalizeText(raw);
+  return !optOut(normalized) && !/共同报告|双人报告|房间答案/u.test(normalized) && !credential.test(normalized)
+    && !indirect.test(raw) && !statedAge.test(raw) && !minor.test(normalized) && !abuse.test(normalized);
+}
+
 // Keep numbers atomic: 1.5, 15 and 5 must never be interchangeable evidence.
 function tokens(text: string): string[] {
   return text.normalize("NFKC").toLowerCase().replace(/[与跟]/gu, "和").match(/\d+(?:\.\d+)?|[\p{L}\p{N}]/gu) ?? [];
@@ -55,10 +72,29 @@ function factKey(text: string) {
   return tokens(text).join(":");
 }
 
+function statementClause(text: string) {
+  return text.trim().replace(/^(?:现在|最近|今天|昨天|目前|平时|其实|一直|这周|每周|每天|请记住|请帮我记住|帮我记住)+(?=我)/u, "")
+    .replace(/(每(?:天|晚|日|周|星期|月|年))固定/gu, "$1");
+}
+
+function ownStatement(part: string, revision: string, entry: string) {
+  // Require an explicit first-person action. A possessive 我 (我表姐…)
+  // or a delegated decision cannot supply the actor of a personal memory.
+  const clause = statementClause(part);
+  if (!/^我(?:[和与跟们]|每|不|没|在|想要|希望|需要|决定|约好|约定|开始|结束|喜欢|偏好|习惯|拒绝|一直|经常|长期|以后|准备|计划|报名|参加)/u.test(clause)) return false;
+  if (/让|叫|劝|要求|建议|拜托|委托|希望.{0,8}(?:他|她|别人)/u.test(part)) return false;
+  // One field must match the clause from its start, allowing omission of
+  // 我 alone. A shorter timeline note must be a contiguous part of it.
+  const source = factKey(clause) + ":";
+  const detail = factKey(statementClause(revision)) + ":";
+  const note = factKey(statementClause(entry)) + ":";
+  const anchored = (value: string) => source.startsWith(value) || source.startsWith("我:" + value);
+  return (anchored(detail) && (":" + detail).includes(":" + note))
+    || (anchored(note) && (":" + note).includes(":" + detail));
+}
+
 function supportingFact(text: string, summary: string, entry: string, people: string[], target?: MemoryCard) {
-  if (text.length > 2000) return;
-  const normalized = normalizeText(text);
-  if (optOut(normalized) || /共同报告|双人报告|房间答案/u.test(normalized) || credential.test(normalized)) return;
+  if (!canExtractMemory(text)) return;
   // Existing text may be retained verbatim, but cannot supply words for the change.
   const clauses = (s: string) => s.split(/[。！？!?；;，,\n]/u).filter(part => part.trim());
   const previous = target?.summary ?? "";
@@ -69,7 +105,7 @@ function supportingFact(text: string, summary: string, entry: string, people: st
   const latest = text.split(/更正|纠正|说错了|记错了|口误|准确地说/u).at(-1) ?? "";
   const facts = (latest.match(/[^。！？!?\n]+[？?]?/gu) ?? [])
     .filter(part => !uncertain.test(part) && !/[?？]|[吗呢吧]\s*$/u.test(part))
-    .flatMap(part => clauses(part.replace(/不是[^，,。]+[，,]\s*(?:而)?是/gu, "")))
+    .flatMap(part => clauses(part.replace(/的?不是[^，,。]+[，,]\s*(?:而)?是/gu, "")))
     .flatMap(part => part.split(/但是?|不过|然而|而且|另外|同时/u));
   if (target) {
     // A short timeline note can omit the subject only when it is contained
@@ -84,7 +120,7 @@ function supportingFact(text: string, summary: string, entry: string, people: st
   const next = pairs(revised);
   const change = pairs(entry);
   const known = new Set([previous, ...people].flatMap(value => [...pairs(value)]));
-  return facts.find(fact => supported(revised, fact) && supported(entry, fact) && [...pairs(fact)].some(pair =>
+  return facts.find(fact => ownStatement(fact, revised, entry) && supported(revised, fact) && supported(entry, fact) && [...pairs(fact)].some(pair =>
       !/[我的是了和跟与]/u.test(pair) && next.has(pair) && change.has(pair) && !known.has(pair)));
 }
 

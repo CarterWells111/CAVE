@@ -8,6 +8,7 @@ import {
   PanResponder,
   Platform,
   Pressable,
+  Text,
   useAnimatedValue,
   useWindowDimensions,
   View,
@@ -21,6 +22,14 @@ import type { OverlayProps, PanelSize } from "../cave-bridge";
 import { CaveChat } from "./CaveChat";
 import { CaveLauncher } from "./CaveLauncher";
 
+function showEmergencyHelp() {
+  Alert.alert("紧急求助", [
+    "如果你或他人正面临人身危险，请尽快联系当地紧急服务，不要等待 AI 回复。",
+    "在安全的情况下，远离危险，找身边可信的人陪你。可以告诉对方：",
+    "“我现在需要帮助。我在____，请马上帮我联系紧急服务。”",
+  ].join("\n\n"), [{ text: "关闭" }]);
+}
+
 export function CaveAiOverlay(props: OverlayProps) {
   if (props.panel === "closed") return <CaveLauncher {...props} />;
   return <OpenPanel {...props} panel={props.panel} />;
@@ -28,7 +37,7 @@ export function CaveAiOverlay(props: OverlayProps) {
 
 function OpenPanel(props: OverlayProps & { panel: "half" | "full" }) {
   const { panel, onPanelChange, onOpenMemory, onNewConversation, busy, draft } = props;
-  const { color, radius, space, size, border, motion } = useTheme();
+  const { color, radius, space, size, border, motion, typography } = useTheme();
   const { height } = useWindowDimensions();
   const reducedMotion = useReducedMotion();
   const full = panel === "full";
@@ -158,11 +167,23 @@ function OpenPanel(props: OverlayProps & { panel: "half" | "full" }) {
                   <View style={{ width: 43, height: 4, borderRadius: radius.pill, backgroundColor: color.textTertiary }} />
                 </Pressable>
               </View>
-              <View style={{ flex: 1, alignItems: "flex-end" }}>
+              <View style={{ flex: 1, flexDirection: "row", justifyContent: "flex-end", gap: space.xs }}>
                 <IconTextAction
                   icon="create-outline" iconOnly label="开启新会话"
                   disabled={!canStart} onPress={requestConversation}
                 />
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="紧急求助"
+                  accessibilityHint="查看离线求助指引，不会自动拨号或发送消息"
+                  onPress={showEmergencyHelp}
+                  style={({ pressed }) => ({
+                    minHeight: size.minimumTouchTarget, minWidth: size.minimumTouchTarget,
+                    alignItems: "center", justifyContent: "center", opacity: pressed ? 0.7 : 1,
+                  })}
+                >
+                  <Text style={[typography.label, { color: color.primary }]}>求助</Text>
+                </Pressable>
               </View>
             </View>
             <CaveChat

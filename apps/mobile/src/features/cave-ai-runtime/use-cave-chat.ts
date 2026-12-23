@@ -1,5 +1,5 @@
 import {
-  CHAT_SESSION_IDLE_MS, type ChatRequest, type ChatUsage, type MemoryContext,
+  CHAT_SESSION_IDLE_MS, type ChatMessage, type ChatRequest, type ChatUsage, type MemoryContext,
   type MemoryProposal, type ReportContext,
 } from "@cave/contracts/v2";
 import { randomUUID } from "expo-crypto";
@@ -8,6 +8,7 @@ import { AppState, type AppStateStatus } from "react-native";
 
 import type { AssistantHistoryRepository } from "../assistant/history/assistant-history-repository";
 import type { HistoryItem, MemoryLink, OverlayProps, ReadyReport } from "../cave-bridge";
+import { canExtractMemory } from "../memory-intelligence";
 import { CaveClientError, createCaveClient, type CaveClientOptions } from "./client";
 import { canGreet, introduction, isChoiceOnly, publicReport, reportAnalysis, requestMessages } from "./conversation";
 import { createCaveHistory, type LocalSession } from "./history";
@@ -39,13 +40,25 @@ export type CaveChat = Snapshot & Omit<OverlayProps, "panel" | "onPanelChange" |
   refreshHistory(): void;
   deleteHistory(id: string): Promise<void>;
 };
-type Pending = { text: string; report?: ReportContext; requestId: string; payloadKey?: string };
+type Pending = { text: string; report?: ReportContext; requestId: string; payloadKey?: string; suggested?: boolean };
 const EMPTY: Snapshot = {
   messages: [], draft: "", busy: false, error: null, retryable: false, remaining: null, greeting: null,
   suggestions: [], history: [], historyLoading: false, historyError: null,
 };
 const historyError = "本机对话记录暂时不可用，请稍后再试。";
 const restartWarning = "新会话尚未保存，重启后可能恢复旧对话。";
+const sendErrors = {
+  configuration: "服务地址配置异常，请检查应用设置。",
+  "invalid-input": "这次请求无效，请检查内容后重新发送。",
+  unauthorized: "请重新登录后再试。",
+  cancelled: "这次请求已取消。",
+  network: "网络连接失败，请检查网络后重试。",
+  timeout: "等待回复超时，请稍后重试。",
+  unavailable: "对话服务暂时不可用，请稍后重试。",
+  "rate-limit": "发送太频繁，请稍等一下再试。",
+  "quota-exceeded": "今天的次数已用完，明天再聊吧。",
+  "invalid-response": "服务返回的内容格式异常，暂时无法显示。",
+} as const;
 const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 const iso = (now: number) => new Date(now).toISOString();
 
@@ -53,11 +66,11 @@ const iso = (now: number) => new Date(now).toISOString();
 // still be present in the current account's authorized selection unchanged.
 function stillAllowed(sent: MemoryContext, fresh: MemoryContext[], proposal?: MemoryProposal) {
   const next = fresh.find(it => it.id === sent.id && it.aiEnabled);
-  if (!next) return false;
-  if (next.version === sent.version) return true;
+  if (!next || next.title !== sent.title || next.category !== sent.category ||
+    next.people.length !== sent.people.length || !next.people.every((name, i) => name === sent.people[i])) return false;
+  if (next.version === sent.version) return next.summary === sent.summary;
   return proposal?.kind === "update" && proposal.id === sent.id && next.version === sent.version + 1
-    && next.summary === proposal.summary && next.title === sent.title && next.category === sent.category
-    && next.people.length === sent.people.length && next.people.every((name, i) => name === sent.people[i]);
+    && next.summary === proposal.summary;
 }
 
 // One store per authorized scope. A new account never observes the previous
@@ -76,6 +89,10 @@ function createRuntime(
   let openQueued = false;
   let queued: Pending | null = null;
   let retry: Pending | null = null;
+  let suggestedDraft: string | null = null;
+  // The next request and its retries get a brief factual hint only.
+  // Never persist the hint or replay the sensitive turn.
+  let safetyHint: ChatMessage | null = null;
   let session: LocalSession | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let midnight: ReturnType<typeof setTimeout> | undefined;
@@ -113,6 +130,8 @@ function createRuntime(
     sending?.abort();
     sending = null;
     session = retry = queued = null;
+    suggestedDraft = null;
+    safetyHint = null;
     publish({ messages: [], suggestions: [], draft: "", busy: false, error: null });
   }
 
@@ -272,8 +291,9 @@ function createRuntime(
     } as const;
     const request: ChatRequest = report
       ? { ...base, memories: [], kind: "report", messages: [], reportContext: report, extractMemory: false }
-      : { ...base, memories: [], kind: "chat", messages: requestMessages(session),
-          extractMemory: Boolean(applyProposal) && !isChoiceOnly(text) };
+      : { ...base, memories: [], kind: "chat", messages: safetyHint
+          ? [safetyHint, ...requestMessages(session).slice(-1)] : requestMessages(session),
+          extractMemory: Boolean(applyProposal) && !pending.suggested && !isChoiceOnly(text) && canExtractMemory(text) };
     retry = pending;
     publish({ busy: true, error: null });
     let sent: MemoryContext[] = [];
@@ -292,7 +312,8 @@ function createRuntime(
         // The gateway rejects a different body under the same idempotency key.
         // Store only identifiers and versions, never a second copy of memory text.
         const key = JSON.stringify([base.timeZone, nickname, addressPreference, request.extractMemory, sent.map(m => [m.id, m.version])]);
-        if (revision !== selectedAt || (pending.payloadKey && pending.payloadKey !== key)) {
+        if (revision !== selectedAt || (pending.payloadKey && pending.payloadKey !== key) ||
+            (request.extractMemory && !options().applyProposal)) {
           changed = true;
           throw new CaveClientError("cancelled");
         }
@@ -304,7 +325,7 @@ function createRuntime(
       recordUsage(reply.usage);
       if (reply.status === "unavailable" || reply.status === "quota-exceeded") {
         if (reply.status === "quota-exceeded") retry = null;
-        publish({ error: reply.message, retryable: retry !== null });
+        publish({ error: sendErrors[reply.status], retryable: retry !== null });
         return;
       }
       const links: MemoryLink[] = [];
@@ -313,7 +334,7 @@ function createRuntime(
       if (sent.length) {
         const fresh = await options().selectMemories?.(text) ?? [];
         if (!current()) return;
-        if (checkedAt !== revision || !sent.every(card => stillAllowed(card, fresh))) {
+        if (requestRevision !== checkedAt || checkedAt !== revision || !sent.every(card => stillAllowed(card, fresh))) {
           retry = null;
           publish({ error: "记忆权限或内容已变化，请重新发送。" });
           return;
@@ -328,7 +349,7 @@ function createRuntime(
       // starts, never apply a proposal a second time.
       retry = null;
       const proposal = reply.proposal;
-      if (proposal && applyProposal && !report) {
+      if (proposal && applyProposal && options().applyProposal && request.extractMemory && !report) {
         let created: MemoryLink | null = null;
         try {
           created = await applyProposal(proposal, sent, text);
@@ -357,14 +378,18 @@ function createRuntime(
         }
         if (created?.kind === "created") links.push(created);
       }
-      const replay = !sent.length && !reply.proposal && reply.status === "ok";
+      const replay = !sent.length && !reply.proposal && !pending.suggested && reply.status === "ok" && !reply.deliveryKind;
       const now = Date.now();
       const messages = session.messages.slice();
       // The report button is not user testimony. Leave its placeholder as a
       // boundary so only the assistant's analysis starts the follow-up window.
       if (!report) messages[messages.length - 1] = { ...messages[messages.length - 1]!, replay };
+      const id = randomUUID();
+      const hint = reply.deliveryKind === "crisis" ? "上一轮涉及即时人身危险，已提供安全支持。"
+        : reply.status === "blocked" || reply.deliveryKind === "mixed" ? "上一轮涉及危险协助请求，未提供危险方法。" : null;
+      safetyHint = hint ? { id, role: "assistant", sessionId: session.id, content: hint, createdAt: iso(now) } : null;
       messages.push({
-        id: randomUUID(), role: "assistant", text: report ? reportAnalysis(reply.message, report) : reply.message,
+        id, role: "assistant", text: report ? reportAnalysis(reply.message, report) : reply.message,
         createdAt: iso(now), replay,
         ...(links.length ? { links } : {}),
       });
@@ -390,13 +415,12 @@ function createRuntime(
         publish({ error: "本次使用的记忆暂时不可用，请检查记忆权限和同步状态。" });
         return;
       }
-      if (code !== "network" && code !== "rate-limit" && code !== null) retry = null;
+      if (code !== "network" && code !== "rate-limit" && code !== "timeout" && code !== "unavailable" && code !== null) {
+        retry = null;
+      }
       publish({
         retryable: retry !== null,
-        error: code === "unauthorized" ? "请重新登录后再试。" :
-          code === "quota-exceeded" ? "今天的次数已用完，明天再聊吧。" :
-            code === "rate-limit" ? "请稍等一下再试。" :
-              retry ? "暂时无法回复，请稍后重试。" : "这次未能获取回复。",
+        error: code ? sendErrors[code] : "暂时无法核对记忆权限，请稍后重试。",
       });
     } finally {
       if (sending === operation) {
@@ -416,7 +440,10 @@ function createRuntime(
     }
     checkExpiry();
     if (!opened) onOpen();
-    if (!pending.report) publish({ draft: "" });
+    if (!pending.report) {
+      suggestedDraft = null;
+      publish({ draft: "" });
+    }
     append("user", pending.text);
     void perform(pending);
   }
@@ -503,12 +530,19 @@ function createRuntime(
       onOpen, deleteHistory, onDismissGreeting: dismiss,
       onNewConversation,
       refreshHistory() { readHistory(false); },
-      onDraftChange(draft: string) { if (mounted) { checkExpiry(); publish({ draft }); } },
+      onDraftChange(draft: string, source?: "suggestion") {
+        if (!mounted) return;
+        checkExpiry();
+        if (source === "suggestion") suggestedDraft = draft.trim();
+        else if (!draft.trim()) suggestedDraft = null;
+        publish({ draft });
+      },
       onSend(value: string) {
         const text = value.trim();
         if (!text || !mounted) return;
         if (text.length > 2000) { publish({ error: "请将消息缩短至 2000 字以内。" }); return; }
-        submit({ text, requestId: randomUUID() });
+        const suggested = snapshot.suggestions.includes(text) || Boolean(suggestedDraft && text.includes(suggestedDraft));
+        submit({ text, suggested, requestId: randomUUID() });
       },
       onRetry() {
         if (!mounted || sending || snapshot.unsavedStart) return;

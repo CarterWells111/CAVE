@@ -60,6 +60,22 @@ it("rolls back the receipt and charge when the atomic snapshot fails", async () 
   });
 });
 
+it("only lets the active lease seal a free reply and removes the payload fingerprint", async () => {
+  const { first, second, db } = harness();
+  const stale = await first.claim("a", "free", {}, now);
+  if (!stale) throw new Error("Expected lease");
+  const later = now + 61_000;
+  expect(await stale.completeFree(later)).toBe(false);
+  const next = await second.claim("a", "free", {}, later);
+  if (!next) throw new Error("Expected replacement lease");
+  expect(await stale.completeFree(now)).toBe(false);
+  expect(await next.completeFree(later)).toBe(true);
+  expect(await first.claim("a", "free", {}, later + hour)).toBeNull();
+  expect(db.prepare("SELECT payload_digest, lease_id FROM cave_usage_leases").get())
+    .toMatchObject({ payload_digest: "completed", lease_id: null });
+  expect(db.prepare("SELECT 1 FROM cave_usage_events").get()).toBeUndefined();
+});
+
 it("fences expired workers during both charging and release, keeping only digests for a failed attempt", async () => {
   const { db, first, second } = harness();
   const body = { question: "synthetic private question" };

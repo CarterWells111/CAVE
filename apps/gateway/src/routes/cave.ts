@@ -2,13 +2,12 @@ import {
   CAVE_V2_ROUTES, CHAT_SESSION_IDLE_MS, GREETING_INTERVAL_MS,
   ChatExchangeSchema, ChatRequestSchema, ChatUsageRequestSchema, ChatUsageResponseSchema,
   MemorySyncRequestSchema, MemorySyncResponseSchema,
-  type ChatUsage, type MemoryContext, type MemorySyncRequest, type MemorySyncResponse,
+  type ChatRequest, type ChatResponse, type ChatUsage, type MemoryContext, type MemorySyncRequest, type MemorySyncResponse,
 } from "@cave/contracts/v2";
 import { Hono, type Context } from "hono";
 import { digestOpaqueToken } from "../auth/crypto";
 import { AuthServiceError } from "../auth/service";
 import type { RateLimitStore } from "../security/rate-limit";
-import type { createCaveChatService } from "../services/cave-chat";
 import type { CaveUsageStore } from "../services/cave-usage";
 import { assistantAccount, boundedJson, errorBody, parse, requestIdFrom, statusOf, type AssistantAuth } from "./authenticated-http";
 
@@ -27,13 +26,45 @@ export interface CaveMemoryService {
   validateMemoryContexts(accountId: string, contexts: readonly MemoryContext[]): Promise<boolean>;
 }
 
+type Delivery = Pick<ChatResponse, "status" | "message" | "references" | "proposal" | "suggestions"> & {
+  deliveryKind?: "crisis" | "fallback" | "mixed";
+};
+
 type Options = {
   repository?: AssistantAuth;
   usage?: CaveUsageStore;
   memory?: CaveMemoryService;
   rateLimitStore: RateLimitStore;
-  chat: ReturnType<typeof createCaveChatService>;
+  chat: (request: ChatRequest, signal: AbortSignal) => Promise<Delivery>;
 };
+
+function checkedResponse(request: ChatRequest, result: Delivery, usage: ChatUsage): ChatResponse {
+  const { deliveryKind, status, message } = result;
+  if (deliveryKind !== undefined && (status !== "ok" || request.kind === "greeting"
+    || !["crisis", "fallback", "mixed"].includes(deliveryKind))) {
+    throw new AuthServiceError("INTERNAL_ERROR", 503);
+  }
+  // Keep the strict V2 JSON shape. Only ordinary replies may include extras.
+  // References must validate together with the text they support.
+  const plain = status === "ok" && deliveryKind === undefined;
+  const base = {
+    contractVersion: "2", requestId: request.requestId, sessionId: request.sessionId,
+    usage, status, message, references: plain ? result.references : [],
+  };
+  if (!plain) return ChatExchangeSchema.parse({ request, response: base }).response;
+  const extras = {
+    ...(result.suggestions !== undefined && { suggestions: result.suggestions }),
+    ...(request.kind === "chat" && result.proposal !== undefined && { proposal: result.proposal }),
+  };
+  const full = ChatExchangeSchema.safeParse({ request, response: { ...base, ...extras } });
+  if (full.success) return full.data.response;
+  // Isolate optional-field failures; invalid text or references still fail closed.
+  for (const [field, value] of Object.entries(extras)) {
+    const pair = ChatExchangeSchema.safeParse({ request, response: { ...base, [field]: value } });
+    if (pair.success) return pair.data.response;
+  }
+  return ChatExchangeSchema.parse({ request, response: base }).response;
+}
 
 function nextAllowed(usage: ChatUsage, greeting: boolean): number {
   const reset = Date.parse(usage.resetsAt);
@@ -116,7 +147,8 @@ export function createCaveRoutes({ repository, usage, memory, rateLimitStore, ch
         message: greeting ? "现在还不到下一次问候的时间。" : "今天的对话次数已用完，明天再聊吧。",
       } }).response, 429);
     };
-    const lease = await usage.claim(accountId, key, request, now);
+    const grants = memories.map(({ id, version }) => ({ id, version }));
+    const lease = await usage.claim(accountId, key, request, now, grants);
     if (!lease) return duplicate();
     let committed = false;
     try {
@@ -133,14 +165,25 @@ export function createCaveRoutes({ repository, usage, memory, rateLimitStore, ch
       // A device can revoke access or delete a card while a reply is in flight.
       if (!await authorized()) return denied();
       if (await assistantAccount(context, repository) !== accountId) throw new AuthServiceError("AUTH_UNAUTHORIZED", 401);
-      const response = ChatExchangeSchema.parse({ request, response: { ...result, ...envelope, usage: snapshot } }).response;
-      if (response.status !== "ok") return context.json(response, response.status === "unavailable" ? 503 : 200);
       signal.throwIfAborted();
+      const response = checkedResponse(request, result, snapshot);
+      if (response.status === "unavailable") return context.json(response, 503);
+      const delivery = result.deliveryKind;
+      if (response.status === "blocked" || delivery === "crisis" || delivery === "fallback") {
+        if (!await lease.completeFree(Date.now())) return await authorized() ? duplicate() : denied();
+        committed = true;
+        if (delivery) context.header("X-Cave-Delivery", delivery);
+        return context.json(response);
+      }
+      if (response.status !== "ok") throw new AuthServiceError("INTERNAL_ERROR", 503);
       const charge = await usage.consumeWithUsage(accountId, timeZone, Date.now(), key, kind, lease);
+      if (charge.outcome !== "accepted" && !await authorized()) return denied();
       if (charge.outcome === "duplicate") return duplicate();
       if (charge.outcome === "exhausted") return exhausted(charge.usage);
       committed = true;
-      return context.json(ChatExchangeSchema.parse({ request, response: { ...response, usage: charge.usage } }).response);
+      const paid = ChatExchangeSchema.parse({ request, response: { ...response, usage: charge.usage } }).response;
+      if (delivery) context.header("X-Cave-Delivery", delivery);
+      return context.json(paid);
     } finally {
       if (!committed) await lease.release().catch(() => undefined); // Lost releases expire automatically.
     }

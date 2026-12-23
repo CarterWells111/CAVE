@@ -36,6 +36,25 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
+it.each([
+  { panel: "half", remaining: 0, busy: false, error: "今天的次数已用完" },
+  { panel: "full", remaining: null, busy: false, error: "网络连接失败" },
+  { panel: "half", remaining: 1, busy: true, error: null },
+] as const)("provides local emergency guidance even when chat is unavailable ($panel, $remaining)", state => {
+  const props = { ...panelProps(), ...state };
+  const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+  render(<CaveAiOverlay {...props} />);
+  const help = screen.getByRole("button", { name: "紧急求助" });
+  expect(help).toBeEnabled();
+  fireEvent.press(help);
+  expect(alert).toHaveBeenCalledWith("紧急求助", expect.stringContaining("当地紧急服务"), expect.any(Array));
+  expect(alert.mock.calls[0]?.[1]).not.toContain(props.draft);
+  expect(props.onSend).not.toHaveBeenCalled();
+  expect(props.onRetry).not.toHaveBeenCalled();
+  expect(props.onDraftChange).not.toHaveBeenCalled();
+  expect(props.onPanelChange).not.toHaveBeenCalled();
+});
+
 it.each(["half", "full"] as const)("keeps icon-only shortcuts before the handle and new chat after it in %s", panel => {
   const props = { ...panelProps(panel), draft: "", onNewConversation: jest.fn() };
   const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});

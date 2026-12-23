@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApp, createWorkerRateLimitStore } from "../src/app";
 import { digestOpaqueToken } from "../src/auth/crypto";
 import { D1AuthRepository } from "../src/auth/d1-auth-repository";
+import { createCaveRoutes } from "../src/routes/cave";
 import { InMemoryRateLimitStore } from "../src/security/rate-limit";
 import { D1CaveUsageStore } from "../src/services/cave-usage";
 import { caveD1 } from "./cave-d1";
@@ -43,10 +44,13 @@ async function harness(options: { noKey?: boolean; mock?: boolean; workerLimits?
   vi.spyOn(Date, "now").mockReturnValue(now);
   const db = new DatabaseSync(":memory:");
   databases.push(db);
-  for (const migration of ["0001_auth", "0003_assistant_usage", "0109_cave_usage"]) {
+  for (const migration of ["0001_auth", "0003_assistant_usage", "0106_memories", "0109_cave_usage"]) {
     db.exec(readFileSync(new URL(`../migrations/${migration}.sql`, import.meta.url), "utf8"));
   }
   await signIn(db, owner, token);
+  for (const [index, card] of chatRequest.memories.entries()) {
+    db.prepare("INSERT INTO memory_cards VALUES (?, ?, ?, ?, 'fixture')").run(owner, card.id, card.version, index + 1);
+  }
   const binding = caveD1(db);
   const fetch = vi.fn(async () => completion({ reply: "我们可以一起想想怎样表达自己的界限。", references: [] }));
   const logger = vi.fn();
@@ -76,7 +80,15 @@ async function harness(options: { noKey?: boolean; mock?: boolean; workerLimits?
     expect(result.requestId).toBe(usageRequest.requestId);
     return result.usage;
   };
-  return { db, gateway, post, fetch, logger, sync, validateMemoryContexts, createMemoryService, usage, store: new D1CaveUsageStore(binding) };
+  const store = new D1CaveUsageStore(binding);
+  const stubChat = (deliver: Parameters<typeof createCaveRoutes>[0]["chat"]) => {
+    const app = createCaveRoutes({
+      repository: new D1AuthRepository(binding), usage: store, memory: createMemoryService(),
+      rateLimitStore, chat: deliver,
+    });
+    return (request: unknown) => app.request(routes.chat, { method: "POST", headers, body: JSON.stringify(request) });
+  };
+  return { db, gateway, post, fetch, logger, sync, validateMemoryContexts, createMemoryService, usage, store, stubChat };
 }
 
 function localBinding(limit: number) {
@@ -93,6 +105,91 @@ async function expectError(response: Response, status: number, code: string, req
   expect(error.code).toBe(code);
   if (requestId) expect(error.requestId).toBe(requestId);
 }
+
+describe("CAVE V2.1 chat delivery", () => {
+  const request = { ...chatRequest, includeSuggestions: true };
+  const suggestions = ["怎样说不？", "我可以寻求哪些帮助？", "下次该怎么表达？"];
+  const { message, references, proposal } = fixtures.chatResponse;
+
+  it.each(["crisis", "fallback", "mixed", "blocked"] as const)("isolates %s and seals the logical request", async kind => {
+    const h = await harness();
+    const deliver = vi.fn(async () => ({
+      message, references, proposal, suggestions,
+      ...(kind === "blocked" ? { status: "blocked" as const } : { status: "ok" as const, deliveryKind: kind }),
+    }));
+    const send = h.stubChat(deliver);
+    const result = await send(request);
+    expect(result.status).toBe(200);
+    expect(result.headers.get("X-Cave-Delivery")).toBe(kind === "blocked" ? null : kind);
+    const { response } = ChatExchangeSchema.parse({ request, response: await result.json() });
+    expect(response).toMatchObject({ status: kind === "blocked" ? "blocked" : "ok", message, references: [] });
+    expect(response).not.toHaveProperty("suggestions");
+    expect(response).not.toHaveProperty("proposal");
+    expect(response.usage).toMatchObject({ used: kind === "mixed" ? 1 : 0, greetingsUsed: 0 });
+    vi.spyOn(Date, "now").mockReturnValue(now + 65_000);
+    const retry = await send(request);
+    expect(retry.headers.get("X-Cave-Delivery")).toBeNull();
+    await expectError(retry, 409, "INVALID_REQUEST");
+    expect(deliver).toHaveBeenCalledOnce();
+    expect(await h.usage()).toMatchObject({ used: kind === "mixed" ? 1 : 0, greetingsUsed: 0 });
+  });
+
+  it("drops only the invalid extra from ordinary answers", async () => {
+    const h = await harness();
+    const send = h.stubChat(async () => ({ status: "ok", message, references, suggestions, proposal }));
+    for (const field of ["includeSuggestions", "extractMemory"]) {
+      const input = { ...request, requestId: crypto.randomUUID(), [field]: false };
+      const result = await send(input);
+      expect(result.headers.get("X-Cave-Delivery")).toBeNull();
+      const { response } = ChatExchangeSchema.parse({ request: input, response: await result.json() });
+      expect(response).toMatchObject({ message, references, ...(field === "includeSuggestions" ? { proposal } : { suggestions }) });
+      expect(response).not.toHaveProperty(field === "includeSuggestions" ? "suggestions" : "proposal");
+    }
+  });
+
+  it("rechecks memory on delivery and retry even without explicit references", async () => {
+    const h = await harness();
+    const deliver = vi.fn(async () => ({ status: "ok" as const, deliveryKind: "mixed" as const, message, references: [] }));
+    const send = h.stubChat(deliver);
+    h.validateMemoryContexts.mockResolvedValueOnce(true).mockResolvedValue(false);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const denied = await send(request);
+      expect(denied.headers.get("X-Cave-Delivery")).toBeNull();
+      await expectError(denied, 403, "UNSAFE_CONTEXT");
+    }
+    expect(deliver).toHaveBeenCalledOnce();
+    expect((await h.usage()).used).toBe(0);
+  });
+
+  it.each(["mixed", "crisis"] as const)("fences %s if revocation races the final write", async deliveryKind => {
+    const h = await harness();
+    const send = h.stubChat(async () => ({ status: "ok", deliveryKind, message, references: [] }));
+    h.validateMemoryContexts.mockResolvedValueOnce(true).mockImplementationOnce(async () => {
+      // The final projection lookup completed just before a concurrent sync.
+      h.db.exec("UPDATE memory_cards SET version = version + 1");
+      return true;
+    }).mockResolvedValue(false);
+    const result = await send(request);
+    await expectError(result, 403, "UNSAFE_CONTEXT");
+    expect(result.headers.get("X-Cave-Delivery")).toBeNull();
+    expect(h.validateMemoryContexts).toHaveBeenCalledTimes(3);
+    expect(h.db.prepare("SELECT 1 FROM cave_usage_events").get()).toBeUndefined();
+    expect(h.db.prepare("SELECT payload_digest, lease_id FROM cave_usage_leases").get())
+      .toMatchObject({ payload_digest: expect.stringMatching(/^[a-f0-9]{64}$/u), lease_id: null });
+  });
+
+  it("drops a free delivery when its account session was revoked during generation", async () => {
+    const h = await harness();
+    const send = h.stubChat(async () => {
+      h.db.exec("UPDATE auth_sessions SET revoked_at='2026-01-02'");
+      return { status: "ok", deliveryKind: "fallback", message, references: [] };
+    });
+    const denied = await send(request);
+    expect(denied.headers.get("X-Cave-Delivery")).toBeNull();
+    await expectError(denied, 401, "AUTH_UNAUTHORIZED");
+    expect((await h.store.read(owner, request.timeZone, now)).used).toBe(0);
+  });
+});
 
 describe("CAVE V2 routes through createApp", () => {
   it("requires active Bearer sessions on every route and never trusts account fields", async () => {
