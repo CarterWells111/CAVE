@@ -79,6 +79,46 @@ function resultEmail() {
   return capturedAuth?.email;
 }
 
+test("a late deletion only cleans its original owner and never signs out the replacement login", async () => {
+  const deps = dependencies();
+  const commit = deferred<void>();
+  const cleanup = { accountId: stored.accountId, clearDeletedAccountData: jest.fn(async () => undefined) };
+  const replacement = "fb37d589-c1de-4300-8a93-63df012bbfb2";
+  jest.mocked(deps.api.deleteAccount).mockReturnValueOnce(commit.promise);
+  render(<AuthProvider dependencies={deps}><IdentityProbe /></AuthProvider>);
+  await screen.findByText("signedIn");
+  const start = capturedAuth!.deleteAccount;
+  const removal = start("grant", "key", cleanup);
+  expect(cleanup.clearDeletedAccountData).not.toHaveBeenCalled();
+  await act(async () => { await capturedAuth!.logout(); });
+  const source = await jest.mocked(deps.api.refresh).mock.results[0]!.value;
+  jest.mocked(deps.api.loginEmailChallenge).mockResolvedValueOnce({ ...source, account: { id: replacement } });
+  await act(async () => { await capturedAuth!.verifyEmailChallenge("challenge", "123456", "other@example.com"); });
+  expect(capturedAuth?.accountId).toBe(replacement);
+  await act(async () => { commit.resolve(); await removal; });
+  expect(cleanup.clearDeletedAccountData).toHaveBeenCalledTimes(1);
+  expect(deps.sessionStore.clear).toHaveBeenCalledTimes(1);
+  expect(capturedAuth?.accountId).toBe(replacement);
+  await expect(start("grant", "key", cleanup)).rejects.toMatchObject({ code: "AUTH_UNAUTHORIZED" });
+  expect(deps.api.deleteAccount).toHaveBeenCalledTimes(1);
+});
+
+test.each(["credentials", "data"])("committed deletion signs out and attempts both cleanup steps if %s fail", async failure => {
+  const deps = dependencies();
+  const clearDeletedAccountData = jest.fn(async () => undefined);
+  if (failure === "credentials") jest.mocked(deps.sessionStore.clear).mockRejectedValueOnce(new Error("test-only"));
+  else clearDeletedAccountData.mockRejectedValueOnce(new Error("test-only"));
+  render(<AuthProvider dependencies={deps}><IdentityProbe /></AuthProvider>);
+  await screen.findByText("signedIn");
+  await act(async () => {
+    await expect(capturedAuth!.deleteAccount("grant", "key", { accountId: stored.accountId, clearDeletedAccountData }))
+      .rejects.toThrow("account-cleanup-incomplete");
+  });
+  expect(capturedAuth?.status).toBe("signedOut");
+  expect(deps.sessionStore.clear).toHaveBeenCalledTimes(1);
+  expect(clearDeletedAccountData).toHaveBeenCalledTimes(1);
+});
+
 test("does not expose email while loading or signed out", async () => {
   let resolveLoad!: (value: null) => void;
   const load = new Promise<null>((resolve) => { resolveLoad = resolve; });

@@ -15,6 +15,21 @@ function makeSecureStore() {
 }
 
 describe("SecretRepository", () => {
+  test("tracks only outstanding committed accounts and drops their markers on a full wipe", async () => {
+    const secureStore = makeSecureStore();
+    const repository = createSecretRepository({ secureStore, randomBytes: length => new Uint8Array(length) });
+    const pending = repository.deletedAccounts!;
+    const a = "00000000-0000-4000-8000-000000000001";
+    const b = "00000000-0000-4000-8000-000000000002";
+    await Promise.all([pending.setPending(a, true), pending.setPending(b, true)]);
+    expect(secureStore.setItemAsync).toHaveBeenCalledWith(SECRET_NAMES.deletedAccounts, JSON.stringify([a, b]),
+      { keychainAccessible: "AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY" });
+    await pending.setPending(a, false);
+    expect(await pending.list()).toEqual([b]);
+    await repository.clearPendingLocalDataDeletion();
+    expect(await pending.list()).toEqual([]);
+  });
+
   test("creates one 32-byte database key and returns it stably", async () => {
     const secureStore = makeSecureStore();
     const randomBytes = jest.fn(() => Uint8Array.from({ length: 32 }, (_, index) => index));

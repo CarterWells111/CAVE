@@ -278,6 +278,8 @@ export function JourneyRuntimeProvider({
   const restoredAtStartup = useRef<JourneyRuntime | null>(null);
   const adultConfirmationRef = useRef<Promise<void> | null>(null);
   const deletionPromiseRef = useRef<Promise<void> | null>(null);
+  const completedWipes = useRef(0);
+  const accountCleanups = useRef(new Set<Promise<void>>());
 
   const setAuthorizationFromMarker = useCallback(async (runtime: JourneyRuntime) => {
     setState({ status: "authorization-checking", runtime });
@@ -300,7 +302,9 @@ export function JourneyRuntimeProvider({
       await authRef.current?.clearLocalSession();
       await preferenceOperations.current;
       await preferencesRef.current?.clear();
+      await Promise.allSettled([...accountCleanups.current]);
       await runtime.deleteAllData();
+      completedWipes.current++;
     })
       .then(() => {
         setState({ status: "public", runtime });
@@ -380,14 +384,27 @@ export function JourneyRuntimeProvider({
       }
     };
     const service = preferenceRuntime.createJournalService(deletionAccountId);
+    const generation = completedWipes.current;
     return {
       accountId: deletionAccountId,
       journalPersistence: preferenceRuntime.journalPersistence,
       ensureDeletionCleanup: async () => { guard(); return await service.ensureDeletionCleanup(); },
       clearCurrentAccount: async () => { guard(); await service.clearCurrentAccount(); },
-      clearCurrentAccountAssistantHistory: async () => { guard(); await preferenceRuntime.assistantHistory.clearOwner(deletionAccountId); },
-      clearCurrentAccountRoomHistory: async () => { guard(); await preferenceRuntime.roomHistory.clearOwner(deletionAccountId); },
-      clearCurrentAccountMemories: async () => { guard(); await preferenceRuntime.memoryPersistence.clearOwner(deletionAccountId); },
+      // The authenticated account may have changed after the remote commit.
+      // Use the captured owner only. A concurrent full wipe supersedes this one.
+      clearDeletedAccountData: async () => {
+        if (completedWipes.current !== generation) return;
+        if (deletionPromiseRef.current) {
+          try { await deletionPromiseRef.current; return; } catch {
+            // A wipe that failed before recording its intent still needs
+            // per-account cleanup. A recorded wipe resumes on startup.
+            if (await preferenceRuntime.adultDeclaration.hasPendingLocalDataDeletion()) return;
+          }
+        }
+        const task = preferenceRuntime.clearDeletedAccountData(deletionAccountId);
+        accountCleanups.current.add(task);
+        try { await task; } finally { accountCleanups.current.delete(task); }
+      },
     };
   }, [deletionAccountId, deletionAuthenticated, preferenceRuntime]);
   const preferenceReady = preferences?.ready;

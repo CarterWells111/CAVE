@@ -12,15 +12,28 @@ function revokes(item: MemoryMutation) {
   return item.kind === "set-access" && !item.aiEnabled;
 }
 
+function markPrivateEdit(state: MemoryState, id: string, active: boolean) {
+  const ids = (state.privateEditIds ?? []).filter(value => value !== id);
+  if (active) ids.push(id);
+  if (ids.length) state.privateEditIds = ids;
+  else delete state.privateEditIds;
+}
+
 function replace(state: MemoryState, record: MemoryCard | MemoryTombstone) {
   state.cards = state.cards.filter(card => card.id !== record.id);
-  if ("deletedAt" in record || !record.aiEnabled) {
-    state.unresolved = state.unresolved.filter(card => card.id !== record.id);
+  if (state.privateEditIds?.includes(record.id) && !state.pending.some(item => item.id === record.id && item.kind === "update")) {
+    markPrivateEdit(state, record.id, false);
   }
   if ("deletedAt" in record) {
+    state.unresolved = state.unresolved.filter(card => card.id !== record.id);
     state.tombstones = state.tombstones.filter(item => item.id !== record.id);
     state.tombstones.push(record);
   } else {
+    // A subsequent revocation discards enabled drafts, including AI edits.
+    // Private drafts remain local and continue blocking selection for AI.
+    if (!record.aiEnabled) {
+      state.unresolved = state.unresolved.filter(card => card.id !== record.id || !card.aiEnabled);
+    }
     state.cards.push(record);
   }
 }
@@ -76,7 +89,12 @@ export function applyLocal(
     card = { ...current, version, updatedAt,
       ...(mutation.kind === "update" ? mutation.draft : { aiEnabled: mutation.aiEnabled }) };
   }
-  if (mutation.kind === "update") state.unresolved = state.unresolved.filter(item => item.id !== id);
+  if (mutation.kind === "update") {
+    state.unresolved = state.unresolved.filter(item => item.id !== id);
+    // A later permission toggle can change the optimistic card's aiEnabled
+    // before this edit is acknowledged. Record its origin at the time of edit.
+    markPrivateEdit(state, id, !card.aiEnabled);
+  }
   if (current && revokes(mutation)) {
     prioritizeRevoke(state, current);
   } else if (mutation.kind === "create") {
@@ -133,10 +151,13 @@ export function acknowledge(
       return conflict;
     }
     const local = state.cards.find(card => card.id === sent.id);
-    if (local && conflict.reason === "version" &&
+    // The gateway reports all conflicts on disabled cards as access-revoked,
+    // including concurrent manual edits made while both devices had AI off.
+    const privateEdit = state.privateEditIds?.includes(sent.id);
+    if (local && (conflict.reason === "version" || privateEdit) &&
         [sent, ...remaining].some(item => item.kind === "update" || item.kind === "create")) {
       state.unresolved = state.unresolved.filter(item => item.id !== sent.id);
-      state.unresolved.push(local);
+      state.unresolved.push(privateEdit ? { ...local, aiEnabled: false } : local);
     }
   }
   if (conflict || remaining.length === 0) replace(state, record);

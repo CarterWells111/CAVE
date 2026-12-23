@@ -74,7 +74,7 @@ export function createComposedJourneyRuntime({
         await memoryPersistence.withStorageDeletion(deleteStorage);
       }
       const transactions = new SqlJourneyTransactionRepository(database);
-      return composeJourneyRuntime({
+      const runtime = composeJourneyRuntime({
         mode: "native-secure",
         persistence: "sqlcipher-secure-store",
         journalPersistence: "sqlcipher",
@@ -91,6 +91,7 @@ export function createComposedJourneyRuntime({
         journal: new SqlJournalRepository(database),
         assistantHistory: new SqlAssistantHistoryRepository(database),
         memoryPersistence,
+        deletedAccounts: adapters.secrets.deletedAccounts,
         roomHistory: new SqlRoomHistoryRepository(database),
         privacySettings: new SqlLocalDataRepository(database),
         saveVersionedDraft: (draft, active) => transactions.saveActive(draft, active),
@@ -101,6 +102,10 @@ export function createComposedJourneyRuntime({
         createId,
         now
       });
+      for (const owner of await adapters.secrets.deletedAccounts?.list() ?? []) {
+        await runtime.clearDeletedAccountData(owner);
+      }
+      return runtime;
     }
   });
 }

@@ -40,7 +40,13 @@ export function createAuthSessionStore(secureStore: SecureStore) {
       const parsed = AuthSessionRecordSchema.parse(record);
       await secureStore.setItemAsync(SESSION_KEY, JSON.stringify(parsed), DEVICE_ONLY);
     },
-    clear: () => secureStore.deleteItemAsync(SESSION_KEY),
+    async clear() {
+      try { await secureStore.deleteItemAsync(SESSION_KEY); } catch {
+        // Never restore an old offline session if native removal failed but
+        // replacing the credential with an invalid record is still possible.
+        await secureStore.setItemAsync(SESSION_KEY, "null", DEVICE_ONLY);
+      }
+    },
   };
 }
 
