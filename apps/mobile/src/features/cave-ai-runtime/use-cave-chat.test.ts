@@ -110,6 +110,110 @@ test("new conversation keeps history and quota, drops drafts, report context and
   expect(next.result.current.messages).toEqual([]);
 });
 
+test("a read-only repository warns about restart and retries only the local new conversation", async () => {
+  const { options, fetch } = fixture();
+  const repo = options.historyRepository!;
+  const { result, unmount } = renderHook(() => useCaveChat(options));
+  await flush(() => result.current.onSend("之前的聊天"));
+  fetch.mockRejectedValueOnce(new Error("offline"));
+  await flush(() => result.current.discussReport(ready));
+  expect(result.current.retryable).toBe(true);
+  const before = await repo.list(accountId);
+  const write = jest.spyOn(repo, "save").mockRejectedValue(new Error("read-only"));
+  const remove = jest.spyOn(repo, "delete").mockRejectedValue(new Error("read-only"));
+  fetch.mockClear();
+  await flush(result.current.onNewConversation);
+  expect(await repo.list(accountId)).toEqual(before);
+  expect(result.current.error).toMatch(/新会话尚未保存.*重启.*旧.*再次开启新会话/u);
+  expect(result.current.retryable).toBe(true);
+  await flush(() => result.current.onDraftChange("新草稿"));
+  await flush(result.current.onRetry);
+  expect(remove).toHaveBeenCalledTimes(2);
+  expect(result.current.error).toContain("重启");
+  expect(result.current.messages).toEqual([]);
+  write.mockRestore();
+  remove.mockRestore();
+  await flush(result.current.onRetry);
+  expect(result.current).toMatchObject({ draft: "新草稿", error: null, historyError: null, retryable: false });
+  expect(fetch).not.toHaveBeenCalled();
+  unmount();
+  const next = renderHook(() => useCaveChat(options));
+  await flush(next.result.current.onOpen);
+  expect(next.result.current.messages).toEqual([]);
+  expect(next.result.current.history).toHaveLength(1);
+});
+
+test("failed new conversation saves stay visible through later failed writes and recover without resending", async () => {
+  const { options, requests, fetch } = fixture();
+  const repo = options.historyRepository!;
+  const { result, unmount } = renderHook(() => useCaveChat(options));
+  await flush(() => result.current.onSend("旧话题"));
+  const write = jest.spyOn(repo, "save").mockRejectedValue(new Error("read-only"));
+  const remove = jest.spyOn(repo, "delete").mockRejectedValue(new Error("read-only"));
+  await flush(result.current.onNewConversation);
+  await flush(() => result.current.onSend("新话题"));
+  expect(requests.at(-1)?.messages.map(line => line.content)).toEqual(["新话题"]);
+  expect(result.current.error).toContain("重启");
+  write.mockRestore();
+  remove.mockRestore();
+  fetch.mockClear();
+  await flush(result.current.onRetry);
+  expect(fetch).not.toHaveBeenCalled();
+  expect(result.current.error).toBeNull();
+  unmount();
+  const next = renderHook(() => useCaveChat(options));
+  await flush();
+  expect(next.result.current.messages.map(line => line.text)).toEqual(["新话题", "我听到了。"]);
+});
+
+test("local retry and stale callbacks cannot resend a failed network request", async () => {
+  const { options, fetch } = fixture();
+  const repo = options.historyRepository!;
+  const { result } = renderHook(() => useCaveChat(options));
+  await flush(() => result.current.onSend("已保存"));
+  const oldRetry = result.current.onRetry;
+  const write = jest.spyOn(repo, "save").mockRejectedValue(new Error("read-only"));
+  const remove = jest.spyOn(repo, "delete").mockRejectedValue(new Error("read-only"));
+  await flush(result.current.onNewConversation);
+  fetch.mockRejectedValueOnce(new Error("offline"));
+  await flush(() => result.current.onSend("未送达"));
+  expect(result.current.error).toContain("不会重发消息");
+  fetch.mockClear();
+  await flush(oldRetry);
+  write.mockRestore();
+  remove.mockRestore();
+  const localRetry = result.current.onRetry;
+  await flush(localRetry);
+  await flush(localRetry);
+  expect(fetch).not.toHaveBeenCalled();
+  expect(result.current.error).not.toContain("重启");
+  expect(result.current.retryable).toBe(true);
+  await flush(result.current.onRetry);
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+test.each(["switch", "clear", "new", "save"])("late new conversation failure cannot affect a later %s", async action => {
+  const { options } = fixture();
+  const repo = options.historyRepository!;
+  const { result, rerender } = renderHook((id: string) => useCaveChat({ ...options, accountId: id }), {
+    initialProps: accountId,
+  });
+  await flush(() => result.current.onSend("旧对话"));
+  let fail!: () => void;
+  jest.spyOn(repo, "save").mockRejectedValueOnce(new Error("read-only"));
+  jest.spyOn(repo, "delete").mockImplementationOnce(() => new Promise((_, reject) => {
+    fail = () => reject(new Error("read-only"));
+  }));
+  await flush(result.current.onNewConversation);
+  if (action === "switch") await flush(() => rerender("00000000-0000-4000-8000-000000000002"));
+  if (action === "clear") await act(async () => { await repo.clearOwner(accountId); });
+  if (action === "new") await flush(result.current.onNewConversation);
+  if (action === "save") await flush(() => result.current.onSend("新对话"));
+  await flush(fail);
+  expect(result.current).toMatchObject({ error: null, historyError: null, retryable: false });
+  expect(result.current.messages.map(line => line.text)).toEqual(action === "save" ? ["新对话", "我听到了。"] : []);
+});
+
 test("a new conversation clears recommendations immediately and starts a distinct session before remount", async () => {
   const suggestions = ["怎样开口？", "说说暂停", "先聊第一点"];
   const { options, requests } = fixture(async () => ({ suggestions }));

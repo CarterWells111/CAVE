@@ -44,6 +44,7 @@ const EMPTY: Snapshot = {
   suggestions: [], history: [], historyLoading: false, historyError: null,
 };
 const historyError = "本机对话记录暂时不可用，请稍后再试。";
+const restartWarning = "新会话尚未保存，重启后可能恢复旧对话。请稍后再次开启新会话。";
 const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 const iso = (now: number) => new Date(now).toISOString();
 
@@ -65,7 +66,8 @@ function createRuntime(
   options: () => CaveChatOptions,
 ) {
   const store = repository && accountId ? createCaveHistory(repository, accountId) : null;
-  let snapshot = { ...EMPTY, historyLoading: Boolean(store) };
+  let snapshot = { ...EMPTY, historyLoading: Boolean(store), unsavedStart: false };
+  let pendingStart: Promise<void> | null = null;
   const listeners = new Set<() => void>();
   let mounted = false;
   let epoch = 0;
@@ -97,7 +99,7 @@ function createRuntime(
     publish({ messages, suggestions: [], history: snapshot.history.map(row => row.id === session?.id ? { ...row, messages } : row) });
   }
 
-  function publish(change: Partial<Snapshot>) {
+  function publish(change: Partial<typeof snapshot>) {
     // A retry applies only to the specific send error that enabled it.
     const retryable = change.error === undefined ? snapshot.retryable : change.retryable === true;
     const suggestions = change.error || change.busy ? [] : change.suggestions ?? snapshot.suggestions;
@@ -113,27 +115,44 @@ function createRuntime(
     publish({ messages: [], suggestions: [], draft: "", busy: false, error: null });
   }
 
+  // Both a blank marker and a subsequent session save replace the old pointer.
+  // Only the latest write in this account can signal success or failure.
+  function watchStart(write: Promise<void>) {
+    pendingStart = write;
+    void write.then(() => {
+      if (pendingStart !== write) return;
+      pendingStart = null;
+      if (snapshot.unsavedStart) publish({ unsavedStart: false });
+    }, () => {
+      if (pendingStart === write) publish({ unsavedStart: true, suggestions: [] });
+    });
+  }
+
+  function retrySave() {
+    if (!mounted || !store || sending || !snapshot.unsavedStart) return;
+    checkExpiry();
+    watchStart(session ? store.save(session) : store.startNew());
+  }
+
   function onNewConversation() {
     if (!mounted || !store || sending) return;
-    const generation = epoch;
     const previousId = session?.id;
     opened = true;
     openQueued = false;
     stopSession();
-    void store.startNew(previousId).catch(() => {
-      if (generation === epoch) publish({ historyError });
-    });
+    watchStart(store.startNew(previousId));
   }
 
   function reset() {
     epoch++;
+    pendingStart = null;
     checking?.abort();
     checking = null;
     clearTimeout(midnight);
     lastUsage = null;
     opened = openQueued = false;
     stopSession();
-    publish(EMPTY);
+    publish({ ...EMPTY, unsavedStart: false });
   }
 
   function checkExpiry() {
@@ -160,8 +179,10 @@ function createRuntime(
     };
     // Suggestions are transient UI state, never part of the local session or the model's history.
     publish({ messages: next.messages, suggestions, history: [item, ...snapshot.history.filter(row => row.id !== item.id)] });
+    if (!store) return;
+    if (pendingStart) return watchStart(store.save(next));
     const generation = epoch;
-    void store?.save(next).catch(() => {
+    void store.save(next).catch(() => {
       if (epoch === generation) publish({ historyError });
     });
   }
@@ -472,7 +493,7 @@ function createRuntime(
   }
 
   return {
-    start, read: () => snapshot, invalidateLinks,
+    start, read: () => snapshot, invalidateLinks, retrySave,
     subscribe(listener: () => void) {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
@@ -489,7 +510,7 @@ function createRuntime(
         submit({ text, requestId: randomUUID() });
       },
       onRetry() {
-        if (!mounted || sending) return;
+        if (!mounted || sending || snapshot.unsavedStart) return;
         checkExpiry();
         if (snapshot.retryable && retry) void perform(retry);
       },
@@ -517,6 +538,14 @@ export function useCaveChat(options: CaveChatOptions): CaveChat {
   useLayoutEffect(() => {
     if (enabled && accountId && historyRepository) return subscribeMemories?.(runtime.invalidateLinks);
   }, [enabled, accountId, historyRepository, runtime, subscribeMemories]);
-  const snapshot = useSyncExternalStore(runtime.subscribe, runtime.read, runtime.read);
+  const { unsavedStart, ...snapshot } = useSyncExternalStore(runtime.subscribe, runtime.read, runtime.read);
+  // Local recovery takes precedence over any send retry. Never submit a message
+  // when the user is responding to a storage warning.
+  if (unsavedStart) return {
+    ...snapshot, ...runtime.actions, historyError: snapshot.historyError ?? restartWarning,
+    error: (snapshot.error ? snapshot.error + "\n" : "") + restartWarning +
+      (snapshot.remaining === 0 ? "" : "下方重试仅保存本机记录，不会重发消息。"),
+    retryable: snapshot.remaining !== 0, onRetry: runtime.retrySave, suggestions: [],
+  };
   return { ...snapshot, ...runtime.actions };
 }
