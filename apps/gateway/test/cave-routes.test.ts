@@ -127,10 +127,12 @@ describe("CAVE V2 routes through createApp", () => {
       expect(result.status).toBe(200);
       expect(ChatExchangeSchema.parse({ request, response: await result.json() }).response.usage.used).toBe(count);
     }
-    const denied = await h.post({ ...chat, requestId: crypto.randomUUID() });
+    const denied = await h.post({ ...chat, requestId: crypto.randomUUID(), includeSuggestions: true });
     expect(denied.status).toBe(429);
     expect(Number(denied.headers.get("Retry-After"))).toBeGreaterThan(0);
-    expect(await denied.json()).toMatchObject({ status: "quota-exceeded", usage: { used: 50 } });
+    const exhausted = await denied.json();
+    expect(exhausted).toMatchObject({ status: "quota-exceeded", usage: { used: 50 } });
+    expect(exhausted).not.toHaveProperty("suggestions");
     vi.spyOn(Date, "now").mockReturnValue(now + 60_000);
     const legacyDenied = await h.post(legacy, "/v1/assistant");
     expect(legacyDenied.status).toBe(429);
@@ -141,6 +143,31 @@ describe("CAVE V2 routes through createApp", () => {
     expect(tooSoon.status).toBe(429);
     expect(tooSoon.headers.get("Retry-After")).toBe("14400");
     expect(h.fetch).toHaveBeenCalledTimes(3);
+  });
+
+  it("delivers suggestions in the same authorized exchange without extra calls or charges", async () => {
+    const h = await harness();
+    const request = { ...chatRequest, includeSuggestions: true };
+    h.validateMemoryContexts.mockResolvedValueOnce(false);
+    await expectError(await h.post(request), 403, "UNSAFE_CONTEXT");
+    expect(h.fetch).not.toHaveBeenCalled();
+    expect((await h.usage()).used).toBe(0);
+    const { message, references } = fixtures.chatResponse;
+    h.fetch.mockResolvedValueOnce(completion({ reply: message, references, suggestions: [null, "重复", "重复"] }))
+      .mockResolvedValueOnce(completion({ reply: "你们都期待一起过周末，想先聊聊怎么安排睡前的安静时间吗？" }));
+    for (const [input, used] of [[request, 1], [{ ...reportRequest, includeSuggestions: true }, 2]] as const) {
+      const result = await h.post(input);
+      expect(result.status).toBe(200);
+      const { response } = ChatExchangeSchema.parse({ request: input, response: await result.json() });
+      expect(response.suggestions).toHaveLength(3);
+      expect(response.usage.used).toBe(used);
+      if (used === 1) expect(response).toMatchObject({ message, references });
+      else expect(response).not.toHaveProperty("proposal");
+      expect(h.fetch).toHaveBeenCalledTimes(used);
+    }
+    await expectError(await h.post(request), 409, "INVALID_REQUEST");
+    expect((await h.usage()).used).toBe(2);
+    expect(h.fetch).toHaveBeenCalledTimes(2);
   });
 
   it.each(["revoked", "expired", "deleted", "reassigned"])("discards a V1 reply if access is %s during generation", async change => {
