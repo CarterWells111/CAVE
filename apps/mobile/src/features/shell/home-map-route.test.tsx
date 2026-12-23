@@ -14,7 +14,7 @@ const mockRunAndRefresh = jest.fn(async (action: () => Promise<unknown>) => acti
 let mockRuntime: ReturnType<typeof runtime> | null = null;
 let mockAccount = { status: "signedOut" as "signedOut" | "ready" | "loading", profile: { displayName: "阿岚" } };
 jest.mock("expo-router", () => ({ useRouter: () => mockRouter, useFocusEffect: (callback: () => (() => void) | undefined) => mockUseEffect(() => callback(), [callback]) }));
-jest.mock("../journey/runtime/JourneyRuntimeProvider", () => ({ useOptionalJourneyRuntime: () => mockRuntime }));
+jest.mock("../journey/runtime/JourneyRuntimeProvider", () => ({ useOptionalJourneyRuntime: () => mockRuntime, useAdultDeclaration: () => ({ status: mockRuntime ? "authorized" : "public" }) }));
 jest.mock("../account/runtime/AccountProfileProvider", () => ({ useAccountProfile: () => mockAccount }));
 jest.mock("../journal/runtime/JournalAccessProvider", () => ({ useJournalAccess: () => ({ status: "ready", service: { listRecords: mockJournal } }) }));
 
@@ -51,8 +51,8 @@ test("an active unread notice cannot use an earlier completion to unlock the map
   render(<HomeRoute />);
   expect(mockShellLoad).not.toHaveBeenCalled();
   expect(screen.queryByText("旅程 01")).toBeNull();
-  fireEvent.press(screen.getByRole("button", { name: "继续旅程" }));
-  expect(mockRouter.push).toHaveBeenCalledWith("/journey/preface");
+  expect(screen.getByTestId("preface-scroll")).toBeTruthy();
+  expect(mockRouter.push).not.toHaveBeenCalled();
 });
 
 test("a confirmed guest who read the notice can open the map without an explicit address", () => {
@@ -83,7 +83,7 @@ test("scenario entry opens the shared choice without reading or initializing a p
 test("revocation hides an already displayed map", async () => {
   mockRuntime = runtime(onboarded()); const view = render(<HomeRoute />); await screen.findByText("旅程 01");
   mockRuntime = null; view.rerender(<HomeRoute />);
-  expect(screen.queryByText("旅程 01")).toBeNull(); expect(screen.getByRole("button", { name: "开启旅程" })).toBeTruthy();
+  expect(screen.queryByText("旅程 01")).toBeNull(); expect(screen.getByTestId("adult-gate")).toBeTruthy();
 });
 test("switching accounts clears the previous avatar without blocking profile access", async () => {
   mockRuntime = runtime(onboarded());

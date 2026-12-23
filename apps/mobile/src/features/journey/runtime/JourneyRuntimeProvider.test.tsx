@@ -46,7 +46,9 @@ jest.mock("expo-router", () => ({
     mockRedirect(props);
     return null;
   },
-  Stack: () => mockStackRender(),
+  Stack: ({ screenLayout }: {
+    screenLayout: (options: { route: { name: string }; children: ReactNode }) => ReactNode;
+  }) => screenLayout({ route: { name: mockPathname.slice("/journey/".length) }, children: mockStackRender() }),
   useLocalSearchParams: () => ({}),
   useFocusEffect: (callback: () => void) => jest.requireActual("react").useEffect(callback, [callback]),
   usePathname: () => mockPathname,
@@ -480,7 +482,7 @@ test("does not retain authorized content when a later marker read fails", async 
   expect(screen.queryByText("controller-ready")).toBeNull();
 });
 
-test("shows the public landing before native persistence is initialized", async () => {
+test("the old welcome link shows the adult declaration before native persistence is initialized", async () => {
   const harness = nativePersistenceHarness();
 
   render(
@@ -489,7 +491,7 @@ test("shows the public landing before native persistence is initialized", async 
     </JourneyRuntimeProvider>
   );
 
-  expect(await screen.findByTestId("welcome-landing")).toBeTruthy();
+  expect(await screen.findByTestId("adult-gate")).toBeTruthy();
   expect(harness.adapters.secrets.getOrCreateDatabaseKey).not.toHaveBeenCalled();
   expect(harness.adapters.native.openDatabaseAsync).not.toHaveBeenCalled();
 });
@@ -504,7 +506,7 @@ test("renders the real public journey layout without loading private navigation 
     </JourneyRuntimeProvider>
   );
 
-  expect(await screen.findByTestId("welcome-landing")).toBeTruthy();
+  expect(await screen.findByTestId("adult-gate")).toBeTruthy();
   expect(harness.adapters.secrets.getDatabaseKey).not.toHaveBeenCalled();
   expect(harness.adapters.secrets.getOrCreateDatabaseKey).not.toHaveBeenCalled();
   expect(harness.adapters.native.openDatabaseAsync).not.toHaveBeenCalled();
@@ -528,7 +530,7 @@ test("keeps journey, profile and settings public while gating AI and blocking re
     </JourneyRuntimeProvider>
   );
 
-  expect(await screen.findByTestId("welcome-landing")).toBeTruthy();
+  expect(await screen.findByTestId("adult-gate")).toBeTruthy();
   expect(mockRedirect).toHaveBeenCalledWith({ href: "/(tabs)" });
   expect(screen.queryByRole("header", { name: "内界手记" })).toBeNull();
   expect(screen.queryByRole("header", { name: "内界 AI" })).toBeNull();
@@ -632,7 +634,7 @@ test("returns to the public gate when deletion intent exists but clearing adulth
 test.each([
   ["/journey/preface", <PrefaceRoute />],
   ["/journey/behavior-map", <BehaviorMapRoute />]
-])("redirects the public deep link %s before protected content or storage mounts", async (
+])("guards the public deep link %s before protected content or storage mounts", async (
   pathname,
   protectedRoute
 ) => {
@@ -646,8 +648,13 @@ test.each([
     </JourneyRuntimeProvider>
   );
 
-  await waitFor(() => expect(mockRedirect).toHaveBeenCalledWith({ href: "/journey/welcome" }));
-  expect(mockStackRender).not.toHaveBeenCalled();
+  if (pathname === "/journey/preface") {
+    await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith("/journey/adult-gate"));
+  } else {
+    expect(await screen.findByTestId("adult-gate")).toBeTruthy();
+    expect(mockRouter.replace).not.toHaveBeenCalled();
+  }
+  expect(screen.queryByTestId("journey-preface")).toBeNull();
   expect(harness.adapters.secrets.getDatabaseKey).not.toHaveBeenCalled();
   expect(harness.adapters.secrets.getOrCreateDatabaseKey).not.toHaveBeenCalled();
   expect(harness.adapters.native.openDatabaseAsync).not.toHaveBeenCalled();
@@ -670,7 +677,7 @@ test("does not confirm adulthood or write its marker when an existing draft need
     </JourneyRuntimeProvider>
   );
 
-  fireEvent.press(await screen.findByRole("button", { name: "我已年满 18 岁，继续" }));
+  fireEvent.press(await screen.findByRole("button", { name: /^我已年满 18 岁/u }));
 
   expect(await screen.findByText("确认暂时无法保存，请重试。")).toBeTruthy();
   expect(initialize).toHaveBeenCalledTimes(1);
@@ -688,7 +695,7 @@ test("a successful first native declaration remounts the authorized route and op
     </JourneyRuntimeProvider>
   );
 
-  fireEvent.press(await screen.findByRole("button", { name: "我已年满 18 岁，继续" }));
+  fireEvent.press(await screen.findByRole("button", { name: /^我已年满 18 岁/u }));
 
   await waitFor(() => expect(mockRouter.replace.mock.calls).toEqual([["/journey/preface"]]));
   expect(harness.adapters.secrets.recordAdultDeclaration).toHaveBeenCalledTimes(1);
@@ -718,14 +725,14 @@ test("a failed first native declaration marker stays public and retries the mark
     </JourneyRuntimeProvider>
   );
 
-  fireEvent.press(await screen.findByRole("button", { name: "我已年满 18 岁，继续" }));
+  fireEvent.press(await screen.findByRole("button", { name: /^我已年满 18 岁/u }));
 
   expect(await screen.findByText("确认暂时无法保存，请重试。")).toBeTruthy();
   expect(appRuntime.service.getSnapshot()).toMatchObject({ ageConfirmed: true });
   expect(harness.adapters.secrets.recordAdultDeclaration).toHaveBeenCalledTimes(1);
   expect(mockRouter.replace).not.toHaveBeenCalledWith("/journey/preface");
 
-  fireEvent.press(screen.getByRole("button", { name: "我已年满 18 岁，继续" }));
+  fireEvent.press(screen.getByRole("button", { name: /^我已年满 18 岁/u }));
 
   await waitFor(() => expect(harness.adapters.secrets.recordAdultDeclaration).toHaveBeenCalledTimes(2));
   await waitFor(() => expect(mockRouter.replace.mock.calls).toEqual([["/journey/preface"]]));

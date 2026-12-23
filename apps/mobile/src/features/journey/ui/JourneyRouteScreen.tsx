@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useRouter } from "expo-router";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useFocusEffect, useRouter } from "expo-router";
 import { Alert, Text, type View } from "react-native";
 
 import { onboardingHref } from "../../shell/application/journey-entry";
@@ -63,9 +63,9 @@ export function JourneyRouteScreen({
     };
   }, [pageId, runtime.service]);
 
-  useEffect(() => {
+  useFocusEffect(useCallback(() => {
     if (!allowed) router.replace("/journey/welcome");
-  }, [allowed, router]);
+  }, [allowed, router]));
 
   if (!allowed) return null;
 

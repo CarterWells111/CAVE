@@ -1,4 +1,4 @@
-import { fireEvent, fireEventAsync, render, screen, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, fireEventAsync, render, screen, waitFor } from "@testing-library/react-native";
 import { Text } from "react-native";
 import { caveV2Examples as examples } from "@cave/contracts/v2/examples";
 import { DEFAULT_ACCOUNT_DISPLAY_NAME } from "../account/domain/account-profile";
@@ -14,6 +14,8 @@ const mockToken = jest.fn(async () => "test-only");
 let mockAccount = examples.syncResponse.ownerAccountId;
 let mockProfileLoading = false;
 let mockDisplayName = "小禾";
+let mockDraft: { ageConfirmed: boolean; prefaceRead: boolean } | null;
+const mockShell = { load: jest.fn() };
 let mockId = 0;
 jest.mock("expo-crypto", () => ({
   randomUUID: () => `10000000-0000-4000-8000-${String(++mockId).padStart(12, "0")}`,
@@ -26,7 +28,9 @@ jest.mock("../auth/runtime/AuthProvider", () => ({
 }));
 jest.mock("../journey/runtime/JourneyRuntimeProvider", () => ({
   useAdultDeclaration: () => ({ status: "authorized" }),
-  useOptionalJourneyRuntime: () => ({ assistantHistory: mockHistory, memoryPersistence: mockPersistence }),
+  useOptionalJourneyRuntime: () => ({
+    snapshot: mockDraft, shellState: mockShell, assistantHistory: mockHistory, memoryPersistence: mockPersistence,
+  }),
 }));
 jest.mock("../account/runtime/AccountProfileProvider", () => ({
   useAccountProfile: () => mockProfileLoading
@@ -49,11 +53,58 @@ function Report() {
   })}>聊一聊</Text>;
 }
 
+beforeEach(() => {
+  mockDraft = { ageConfirmed: true, prefaceRead: true };
+  mockShell.load.mockReset();
+  mockToken.mockClear();
+});
+
 afterEach(() => {
   jest.restoreAllMocks();
   mockAccount = examples.syncResponse.ownerAccountId;
   mockProfileLoading = false;
   mockDisplayName = "小禾";
+});
+
+test("unread and revoked declarations keep chat, memory sync and greetings inactive", async () => {
+  mockGateway();
+  const history = jest.spyOn(mockHistory, "list");
+  mockDraft = { ageConfirmed: true, prefaceRead: false };
+  const root = render(<CaveHost blocked={false}><Report /></CaveHost>);
+  fireEvent.press(screen.getByText("聊一聊"));
+  await act(async () => undefined);
+  expect(screen.queryByTestId("cave-launcher")).toBeNull();
+  expect(screen.queryByTestId("cave-ai-panel")).toBeNull();
+  expect(history).not.toHaveBeenCalled();
+  expect(mockToken).not.toHaveBeenCalled();
+  expect(globalThis.fetch).not.toHaveBeenCalled();
+  expect(mockShell.load).not.toHaveBeenCalled();
+  mockDraft.prefaceRead = true;
+  root.rerender(<CaveHost blocked={false}><Report /></CaveHost>);
+  fireEvent.press(screen.getByRole("button", { name: "内界 AI" }));
+  await screen.findByTestId("cave-ai-panel");
+  mockDraft.ageConfirmed = false;
+  root.rerender(<CaveHost blocked={false}><Report /></CaveHost>);
+  expect(screen.queryByTestId("cave-ai-panel")).toBeNull();
+  expect(screen.queryByTestId("cave-launcher")).toBeNull();
+});
+
+test("a legacy completion unlocks services only after a successful lookup", async () => {
+  mockGateway();
+  mockDraft = null;
+  let finish!: () => void;
+  mockShell.load.mockReturnValueOnce(new Promise<void>(resolve => { finish = () => resolve(); })
+    .then(() => ({ initialJourneyId: "old", initialJourneyCompletedAt: "2026-05-01T00:00:00Z" })));
+  const root = render(<CaveHost blocked={false}><Report /></CaveHost>);
+  expect(screen.queryByTestId("cave-launcher")).toBeNull();
+  expect(mockToken).not.toHaveBeenCalled();
+  await act(async () => finish());
+  fireEvent.press(await screen.findByRole("button", { name: "内界 AI" }));
+  const field = await screen.findByLabelText("发给内界 AI 的消息");
+  fireEvent.changeText(field, "尚未发送");
+  root.rerender(<CaveHost blocked={false}><Report /></CaveHost>);
+  expect(mockShell.load).toHaveBeenCalledTimes(1);
+  expect(screen.getByLabelText("发给内界 AI 的消息")).toHaveProp("value", "尚未发送");
 });
 
 function mockGateway(suggestions?: string[], used = examples.usage.used) {

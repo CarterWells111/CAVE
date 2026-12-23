@@ -30,14 +30,18 @@ describe("Maestro release selectors", () => {
   it("uses current onboarding, return actions, and an existing deep-link route", () => {
     const flow = read(".maestro/core-flow.yaml");
     for (const stale of ["我已满 18 岁，开始探索", "先跳过", "继续看看我的在意", "记录这个感受，继续", "这次没有"]) expect(flow).not.toContain(stale);
-    for (const current of ["我已年满 18 岁，继续", "我已了解，选择旅程", "体验第一次过夜", "一个人探索", "进入行为地图", "返回练习入口"]) {
+    for (const current of ["我已年满 18 岁", "跳到声明", "我已了解", "体验第一次过夜", "一个人探索", "进入行为地图", "返回练习入口"]) {
       expect(flow).toContain(`tapOn: "${current}"`);
     }
-    const gate = flow.indexOf('tapOn: "我已年满 18 岁，继续"');
-    const notice = flow.indexOf('visible: "欢迎来到内界 CAVE"');
+    expect(flow).not.toContain('tapOn: "开启旅程"');
+    expect(flow).toContain('assertVisible: "我未满 18 岁"');
+    const gate = flow.indexOf('tapOn: "我已年满 18 岁"');
+    const skip = flow.indexOf('tapOn: "跳到声明"');
+    const notice = flow.indexOf('visible: "内界声明"');
     const blocked = flow.indexOf('assertNotVisible: "选择一段旅程"');
-    const accept = flow.indexOf('tapOn: "我已了解，选择旅程"');
-    expect(notice).toBeGreaterThan(gate);
+    const accept = flow.indexOf('tapOn: "我已了解"');
+    expect(skip).toBeGreaterThan(gate);
+    expect(notice).toBeGreaterThan(skip);
     expect(blocked).toBeGreaterThan(notice);
     expect(accept).toBeGreaterThan(blocked);
     expect(flow.indexOf('assertVisible: "选择一段旅程"')).toBeGreaterThan(accept);
@@ -77,6 +81,9 @@ describe("Maestro release selectors", () => {
     expect(back).toContain('tapOn: "返回上一步"');
     expect(back).toContain('tapOn: "暂时不用，完成旅程"');
     expect(read(".maestro/restart-recovery.yaml")).toMatch(/stopApp\s+- launchApp[\s\S]*visible: "选择一段旅程"/);
+    for (const label of ["我已年满 18 岁", "跳到声明", "内界声明"]) {
+      expect(read(".maestro/restart-recovery.yaml")).toContain(`assertNotVisible: "${label}"`);
+    }
   });
 
   it("checks cold and warm retired links against the journey map, including after restart", () => {
@@ -134,7 +141,8 @@ describe("Maestro release selectors", () => {
     expect(settings).toContain("账号与隐私");
     expect(flow).toContain('tapOn: "账号与隐私.*"');
     expect(flow.indexOf('tapOn: "账号与隐私.*"')).toBeLessThan(flow.indexOf('tapOn: "删除全部本机数据"'));
-    expect(flow).toMatch(/stopApp\s+- launchApp\s+- assertVisible: "开启旅程"/);
+    expect(flow).toMatch(/assertVisible: "我已年满 18 岁"[\s\S]*stopApp\s+- launchApp[\s\S]*visible: "我已年满 18 岁"/);
+    expect(flow).toContain('assertNotVisible: "开启旅程"');
     for (const label of ["删除全部本机数据", "确认删除全部本机数据", "本机数据已删除。"]) {
       expect(privacy).toContain(label);
       expect(flow).toContain(label);

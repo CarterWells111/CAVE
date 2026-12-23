@@ -1,15 +1,16 @@
-import { useLocalSearchParams, useRouter } from "expo-router";
-import { useEffect, useRef } from "react";
+import { useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
+import { useCallback, useRef } from "react";
 import { useOptionalAccountPreferences } from "../../src/features/account/runtime/AccountPreferencesProvider";
 
 import { useAuth } from "../../src/features/auth/runtime/AuthProvider";
 import { EmailAuthScreen } from "../../src/features/auth/ui/EmailAuthScreen";
 import { useAdultDeclaration } from "../../src/features/journey/runtime/JourneyRuntimeProvider";
 import { backOrHome, loginReturnDestination } from "../../src/features/shell/ui/safe-navigation";
-import { onboardingHref, protectedDestination, resolveJourneyEntry } from "../../src/features/shell/application/journey-entry";
+import { onboardingHref, resolveJourneyEntry } from "../../src/features/shell/application/journey-entry";
 
 export default function EmailAuthRoute() {
   const router = useRouter();
+  const navigation = useNavigation();
   const { returnTo, entry: requestedEntry } = useLocalSearchParams<{ returnTo?: string; entry?: string }>();
   const entry = resolveJourneyEntry(requestedEntry);
   const auth = useAuth();
@@ -17,26 +18,37 @@ export default function EmailAuthRoute() {
   const adult = useAdultDeclaration();
   const returned = useRef(false);
   const destination = loginReturnDestination(returnTo);
-  const onboarding = returnTo === "/journey/adult-gate" || returnTo === "/journey/preface";
-  useEffect(() => {
+  const onboarding = returnTo === "/journey/adult-gate" || returnTo === "/journey/preface" || returnTo === "/journey/welcome";
+  const focused = useRef(false);
+  useFocusEffect(useCallback(() => {
+    focused.current = true;
+    return () => { focused.current = false; };
+  }, []));
+  useFocusEffect(useCallback(() => {
     if (returned.current || auth.status !== "signedIn") return;
-    if (!onboarding) {
-      // Without a return request this page links to account management.
-      if (returnTo === undefined) return;
-      returned.current = true;
-      router.replace(destination ?? "/(tabs)/profile");
-      return;
+    // A direct visit without a return request is also used for account management.
+    if (returnTo === undefined) return;
+    if (onboarding || (destination && destination !== "/(tabs)/profile")) {
+      // Do not start a second declaration during the switch from guest to account.
+      if (!preferences?.ready || preferences.syncStatus === "pending" || preferences.syncStatus === "syncing") return;
+      if (preferences.preferences.ageConfirmed && adult.status !== "authorized") return;
     }
-    if (preferences === null || !preferences.ready) return;
-    if (preferences.syncStatus === "pending" || preferences.syncStatus === "syncing") return;
-    if (preferences.preferences.ageConfirmed && adult.status !== "authorized") return;
     returned.current = true;
-    router.replace(preferences.preferences.ageConfirmed
-      ? protectedDestination(entry) ?? onboardingHref("/journey/preface", entry)
-      : onboardingHref("/journey/adult-gate", entry));
-  }, [adult.status, auth.status, destination, entry, onboarding, preferences, returnTo, router]);
+    // Replacing the auth stack with a second profile would require two back
+    // presses. Only pop when that exact screen is immediately underneath.
+    if (destination === "/(tabs)/profile" && navigation.getState()?.index === 0) {
+      const root = navigation.getParent()?.getState();
+      const previous = root?.routes[root.index - 1];
+      const tabs = previous?.name === "(tabs)" ? previous.state : undefined;
+      if (tabs?.index !== undefined && tabs.routes[tabs.index]?.name === "profile") {
+        router.back();
+        return;
+      }
+    }
+    router.replace(onboarding ? onboardingHref("/journey/adult-gate", entry) : destination ?? "/(tabs)/profile");
+  }, [adult.status, auth.status, destination, entry, navigation, onboarding, preferences, returnTo, router]));
   const completeLogin = () => {
-    if (returned.current || onboarding || destination) return;
+    if (!focused.current || returned.current || onboarding || destination) return;
     returned.current = true;
     router.replace("/(tabs)/profile");
   };

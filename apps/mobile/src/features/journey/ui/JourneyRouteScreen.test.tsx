@@ -7,6 +7,7 @@ import { JourneyRouteScreen } from "./JourneyRouteScreen";
 import { useJourneyStepBack } from "./journey-step-back";
 
 const mockReplace = jest.fn();
+let mockFocused = true;
 const mockRuntime = {
   snapshot: null as JourneyDraft | null,
   service: {
@@ -20,7 +21,11 @@ const mockRuntime = {
 };
 
 jest.mock("expo-router", () => ({
-  useRouter: () => ({ replace: mockReplace })
+  useRouter: () => ({ replace: mockReplace }),
+  useFocusEffect: (callback: () => void) => {
+    const focused = mockFocused;
+    jest.requireActual("react").useEffect(() => { if (focused) callback(); }, [callback, focused]);
+  },
 }));
 
 jest.mock("../runtime/JourneyRuntimeProvider", () => ({
@@ -29,6 +34,7 @@ jest.mock("../runtime/JourneyRuntimeProvider", () => ({
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockFocused = true;
   mockRuntime.snapshot = null;
   mockRuntime.service.getSnapshot.mockImplementation(() => mockRuntime.snapshot);
   mockRuntime.service.navigateTo.mockImplementation(async () => undefined);
@@ -171,6 +177,22 @@ test("redirects an unconfirmed visitor before rendering an adult-only page", asy
 
   expect(screen.queryByText("protected-form")).toBeNull();
   await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/journey/welcome"));
+});
+
+test("a covered locked route cannot replace a deep link until the route regains focus", () => {
+  mockFocused = false;
+  const page = () => (
+    <JourneyRouteScreen pageId="overnight">
+      {() => <Text>protected-form</Text>}
+    </JourneyRouteScreen>
+  );
+  const view = render(page());
+  expect(screen.queryByText("protected-form")).toBeNull();
+  expect(mockReplace).not.toHaveBeenCalled();
+  mockFocused = true;
+  view.rerender(page());
+  expect(screen.queryByText("protected-form")).toBeNull();
+  expect(mockReplace.mock.calls).toEqual([["/journey/welcome"]]);
 });
 
 test("renders active snapshot state and persists back navigation before replacing", async () => {

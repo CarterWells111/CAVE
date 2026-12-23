@@ -12,6 +12,15 @@ import { CaveHost } from "../src/features/cave-bridge/CaveHost";
 import { createExpoJourneyRuntime } from "../src/features/journey/runtime/default-journey-runtime";
 import { JourneyRuntimeProvider } from "../src/features/journey/runtime/JourneyRuntimeProvider";
 import { JournalAccessProvider } from "../src/features/journal/runtime/JournalAccessProvider";
+import { OnboardingGate } from "../src/features/shell/ui/OnboardingGate";
+
+// These nested stacks enforce their own screen-level gates. Keep account
+// controls reachable even after revocation and never replace the navigator.
+const publicOrNested = new Set([
+  "index", "(tabs)", "journey", "auth", "settings", "underage-exit",
+  // Retired links discard their payloads and redirect home.
+  "journal", "cards", "reviews", "assistant", "assistant-history", "growth",
+]);
 
 function AcceptanceBoundary({ children }: PropsWithChildren) {
   if (__DEV__ && Constants.expoConfig?.extra?.environment === "acceptance" && Constants.expoConfig?.extra?.acceptanceTools === true) {
@@ -58,9 +67,10 @@ function AppNavigator() {
       <CaveHost blocked={underage}>
         <Stack
           screenOptions={{ headerShown: false }}
-          screenLayout={({ route, children }) => underage && route.name !== "underage-exit"
-            ? <Redirect href="/underage-exit" />
-            : children}
+          screenLayout={({ route, children }) => {
+            if (underage && route.name !== "underage-exit") return <Redirect href="/underage-exit" />;
+            return publicOrNested.has(route.name) ? children : <OnboardingGate>{children}</OnboardingGate>;
+          }}
         />
       </CaveHost>
     </NavigationThemeProvider>

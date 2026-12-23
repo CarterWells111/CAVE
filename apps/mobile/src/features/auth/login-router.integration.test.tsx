@@ -1,16 +1,23 @@
-import type { AuthSessionResponse } from "@cave/contracts";
+import type { AuthSessionResponse, UpdateAccountPreferencesRequest } from "@cave/contracts";
 import { act, fireEvent, renderRouter, screen, waitFor } from "expo-router/testing-library";
 import { router } from "expo-router";
 import { useEffect } from "react";
 import { AppState, Text } from "react-native";
 
 import RootLayout from "../../../app/_layout";
+import IndexRoute from "../../../app/index";
 import UnderageExitRoute from "../../../app/underage-exit";
 import AuthLayout from "../../../app/auth/_layout";
 import EmailAuthRoute from "../../../app/auth/email";
 import TabsLayout from "../../../app/(tabs)/_layout";
+import Home from "../../../app/(tabs)/index";
+import ProfileRoute from "../../../app/(tabs)/profile";
 import AiRoute from "../../../app/(tabs)/ai";
+import WelcomeRoute from "../../../app/journey/welcome";
 import AdultGateRoute from "../../../app/journey/adult-gate";
+import FinalPreparationRoute from "../../../app/journey/final-preparation";
+import PrefaceRoute from "../../../app/journey/preface";
+import JoinRoute from "../../../app/join";
 import JourneyLayout from "../../../app/journey/_layout";
 import MemoryRoute from "../../../app/memory/index";
 import { useAuth, type AuthDependencies } from "./runtime/AuthProvider";
@@ -44,13 +51,12 @@ function Profile() {
   useEffect(() => { profileMounts += 1; }, []);
   return <Text>{auth.status === "signedIn" ? "已登录的我的页面" : "游客我的页面"}</Text>;
 }
-const Home = () => <Text>首页</Text>;
 function PrivatePage() {
   useJourneyRuntime();
   return <Text>受限旅程页面</Text>;
 }
 
-function setup(ageConfirmed = true) {
+function setup(ageConfirmed = true, initialUrl = "/(tabs)/profile", profile = Profile) {
   jest.clearAllMocks();
   profileMounts = 0;
   let encoded: string | null = null;
@@ -74,21 +80,25 @@ function setup(ageConfirmed = true) {
       verifyEmailChallenge: jest.fn(async () => session), refresh: jest.fn(async () => session), logout: jest.fn(),
       requestAccountDeletionChallenge: jest.fn(), verifyAccountDeletionChallenge: jest.fn(), deleteAccount: jest.fn(),
       getAccountPreferences: jest.fn(async () => ({ contractVersion: "1" as const, requestId, preferences: { ageConfirmed, addressPreference: "妳" as const, updatedAt: now, revision: 1 } })),
-      updateAccountPreferences: jest.fn(),
+      updateAccountPreferences: jest.fn(async (_token: string, input: UpdateAccountPreferencesRequest) => {
+        ageConfirmed = input.changes.ageConfirmed ?? ageConfirmed;
+        return { contractVersion: "1" as const, requestId,
+          preferences: { ageConfirmed, addressPreference: "妳" as const, updatedAt: now, revision: input.expectedRevision + 1 } };
+      }),
     },
     sessionStore: { load: jest.fn(async () => null), save: jest.fn(), clear: jest.fn() },
     getInstallationToken: async () => "test-installation", createRequestId: () => requestId, now: () => Date.parse(now),
   };
   const result = renderRouter({
-    _layout: Root, "auth/_layout": AuthLayout, "auth/email": EmailAuthRoute, "(tabs)/_layout": TabsLayout,
-    "memory/index": MemoryRoute,
-    "(tabs)/index": Home, "(tabs)/ai": AiRoute, "(tabs)/journey": Home, "(tabs)/profile": Profile, "underage-exit": UnderageExitRoute,
-    "journey/_layout": JourneyLayout, "journey/welcome": Home, "journey/body-knowledge": PrivatePage,
-    "journey/adult-gate": AdultGateRoute, "journey/preface": PrivatePage, "journey/overnight": PrivatePage,
-    "journey/behavior-map": PrivatePage, "journey/reflection": PrivatePage, "journey/final-preparation": PrivatePage,
+    _layout: Root, index: IndexRoute, "auth/_layout": AuthLayout, "auth/email": EmailAuthRoute, "(tabs)/_layout": TabsLayout,
+    "memory/index": MemoryRoute, join: JoinRoute, "(tabs)/practice": PrivatePage, "(tabs)/rooms": PrivatePage,
+    "(tabs)/index": Home, "(tabs)/ai": AiRoute, "(tabs)/journey": Home, "(tabs)/profile": profile, "underage-exit": UnderageExitRoute,
+    "journey/_layout": JourneyLayout, "journey/welcome": WelcomeRoute, "journey/body-knowledge": PrivatePage,
+    "journey/adult-gate": AdultGateRoute, "journey/preface": PrefaceRoute, "journey/overnight": PrivatePage,
+    "journey/behavior-map": PrivatePage, "journey/reflection": PrivatePage, "journey/final-preparation": FinalPreparationRoute,
     "journey/behavior-attitudes": PrivatePage, "journey/checklist": PrivatePage,
     "journey/communication-card": PrivatePage, "journey/preset-practice": PrivatePage,
-  }, { initialUrl: "/(tabs)/profile" });
+  }, { initialUrl });
   return { result, loadAppearance };
 }
 
@@ -99,9 +109,32 @@ async function login() {
 
 async function submitEmail() {
   fireEvent.changeText(await screen.findByLabelText("邮箱地址"), "person@example.com");
-  fireEvent.press(screen.getByRole("button", { name: "发送验证码" }));
+  fireEvent.press(screen.getByRole("button", { name: /^(获取|发送)验证码$/u }));
   fireEvent.changeText(await screen.findByLabelText("6 位验证码"), "123456");
   fireEvent.press(screen.getByRole("button", { name: "登录" }));
+}
+
+async function acceptNotice() {
+  await screen.findByTestId("journey-preface");
+  expect(screen.queryByTestId("cave-launcher")).toBeNull();
+  const skip = screen.queryByRole("button", { name: "跳到声明" });
+  if (skip) fireEvent.press(skip);
+  fireEvent.press(await screen.findByRole("button", { name: "我已了解" }));
+  await waitFor(() => expect(mockRuntime.service.getSnapshot()?.prefaceRead).toBe(true));
+}
+
+async function completeGuestOnboarding() {
+  expect(screen.queryByTestId("cave-launcher")).toBeNull();
+  fireEvent.press(await screen.findByRole("button", { name: /^我已年满 18 岁/u }));
+  await acceptNotice();
+}
+
+async function readNoticeAfterLogin() {
+  await act(async () => { router.push("/journey/preface"); });
+  await acceptNotice();
+  await screen.findByTestId("journey-map-scroll");
+  await act(async () => { router.back(); });
+  await screen.findByText("已登录的我的页面");
 }
 
 test.each([false, true])("login keeps the real navigator stable with account adulthood %s", async (ageConfirmed) => {
@@ -134,17 +167,70 @@ test.each([false, true])("login keeps the real navigator stable with account adu
     expect(loadAppearance).toHaveBeenCalledTimes(ageConfirmed ? 1 : 0);
     expect(screen.queryByRole("tab")).toBeNull();
     await act(async () => { router.push("/(tabs)"); });
-    await screen.findByText("首页");
+    await screen.findByTestId(ageConfirmed ? "journey-preface" : "adult-gate");
+    expect(screen.queryByTestId("cave-launcher")).toBeNull();
     await act(async () => { router.back(); });
     expect(result.getPathname()).toBe("/profile");
   } finally { listener.mockImplementation(originalAdd ?? (() => ({ remove: jest.fn() }))); }
+});
+
+test("cold startup reaches the age decision, then the notice and map without a welcome detour", async () => {
+  const error = jest.spyOn(console, "error");
+  const { result } = setup(true, "/");
+  await screen.findByTestId("adult-gate");
+  expect(screen.queryByRole("button", { name: "开启旅程" })).toBeNull();
+  expect(screen.queryByTestId("journey-map-scroll")).toBeNull();
+  expect(screen.queryByTestId("cave-launcher")).toBeNull();
+  await completeGuestOnboarding();
+  await screen.findByTestId("journey-map-scroll");
+  expect(screen.getByTestId("cave-launcher")).toBeTruthy();
+  expect(result.getPathname()).toBe("/");
+  expect(router.canGoBack()).toBe(false);
+  expect(globalThis.fetch).not.toHaveBeenCalled();
+  expect(error.mock.calls.flat().join(" ")).not.toMatch(/before mounting|not mounted|not handled|Maximum update depth/iu);
+});
+
+test("one back press from the real profile after email login returns to the journey map", async () => {
+  const { result } = setup(true, "/", ProfileRoute);
+  await completeGuestOnboarding();
+  await screen.findByTestId("journey-map-scroll");
+  fireEvent.press(screen.getByRole("button", { name: "我的" }));
+  fireEvent.press(await screen.findByRole("button", { name: "邮箱登录" }));
+  await submitEmail();
+  await waitFor(() => expect(result.getPathname()).toBe("/profile"));
+  await waitFor(() => expect(mockPreferences.getSnapshot().syncStatus).toBe("saved"));
+  expect(mockDependencies.api.loginEmailChallenge).toHaveBeenCalledTimes(1);
+  fireEvent.press(screen.getByRole("button", { name: "返回" }));
+  await waitFor(() => expect(result.getPathname()).toBe("/"));
+  expect(screen.getByTestId("journey-map-scroll")).toBeTruthy();
+  expect(router.canGoBack()).toBe(false);
+});
+
+test("an inactive final step cannot steal the active invitation after onboarding", async () => {
+  const { result } = setup(true, "/journey/final-preparation");
+  await screen.findByTestId("adult-gate");
+  await act(async () => { router.push("/join?invite=opaque_token-1234567890"); });
+  await waitFor(() => expect(result.getPathname()).toBe("/join"));
+  await completeGuestOnboarding();
+  await screen.findByRole("button", { name: "登录后继续" });
+  expect(result.getPathname()).toBe("/join");
+  expect(screen.queryByTestId("journey-map-scroll")).toBeNull();
+});
+
+test("a legacy welcome link opens the original memory destination only after acknowledgement", async () => {
+  const { result } = setup(true, "/journey/welcome?entry=memory");
+  await screen.findByTestId("adult-gate");
+  expect(screen.queryByRole("button", { name: "开启旅程" })).toBeNull();
+  await completeGuestOnboarding();
+  await screen.findByText("登录后可以查看自己的记忆卡片和本机对话。");
+  expect(result.getPathname()).toBe("/memory");
 });
 
 test("AI restores the originating profile after guest declaration and authentication", async () => {
   const { result } = setup();
   await screen.findByText("游客我的页面");
   await act(async () => { router.push("/(tabs)/ai"); });
-  fireEvent.press(await screen.findByRole("button", { name: "我已年满 18 岁，继续" }));
+  await completeGuestOnboarding();
   await submitEmail();
   expect(await screen.findByTestId("cave-ai-panel")).toBeTruthy();
   await waitFor(() => expect(result.getPathname()).toBe("/profile"));
@@ -158,6 +244,7 @@ test("the real memory page returns to a full-height conversation with the unsent
   await login();
   await waitFor(() => expect(mockPreferences.getSnapshot().syncStatus).toBe("saved"));
   await waitFor(() => expect(mockRuntime.service.getSnapshot()?.ageConfirmed).toBe(true));
+  await readNoticeAfterLogin();
   fireEvent.press(screen.getByRole("button", { name: "内界 AI" }));
   const input = await screen.findByLabelText("发给内界 AI 的消息");
   fireEvent(input, "focus");
@@ -176,7 +263,7 @@ test("cancelling AI login returns to the original profile without opening the pa
   const { result } = setup();
   await screen.findByText("游客我的页面");
   await act(async () => { router.push("/(tabs)/ai"); });
-  fireEvent.press(await screen.findByRole("button", { name: "我已年满 18 岁，继续" }));
+  await completeGuestOnboarding();
   await screen.findByLabelText("邮箱地址");
   fireEvent.press(screen.getByRole("button", { name: "返回" }));
   await screen.findByText("游客我的页面");
@@ -190,6 +277,7 @@ test("AI waits for a remote revocation to settle before deciding access", async 
   await login();
   await waitFor(() => expect(mockPreferences.getSnapshot().syncStatus).toBe("saved"));
   await waitFor(() => expect(mockRuntime.service.getSnapshot()?.ageConfirmed).toBe(true));
+  await readNoticeAfterLogin();
   let finish!: () => void;
   const response = new Promise<void>(resolve => { finish = resolve; });
   let sync!: Promise<void>;
@@ -206,17 +294,19 @@ test("AI waits for a remote revocation to settle before deciding access", async 
   await screen.findByText("正在确认访问权限…");
   expect(screen.queryByTestId("cave-ai-panel")).toBeNull();
   await act(async () => { finish(); await sync; });
-  await screen.findByRole("button", { name: "我已年满 18 岁，继续" });
-  expect(result.getPathname()).toBe("/journey/adult-gate");
+  await screen.findByTestId("adult-gate");
+  expect(result.getPathname()).toBe("/ai");
   expect(screen.queryByTestId("cave-ai-panel")).toBeNull();
 });
 
 test("an underage decision blocks back navigation and subsequent AI links in the same session", async () => {
   const { result } = setup();
   await screen.findByText("游客我的页面");
-  await act(async () => { router.push("/(tabs)/ai"); });
+  // Use a separate root screen so replacing it leaves an actual back target.
+  await act(async () => { router.push("/memory"); });
   fireEvent.press(await screen.findByRole("button", { name: "我未满 18 岁" }));
   await screen.findByTestId("underage-exit");
+  expect(router.canGoBack()).toBe(true);
   await act(async () => { router.back(); });
   expect(result.getPathname()).toBe("/underage-exit");
   await act(async () => { router.push("/(tabs)/ai"); });
@@ -232,11 +322,40 @@ test("revocation locks a mounted private route and blocks reopening its deep lin
   await screen.findByText("已登录的我的页面");
   await waitFor(() => expect(mockRuntime.service.getSnapshot()?.ageConfirmed).toBe(true));
   await act(async () => { router.push("/journey/body-knowledge"); });
+  await acceptNotice();
   await screen.findByText("受限旅程页面");
   await act(async () => { await mockPreferences.change({ ageConfirmed: false }); });
-  await waitFor(() => expect(result.getPathname()).toBe("/journey/welcome"));
+  await screen.findByTestId("adult-gate");
+  expect(result.getPathname()).toBe("/journey/body-knowledge");
   expect(screen.queryByText("受限旅程页面")).toBeNull();
   await act(async () => { router.push("/journey/body-knowledge"); });
-  await waitFor(() => expect(result.getPathname()).toBe("/journey/welcome"));
+  await screen.findByTestId("adult-gate");
   expect(screen.queryByText("受限旅程页面")).toBeNull();
+});
+
+test.each(["/practice", "/rooms", "/journey/body-knowledge"])("cold link %s preserves its screen behind both gates", async path => {
+  const { result } = setup(true, path);
+  await screen.findByTestId("adult-gate");
+  expect(screen.queryByText("受限旅程页面")).toBeNull();
+  expect(screen.queryByTestId("cave-launcher")).toBeNull();
+  fireEvent.press(screen.getByRole("button", { name: /^我已年满 18 岁/u }));
+  await screen.findByTestId("journey-preface");
+  expect(screen.queryByText("受限旅程页面")).toBeNull();
+  expect(globalThis.fetch).not.toHaveBeenCalled();
+  await acceptNotice();
+  await screen.findByText("受限旅程页面");
+  expect(result.getPathname()).toBe(path);
+});
+
+test("an invitation survives declaration and login without auto-joining or showing private content", async () => {
+  const invite = "opaque_token-1234567890";
+  const { result } = setup(true, "/join?invite=" + invite);
+  await screen.findByTestId("adult-gate");
+  expect(screen.queryByLabelText("邀请令牌")).toBeNull();
+  await completeGuestOnboarding();
+  fireEvent.press(await screen.findByRole("button", { name: "登录后继续" }));
+  await submitEmail();
+  expect(await screen.findByLabelText("邀请令牌")).toHaveProp("value", invite);
+  expect(result.getPathname()).toBe("/join");
+  expect(screen.getByRole("button", { name: "同意云端保存，加入房间" })).toBeTruthy();
 });

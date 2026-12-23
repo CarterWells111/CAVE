@@ -9,9 +9,6 @@ function route(name: string) {
 }
 
 test.each([
-  ["welcome", "WelcomePage"],
-  ["preface", "preface-page"],
-  ["adult-gate", "adult-gate-page"],
   ["overnight", "OvernightPage"],
   ["body-knowledge", "BodyKnowledgePage"],
   ["behavior-map", "behavior-map-page"],
@@ -23,19 +20,18 @@ test.each([
   expect(source).not.toContain("pages/JourneyPages");
 });
 
-test("landing, adult declaration and preface precede the map without login", () => {
-  const source = route("welcome");
-  expect(source).toContain('onStart={() => router.push(onboardingHref("/journey/adult-gate", entry))}');
-  const gate = route("adult-gate");
+test("the welcome alias and explicit routes share the public declaration flow", () => {
+  expect(route("welcome")).toContain('from "./adult-gate"');
+  expect(route("adult-gate")).toContain('<OnboardingRoute stage="adult-gate"');
+  expect(route("preface")).toContain('<OnboardingRoute stage="preface"');
+  const gate = readFileSync(resolve(__dirname, "../shell/ui/OnboardingGate.tsx"), "utf8");
+  expect(gate).toContain("pages/adult-gate-page");
+  expect(gate).toContain("pages/preface-page");
   expect(gate).toContain("adultDeclaration.confirmAdult()");
-  expect(gate).toContain('router.replace(protectedDestination(entry) ?? onboardingHref("/journey/preface", entry))');
   expect(gate).toContain('router.replace("/underage-exit")');
-  const preface = route("preface");
-  expect(preface).not.toContain("service.beginJourney");
-  expect(preface).toContain('router.replace(onboardingHref("/journey/welcome", entry))');
-  expect(preface).toContain('entry === "first-overnight" ? getResumePath(runtime.snapshot) : protectedDestination(entry) ?? "/(tabs)"');
-  expect([source, preface, gate].join("\n")).not.toContain("/(tabs)/journal");
-  expect([source, preface, gate].join("\n")).not.toMatch(/邮箱|验证码|Supabase|OTP/u);
+  expect(gate).toContain('actionLabel="我已了解"');
+  expect(gate).toContain('type: "set-preface-read"');
+  expect(gate).not.toMatch(/onSignIn|WelcomePage|service.beginJourney|邮箱|验证码|Supabase|OTP/u);
 });
 
 test("underage exit is a root-level blocking route outside the journey layout", () => {

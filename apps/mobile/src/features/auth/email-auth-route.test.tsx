@@ -13,10 +13,27 @@ const mockRegister = jest.fn(async () => undefined);
 const mockVerify = jest.fn(async () => undefined);
 let mockReturnTo: string | undefined = "/journal/new";
 let mockEntry: string | undefined;
+let mockFocused = true;
+let mockPreviousTab: string | undefined;
 let mockPreferences: { ready: boolean; syncStatus: string; preferences: { ageConfirmed: boolean } } | null = null;
 let mockAuthStatus: "signedOut" | "signedIn" = "signedOut";
 
 jest.mock("expo-router", () => ({
+  useNavigation: () => ({
+    getState: () => ({ index: 0 }),
+    getParent: () => ({ getState: () => mockPreviousTab ? {
+      index: 1, routes: [
+        { name: "(tabs)", state: { index: 1, routes: [{ name: "profile" }, { name: mockPreviousTab }] } },
+        { name: "auth" },
+      ],
+    } : { index: 0, routes: [{ name: "auth" }] } }),
+  }),
+  useFocusEffect: (callback: () => void) => {
+    const focused = mockFocused;
+    jest.requireActual<typeof import("react")>("react").useEffect(() => {
+      if (focused) return callback();
+    }, [callback, focused]);
+  },
   useLocalSearchParams: () => ({ returnTo: mockReturnTo, entry: mockEntry }),
   useRouter: () => ({ back: mockBack, canGoBack: () => true, push: mockPush, replace: mockReplace }),
 }));
@@ -43,7 +60,9 @@ jest.mock("../account/runtime/AccountPreferencesProvider", () => ({
 
 beforeEach(() => {
   mockEntry = undefined;
-  mockPreferences = null;
+  mockFocused = true;
+  mockPreviousTab = undefined;
+  mockPreferences = { ready: true, syncStatus: "saved", preferences: { ageConfirmed: true } };
   jest.clearAllMocks();
   mockReturnTo = "/journal/new";
   mockAuthStatus = "signedOut";
@@ -52,9 +71,8 @@ beforeEach(() => {
 async function completeLogin() {
   await renderAsync(<ThemeProvider repository={new InMemoryAppearancePreferencesRepository()}><EmailAuthRoute /></ThemeProvider>);
   fireEvent.changeText(await screen.findByLabelText("邮箱地址"), "person@example.com");
-  fireEvent.press(screen.getByRole("button", { name: "发送验证码" }));
-  await screen.findByText(/验证码已发送/u);
-  fireEvent.changeText(screen.getByLabelText("6 位验证码"), "123456");
+  fireEvent.press(screen.getByRole("button", { name: /^(发送|获取)验证码$/u }));
+  fireEvent.changeText(await screen.findByLabelText("6 位验证码"), "123456");
   fireEvent.press(screen.getByRole("button", { name: "登录" }));
   await waitFor(() => expect(mockVerify).toHaveBeenCalledWith(
     "challenge-1",
@@ -82,11 +100,13 @@ test("returns to My page after an ordinary login without a return path", async (
   expect(mockReplace).toHaveBeenCalledWith("/(tabs)/profile");
 });
 
-test("honors an explicit My return path even when login remounts the route", async () => {
+test.each([undefined, "index"])("keeps an explicit profile return on cold login or from a different screen: %s", async previousTab => {
   mockReturnTo = "/(tabs)/profile";
+  mockPreviousTab = previousTab;
   mockAuthStatus = "signedIn";
   render(<ThemeProvider repository={new InMemoryAppearancePreferencesRepository()}><EmailAuthRoute /></ThemeProvider>);
   await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/(tabs)/profile"));
+  expect(mockBack).not.toHaveBeenCalled();
   expect(mockVerify).not.toHaveBeenCalled();
 });
 
@@ -107,7 +127,7 @@ test.each([true, false])("retains explicitly selected scenario across login, adu
   mockPreferences = { ready: true, syncStatus: "saved", preferences: { ageConfirmed } };
   render(<EmailAuthRoute />);
   await waitFor(() => expect(mockReplace).toHaveBeenCalledWith({
-    pathname: ageConfirmed ? "/journey/preface" : "/journey/adult-gate",
+    pathname: "/journey/adult-gate",
     params: { entry: "first-overnight" },
   }));
 });
@@ -118,12 +138,10 @@ test("ignores unrecognized scenario intent after login", async () => {
   mockAuthStatus = "signedIn";
   mockPreferences = { ready: true, syncStatus: "saved", preferences: { ageConfirmed: true } };
   render(<EmailAuthRoute />);
-  await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/journey/preface"));
+  await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/journey/adult-gate"));
 });
 
-test.each([
-  ["ai", "/(tabs)/ai"], ["memory", "/memory"], ["rooms", "/(tabs)/rooms"],
-])("login from age confirmation preserves the %s request while waiting for sync", async (entry, destination) => {
+test.each(["ai", "memory", "rooms"])("login from age confirmation preserves the %s request while waiting for sync", async entry => {
   mockReturnTo = "/journey/adult-gate";
   mockEntry = entry;
   mockAuthStatus = "signedIn";
@@ -132,7 +150,23 @@ test.each([
   expect(mockReplace).not.toHaveBeenCalled();
   mockPreferences.syncStatus = "saved";
   view.rerender(<EmailAuthRoute />);
-  await waitFor(() => expect(mockReplace).toHaveBeenCalledWith(destination));
+  await waitFor(() => expect(mockReplace).toHaveBeenCalledWith({
+    pathname: "/journey/adult-gate", params: { entry },
+  }));
+});
+
+test("a covered welcome alias waits for focus before restoring the original entry", async () => {
+  mockReturnTo = "/journey/welcome";
+  mockEntry = "rooms";
+  mockAuthStatus = "signedIn";
+  mockFocused = false;
+  const view = render(<EmailAuthRoute />);
+  expect(mockReplace).not.toHaveBeenCalled();
+  mockFocused = true;
+  view.rerender(<EmailAuthRoute />);
+  await waitFor(() => expect(mockReplace).toHaveBeenCalledWith({
+    pathname: "/journey/adult-gate", params: { entry: "rooms" },
+  }));
 });
 
 test.each(["ai", "memory", "rooms"])("a new account must confirm adulthood before resuming %s", async entry => {
@@ -156,7 +190,11 @@ test.each(["/memory", "/(tabs)/rooms", "/(tabs)/ai"])("returns a signed-in user 
 test("restores a pending room invitation after login", async () => {
   mockReturnTo = "/join?invite=opaque_token-1234567890";
   mockAuthStatus = "signedIn";
-  render(<EmailAuthRoute />);
+  mockPreferences = { ready: true, syncStatus: "syncing", preferences: { ageConfirmed: false } };
+  const view = render(<EmailAuthRoute />);
+  expect(mockReplace).not.toHaveBeenCalled();
+  mockPreferences.syncStatus = "saved";
+  view.rerender(<EmailAuthRoute />);
   await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/join?invite=opaque_token-1234567890"));
 });
 
@@ -164,14 +202,14 @@ test("restores a pending room invitation after login", async () => {
 test.each(["password", "registration"] as const)("returns to memory after %s authentication", async (method) => {
   mockReturnTo = "/memory";
   const view = render(<EmailAuthRoute />);
-  fireEvent.press(screen.getByRole("button", { name: method === "password" ? "密码登录" : "注册 / 设置初始密码" }));
+  fireEvent.press(screen.getByRole("button", { name: method === "password" ? /^(用)?密码登录$/u : /^注册( \/ 设置初始密码)?$/u }));
   fireEvent.changeText(screen.getByLabelText("邮箱地址"), "person@example.com");
   fireEvent.changeText(screen.getByLabelText(method === "password" ? "密码" : "设置密码"), "long password");
   if (method === "password") {
     fireEvent.press(screen.getByRole("button", { name: "登录" }));
     await waitFor(() => expect(mockPasswordLogin).toHaveBeenCalledWith("person@example.com", "long password"));
   } else {
-    fireEvent.press(screen.getByRole("button", { name: "发送验证码" }));
+    fireEvent.press(screen.getByRole("button", { name: /^(发送|获取)验证码$/u }));
     fireEvent.changeText(await screen.findByLabelText("6 位验证码"), "123456");
     fireEvent.press(screen.getByRole("button", { name: "注册并登录" }));
     await waitFor(() => expect(mockRegister).toHaveBeenCalledWith("challenge-1", "123456", "person@example.com", "long password"));

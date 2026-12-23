@@ -161,7 +161,9 @@ export function composeJourneyRuntime({
   now
 }: ComposeDependencies): JourneyRuntime {
   const versionedDrafts = new VersionedJourneyDraftRepository(drafts, reviewHistory, saveVersionedDraft);
-  const service = new DefaultJourneyApplicationService(versionedDrafts, { createId, now });
+  const service = new DefaultJourneyApplicationService(versionedDrafts, {
+    createId, now, hasCompletedJourney: async () => (await shellState.load()) !== null,
+  });
   const controller = new JourneyPageController({
     service,
     cards,
