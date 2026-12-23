@@ -58,7 +58,12 @@ export function sharedSuggestionTopic(context: string, candidate: string): boole
     || topics.some(([match]) => match.test(context) && match.test(candidate));
 }
 
-export function needsSafetySuggestions(turn: string): boolean {
+export function needsSafetySuggestions(current: string, reply = ""): boolean {
+  // An explanation of warning signs is not evidence the reader is on scene.
+  // Keep concrete disclosures and urgent advice on the protective path.
+  const turn = current + "\n" + reply;
+  if (/(?:辨别|判断|分辨|区分|识别|什么是|怎样算|什么算).{0,18}(?:边界|越界|界限|同意)/u.test(current)
+    && !/威胁我|强迫我|逼我|我被|正在|刚刚|现在|马上|立刻|立即|急救|紧急|自杀|自伤|自残|人身安全/u.test(turn)) return false;
   return /自伤|自杀|自残|割腕|不想活|伤害自己|轻生|结束(?:自己|我的)?生命|伤害他人|想伤人|暴力|威胁|强迫(?!症|思维|行为)|胁迫|人身安全|紧急援助/u.test(turn);
 }
 
@@ -132,7 +137,7 @@ export function fallbackSuggestions(request: Conversation, reply: string): strin
     ? [report.commonAndDifferences.text, report.adviceForBoth.text, report.nextSteps.text].join("\n")
     : request.messages.at(-1)?.content ?? "";
   const turn = current + "\n" + reply;
-  if (needsSafetySuggestions(turn)) {
+  if (needsSafetySuggestions(current, reply)) {
     return [
       /暴力|威胁|强迫|胁迫/u.test(turn) ? "怎样在不增加风险的情况下离开现场？" : "现在可以怎样先保证自己的安全？",
       /联系|求助|可信任/u.test(reply) ? "能帮我写一句简短的求助信息吗？" : "紧急时可以向谁求助？",

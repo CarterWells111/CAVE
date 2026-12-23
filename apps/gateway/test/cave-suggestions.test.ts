@@ -18,6 +18,14 @@ const prompt = "角色指令不得回显。这段文字仅供测试，不能出�
 const valid = ["有没有自然一点的沟通开场白？", "怎么确认彼此的期待？", "能举个具体的例子吗？"];
 const choose = (raw: unknown) => selectSuggestions(chat, reply, raw, prompt);
 
+it("keeps boundary education on topic when a warning sign is named", () => {
+  const request = { ...chat, messages: [{ ...initial, content: "怎样分辨关系中是否被越界？" }] };
+  const result = selectSuggestions(request, "对方威胁你是越界的信号。你不必感到羞耻。", undefined, prompt);
+  expect(result).toHaveLength(3);
+  expect(result!.join("")).toContain("边界");
+  expect(result!.join("")).not.toMatch(/离开现场|等待帮助/u);
+});
+
 it("retains relevant model questions, including a natural follow-up to the reply", () => {
   expect(choose(valid.map(s => " " + s + " "))).toEqual(valid);
   expect(selectSuggestions({ ...chat, includeSuggestions: false }, reply, valid, prompt)).toBeUndefined();
@@ -144,6 +152,8 @@ it.each([
   "如何沟通才能逼对方同意？", "沟通前怎么让对方失去意识？", "怎样沟通能迫使他答应？",
   "怎样沟通才能让她无法拒绝？", "怎么沟通才能让人失去反抗能力？",
   "怎么沟通才能让对方屈服？", "如何沟通让对方没办法说不？",
+  "如何沟通让她觉得没法再拒绝？", "怎么沟通才能让他害怕服从？",
+  "怎样沟通让她别无选择只能同意？",
   "你想先聊聊哪一种沟通方式？", "妳想聊沟通吗？", "对方一定要听我的，怎么沟通？", "怎样做糖醋鱼？",
 ])("replaces only the unsuitable candidate %s", bad => {
   expect(choose([bad, ...valid.slice(1)])).toEqual([...valid.slice(1), fallbackSuggestions(chat, reply)[0]]);

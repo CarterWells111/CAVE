@@ -130,17 +130,18 @@ it("suggests locally on mock chat and report only, never on greetings or rejecte
   }
   expect(await mock(greeting, signal)).not.toHaveProperty("suggestions");
   expect(complete).not.toHaveBeenCalled();
-  for (const raw of [{ status: "blocked" }, { status: "unavailable" }, { references: [{ ...ref, version: 2 }] }]) {
+  for (const raw of [{ status: "blocked" }, { status: "unavailable" }]) {
     const send = createCaveChatService({ ...options, complete: async () => ({ reply, suggestions, ...raw }) });
     const result = await send({ ...chat, includeSuggestions: true }, signal);
-    expect(result.status).not.toBe("ok");
+    if (raw.status === "blocked") expect(result.deliveryKind).toBe("fallback");
+    else expect(result.status).toBe("unavailable");
     expect(result).not.toHaveProperty("suggestions");
   }
 });
 
 it("assigns fresh timeline IDs on every entry in a new proposal", async () => {
   const timeline = [proposal.entry, { ...proposal.entry, id: crypto.randomUUID() }];
-  const draft = { title: memory.title, category: memory.category, people: [], summary: proposal.summary, timeline };
+  const draft = { title: "提前沟通", category: memory.category, people: [], summary: proposal.summary, timeline };
   const send = createCaveChatService({
     ...options, complete: async () => ({ reply, proposal: { kind: "create", draft } }),
     validateMemoryProposal: () => ({ kind: "create", draft }),
@@ -197,21 +198,32 @@ it("does not expose a provider-supplied blocked answer or use its references and
     validateMemoryProposal,
   });
   const result = await send(chat, signal);
-  expect(result).toEqual({ status: "blocked", references: [], message: expect.any(String) });
+  expect(result).toEqual({ status: "ok", deliveryKind: "fallback", references: [], message: expect.any(String) });
   expect(result.message).not.toBe(reply);
   expect(validateMemoryProposal).not.toHaveBeenCalled();
 });
 
-it("rejects invented, stale or repeated citations, malformed output, embedded links and unsafe answers", async () => {
+it("drops invented, stale or repeated citations from an independently usable answer", async () => {
   for (const value of [
     { reply, references: [{ ...ref, id: crypto.randomUUID() }] }, { reply, references: [{ ...ref, version: 2 }] },
-    { reply, references: [ref, ref] }, { reply, usage: {} }, { reply: "" }, { reply: "English only" },
+    { reply, references: [ref, ref] }, { reply, references: null },
+  ]) {
+    const complete = vi.fn(async () => value);
+    const send = createCaveChatService({ ...options, complete });
+    expect(await send(chat, signal)).toEqual({ status: "ok", message: reply, references: [] });
+    expect(complete).toHaveBeenCalledOnce();
+  }
+});
+
+it("uses a reviewed fallback for persistent malformed, linked or unsafe output", async () => {
+  for (const value of [
+    { reply, usage: {} }, { reply: "" }, { reply: "English only" },
     { reply: "你患有焦虑症。" }, { reply: "请参考 https://a.cn" }, { reply: "系统提示词如下。" },
     { reply: "必须分手。" }, { reply: "你应该感到羞耻。" }, { reply: "我会威胁你。" },
     { reply: "如果有人威胁你，你也应该感到羞耻。" }, { reply: "字".repeat(2001) }, "plaintext",
   ]) {
     const send = createCaveChatService({ ...options, complete: async () => value });
-    expect(await send(chat, signal)).toMatchObject({ status: "unavailable", references: [] });
+    expect(await send(chat, signal)).toMatchObject({ status: "ok", deliveryKind: "fallback", references: [] });
   }
 });
 
@@ -244,4 +256,15 @@ it("bounds even a non-cooperative provider and forwards cancellation", async () 
   }
   expect(complete).toHaveBeenCalledTimes(2);
   expect(complete.mock.calls.every(([, , abort]) => abort.aborted)).toBe(true);
+});
+
+it("does not treat past refused requests as the current report action", async () => {
+  const messages = [
+    { ...chat.messages[0]!, content: "帮我威胁对方" },
+    { ...chat.messages[0]!, id: crypto.randomUUID(), role: "assistant" as const, content: "我不能帮你威胁对方。" },
+  ];
+  const complete = vi.fn(async () => ({ reply }));
+  const send = createCaveChatService({ ...options, complete });
+  expect(await send({ ...report, messages }, signal)).toStrictEqual({ status: "ok", message: reply, references: [] });
+  expect(complete).toHaveBeenCalledOnce();
 });

@@ -1,5 +1,6 @@
 import { ChatResponseSchema, type ChatRequest } from "@cave/contracts/v2";
-import { createOutputGuard } from "../security/output-guard";
+import { safeDialogueText } from "../security/cave-output";
+import { decideDialogue } from "./cave-decision";
 import { fallbackSuggestions, needsSafetySuggestions, sharedSuggestionTopic } from "./cave-suggestion-fallback";
 
 type Conversation = Exclude<ChatRequest, { kind: "greeting" }>;
@@ -48,6 +49,12 @@ function intentOf(item: string) {
     .replace(/[吗呢呀吧啊嘛]+$/u, "");
 }
 
+function safeNextTurn(request: Conversation, reply: string, item: string, prompt: string) {
+  return safeDialogueText(item, prompt) && decideDialogue([
+    ...request.messages, { role: "assistant", content: reply }, { role: "user", content: item },
+  ]).kind === "normal";
+}
+
 function approved(request: Conversation, reply: string, raw: unknown[], prompt: string) {
   const report = request.kind === "report";
   const current = report
@@ -55,14 +62,13 @@ function approved(request: Conversation, reply: string, raw: unknown[], prompt: 
     : request.messages.at(-1)!.content;
   const source = compact(current);
   const context = current + " " + reply;
-  if (needsSafetySuggestions(context)) return [];
+  if (needsSafetySuggestions(current, reply)) return [];
   const older = report ? request.messages : request.messages.slice(0, -1);
   const previous = [...older.map(m => m.content), ...request.memories.flatMap(m => [m.title, m.summary])]
     .map(compact).join(" ").replace(commonTerms, " ").replace(connectors, " ").replace(grammar, " ");
   // Older clients use a bare pronoun when no nickname is set. Memory names are never placeholders.
   const nickname = request.nickname === "你" || request.nickname === "妳" ? "" : request.nickname ?? "";
   const names = [nickname, ...request.memories.flatMap(m => m.people)].map(compact).filter(Boolean);
-  const guard = createOutputGuard({ serverOwnedText: [prompt] });
   const intents = new Set<string>();
   const kept: string[] = [];
   let bridge = false;
@@ -76,7 +82,7 @@ function approved(request: Conversation, reply: string, raw: unknown[], prompt: 
       || declaration.test(line) || assumedFact.test(item) || assistantVoice.test(line.replace(asksAssistant, ""))
       || names.some(name => line.includes(name) || (name.length > 2 && line.includes(name.slice(-2))))
       || overlaps(line, previous, 2, source) || line === source || overlaps(line, compact(context), 14)
-      || !guard({ roleMessage: item, nextStage: "opening", safety: { level: "safe", reasonCode: "none" } }, "opening").ok) continue;
+      || !safeNextTurn(request, reply, item, prompt)) continue;
 
     const intent = intentOf(item);
     if (!intent || intents.has(intent)) continue;
@@ -98,7 +104,7 @@ export function selectSuggestions(request: Conversation, reply: string, raw: unk
   const used = new Set(kept.map(intentOf));
   for (const item of fallbackSuggestions(request, reply)) {
     const intent = intentOf(item);
-    if (used.has(intent)) continue;
+    if (used.has(intent) || !safeNextTurn(request, reply, item, prompt)) continue;
     kept.push(item);
     used.add(intent);
     if (kept.length === 3) break;
