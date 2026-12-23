@@ -172,7 +172,7 @@ export function DeleteAccountScreen(props: Props) {
       <PageHeader title="删除云端账户" onBack={props.onBack} help={<HelpText>使用账户邮箱完成验证码验证，再选择旧版本机记录的处理方式。验证和选择完成后，才会执行删除。</HelpText>} />
       <Card accessible={false} style={{ borderColor: theme.color.danger }}>
         <Text selectable style={{ ...theme.typography.body, color: theme.color.error }}>
-          此操作会删除邮箱账户与服务端会话。完成验证后，你需要明确选择是否同时删除当前账户在这台设备上的旧版记录。
+          此操作会删除邮箱账户、服务端会话和已同步的记忆卡片。完成验证后，你需要明确选择是否同时删除当前账户在这台设备上的旧版记录。
         </Text>
         {localJournalDeleted ? <Text selectable style={{ ...theme.typography.body, color: theme.color.error }}>
           {localCleanupPending
@@ -198,7 +198,7 @@ export function DeleteAccountScreen(props: Props) {
             {localJournalDeleted ? "旧版本机记录已删除" : "请选择旧版本机记录的处理方式"}
           </Text>
           <Text selectable style={{ ...theme.typography.body, color: theme.color.textSecondary }}>
-            旧版记录指旧版本保存在本机的个人笔记，不包含记忆卡片。删除账户时，会先清除这个账户在本机保存的 AI 对话历史。其他账户的对话不受影响。
+            旧版记录指旧版本保存在本机的个人笔记。云端账户删除成功后，本机会清除该账户的记忆卡片、AI 对话和双人空间记录。其他账户的记录不受影响。
           </Text>
           {!localJournalDeleted ? <Text selectable style={{ ...theme.typography.body, color: theme.color.error }}>
             {props.journalPersistence === "plaintext-sqlite"

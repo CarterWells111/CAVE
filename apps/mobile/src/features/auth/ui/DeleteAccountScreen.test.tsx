@@ -42,6 +42,7 @@ async function reachFinalConfirmation() {
   fireEvent.changeText(screen.getByLabelText("6 位删除验证码"), "123456");
   fireEvent.press(screen.getByRole("button", { name: "验证并继续" }));
   await screen.findByText(/请选择旧版本机记录的处理方式|旧版本机记录已删除/u);
+  expect(screen.getByText(/云端账户删除成功后，本机会清除该账户的记忆卡片、AI 对话和双人空间记录/u)).toBeTruthy();
 }
 
 test("最终删除前必须明确选择如何处理旧版本机记录", async () => {
