@@ -1,4 +1,5 @@
 import { MemoryContextSchema, type MemoryCard, type MemoryReference } from "@cave/contracts/v2";
+import { caveV2Examples } from "@cave/contracts/v2/examples";
 import { eventScore } from "./matching";
 import { filterMemoryReferences, selectMemoryContext } from "./retrieval";
 
@@ -16,6 +17,52 @@ function card(n = 1, changes: Partial<MemoryCard> = {}): MemoryCard {
 }
 const text = "最近又跟小河去了陶艺课。";
 const select = (cards: readonly MemoryCard[], question = text) => selectMemoryContext({ accountId, cards, text: question });
+
+test("recalls the original v2 overview by a unique short name and the same event only", () => {
+  const source = caveV2Examples.syncResponse.changes[0];
+  if (!source || !("summary" in source)) throw new Error("Expected the v2 sample card");
+  const cards = [source, { ...card(2), ownerAccountId: source.ownerAccountId, people: source.people,
+    summary: "小雨约我参加陶艺课。", title: "陶艺课" }];
+  const lookup = (text: string) => selectMemoryContext({ accountId: source.ownerAccountId, cards, text });
+  expect(lookup(source.summary)).toEqual(caveV2Examples.chatRequest.memories);
+  expect(lookup("和朋友小雨晚间散步")).toEqual(caveV2Examples.chatRequest.memories);
+  expect(lookup("和小雨参加陶艺课").map(item => item.id)).toEqual([cards[1]?.id]);
+  for (const input of [
+    "小雨", "朋友小雨", "和小雨说好去爬山", "我和小雨的滑雪课", "和小雨晚间看电影",
+    "同事小雨晚间散步", "同事 小雨晚间散步", "男朋友小雨晚间散步", "王小雨晚间散步",
+  ]) {
+    expect(lookup(input)).toEqual([]);
+  }
+});
+
+test("resolves the v2 short name only at a person boundary with event evidence", () => {
+  const source = caveV2Examples.syncResponse.changes[0];
+  if (!source || !("summary" in source)) throw new Error("Expected the v2 sample card");
+  const lookup = (text: string) => selectMemoryContext({ accountId: source.ownerAccountId, cards: [source], text });
+  for (const input of [source.summary, caveV2Examples.chatRequest.messages[0]!.content, "我和小雨散步"]) {
+    expect(lookup(input)).toEqual(caveV2Examples.chatRequest.memories);
+  }
+  for (const input of [
+    "我和小雨晴散步", "我和同事的小雨散步", "我和同事：小雨散步", "和同事（小雨）散步",
+    "我和小雨的姐姐散步", "和小雨约定安静上课", "我和同事 的 小雨散步",
+  ]) expect({ input, matches: lookup(input) }).toEqual({ input, matches: [] });
+});
+
+test("never resolves a short name across distinct eligible identities or through denied cards", () => {
+  const friend = card(1, { people: ["朋友小河"] });
+  expect(select([card()], "我和同事小河上陶艺课")).toEqual([]);
+  for (const person of ["同事小河", "小河"]) {
+    const other = card(2, { people: [person] });
+    expect(select([friend, other])).toEqual([]);
+    expect(select([other, friend])).toEqual([]);
+    expect(select([friend, other], "和朋友小河上陶艺课").map(item => item.id)).toEqual([friend.id]);
+  }
+  for (const denied of [{ ...friend, aiEnabled: false }, { ...friend, ownerAccountId: otherAccount }]) {
+    Object.defineProperty(denied, "people", { get() { throw new Error("private person accessed"); } });
+    expect(select([denied])).toEqual([]);
+    expect(select([denied, card(2, { people: ["同事小河"] })]).map(item => item.id)).toEqual([card(2).id]);
+  }
+});
 
 test("rejects denied, foreign, deleted and conflicting copies before touching any private fields", () => {
   const hidden = (record: MemoryCard) => Object.defineProperty(record, "summary", {
