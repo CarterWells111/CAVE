@@ -1,4 +1,4 @@
-export const CURRENT_SCHEMA_VERSION = 16;
+export const CURRENT_SCHEMA_VERSION = 17;
 
 export type MigrationCallbackConnection = {
   runAsync(sql: string, ...params: unknown[]): Promise<{ changes: number }>;
@@ -228,6 +228,13 @@ CREATE TABLE IF NOT EXISTS room_history (
 CREATE INDEX IF NOT EXISTS room_history_owner_time_idx
   ON room_history(owner_account_id, occurred_at DESC, id DESC);`;
 
+// Cards, deletion markers, the outbox and pull cursor advance as one encrypted snapshot.
+export const SCHEMA_V17 = `
+CREATE TABLE IF NOT EXISTS memory_sync_state (
+  owner_account_id TEXT PRIMARY KEY NOT NULL,
+  payload_json TEXT NOT NULL
+);`;
+
 type TableInfoRow = { name: string };
 
 async function copyLegacyJournalPreference(
@@ -289,5 +296,6 @@ export const DATABASE_MIGRATIONS: readonly DatabaseMigration[] = [
   { version: 13, schema: SCHEMA_V13 },
   { version: 14, schema: SCHEMA_V14 },
   { version: 15, schema: SCHEMA_V15 },
-  { version: 16, schema: SCHEMA_V16 }
+  { version: 16, schema: SCHEMA_V16 },
+  { version: 17, schema: SCHEMA_V17 }
 ];

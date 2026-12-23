@@ -40,6 +40,7 @@ export type JourneyRuntimeContextValue = {
   reviewHistory: JourneyRuntime["reviewHistory"];
   createJournalService: JourneyRuntime["createJournalService"];
   assistantHistory: JourneyRuntime["assistantHistory"];
+  memoryPersistence: JourneyRuntime["memoryPersistence"];
   roomHistory: JourneyRuntime["roomHistory"];
   privacySettings: JourneyRuntime["privacySettings"];
   deleteAllData(): Promise<void>;
@@ -154,6 +155,7 @@ function RuntimeContextProvider({
     reviewHistory: runtime.reviewHistory,
     createJournalService: runtime.createJournalService,
     assistantHistory: runtime.assistantHistory,
+    memoryPersistence: runtime.memoryPersistence,
     roomHistory: runtime.roomHistory,
     privacySettings: runtime.privacySettings,
     deleteAllData,
@@ -385,6 +387,7 @@ export function JourneyRuntimeProvider({
       clearCurrentAccount: async () => { guard(); await service.clearCurrentAccount(); },
       clearCurrentAccountAssistantHistory: async () => { guard(); await preferenceRuntime.assistantHistory.clearOwner(deletionAccountId); },
       clearCurrentAccountRoomHistory: async () => { guard(); await preferenceRuntime.roomHistory.clearOwner(deletionAccountId); },
+      clearCurrentAccountMemories: async () => { guard(); await preferenceRuntime.memoryPersistence.clearOwner(deletionAccountId); },
     };
   }, [deletionAccountId, deletionAuthenticated, preferenceRuntime]);
   const preferenceReady = preferences?.ready;
