@@ -113,7 +113,8 @@ function LibraryPages({ library, initialId, onBack }: ScreenProps & { library: L
         <ScrollView style={{ flexGrow: 0, maxHeight: "30%" }} contentContainerStyle={{ paddingHorizontal: theme.space.lg }}>
           {error
             ? <StatusBanner variant="error" message="刷新失败，当前显示本机内容。" actionLabel="重试" onAction={library.refresh} />
-            : syncNotice ? <StatusBanner variant="info" message={syncNotice} /> : null}
+            : syncNotice ? <StatusBanner variant="info" message={syncNotice}
+              {...(library.conflicts?.length ? {} : { actionLabel: "重试同步", onAction: library.refresh })} /> : null}
         </ScrollView>
       ) : null}
       {content}
