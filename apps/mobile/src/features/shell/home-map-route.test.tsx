@@ -45,6 +45,23 @@ test("onboarding unlocks the map without completing the scenario or loading priv
   expect(mockCards).not.toHaveBeenCalled(); expect(mockJournal).not.toHaveBeenCalled();
   expect(mockReplaceReview).not.toHaveBeenCalled();
 });
+test("an active unread notice cannot use an earlier completion to unlock the map", () => {
+  mockRuntime = runtime({ ...onboarded(), prefaceRead: false, addressPreference: null });
+  mockShellLoad.mockResolvedValue(completed);
+  render(<HomeRoute />);
+  expect(mockShellLoad).not.toHaveBeenCalled();
+  expect(screen.queryByText("旅程 01")).toBeNull();
+  fireEvent.press(screen.getByRole("button", { name: "继续旅程" }));
+  expect(mockRouter.push).toHaveBeenCalledWith("/journey/preface");
+});
+
+test("a confirmed guest who read the notice can open the map without an explicit address", () => {
+  mockRuntime = runtime({ ...onboarded(), addressPreference: null });
+  render(<HomeRoute />);
+  expect(screen.getByText("旅程 01")).toBeTruthy();
+  expect(mockShellLoad).not.toHaveBeenCalled();
+});
+
 test("completed users see map with no active draft", async () => {
   mockRuntime = runtime(); mockShellLoad.mockResolvedValue(completed); render(<HomeRoute />);
   expect(await screen.findByText("旅程 01")).toBeTruthy();

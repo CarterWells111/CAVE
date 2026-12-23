@@ -7,7 +7,6 @@ import { Card } from "../../../core/ui/Card";
 import { InfoCard } from "../../../core/ui/info-card";
 import { HelpText, PageHeader } from "../../../core/ui/page-header";
 import { ActionRow } from "../../../core/ui/action-row";
-import { BottomSheet } from "../../../core/ui/bottom-sheet";
 import { TextAction } from "../../../core/ui/text-action";
 import type { DeleteCapability } from "./SettingsScreen";
 
@@ -80,7 +79,6 @@ function DestructiveButton({
 export type AccountPrivacyScreenProps = {
   signedIn: boolean;
   onSignIn(): void;
-  onLogout?: (() => Promise<void>) | undefined;
   onDeleteAccount?: (() => void) | undefined;
   onBack(): void;
   deletion?: DeleteCapability | undefined;
@@ -88,7 +86,6 @@ export type AccountPrivacyScreenProps = {
 export function AccountPrivacyScreen({
   signedIn,
   onSignIn,
-  onLogout,
   onDeleteAccount,
   onBack,
   deletion,
@@ -97,25 +94,6 @@ export function AccountPrivacyScreen({
   const paddingBottom = useScreenBottomPadding(theme.space.xl);
   const [deleteState, setDeleteState] = useState<DeleteState>("idle");
   const deletionInFlight = useRef(false);
-  const [logoutOpen, setLogoutOpen] = useState(false);
-  const [logoutSaving, setLogoutSaving] = useState(false);
-  const [logoutError, setLogoutError] = useState(false);
-  const logoutInFlight = useRef(false);
-  const logout = async () => {
-    if (!onLogout || logoutInFlight.current) return;
-    logoutInFlight.current = true;
-    setLogoutSaving(true);
-    setLogoutError(false);
-    try {
-      await onLogout();
-      setLogoutOpen(false);
-    } catch {
-      setLogoutError(true);
-    } finally {
-      logoutInFlight.current = false;
-      setLogoutSaving(false);
-    }
-  };
   const deleteAll = async () => {
     if (!deletion || deletionInFlight.current) return;
     deletionInFlight.current = true;
@@ -159,26 +137,18 @@ export function AccountPrivacyScreen({
           </>
         }
       />
-      <InfoCard title="账户与保存">
-        <Text
-          selectable
-          style={{ ...theme.typography.body, color: theme.color.textSecondary }}
-        >
-          旅程草稿保存在本机。登录后，记忆卡片会随账号同步。
+      <InfoCard title="隐私与本机数据">
+        <Text selectable style={{ ...theme.typography.body, color: theme.color.textSecondary }}>
+          旅程草稿和完整对话只保存在这台设备上。能解锁设备的人可能看到这些内容。
+        </Text>
+        <Text selectable style={{ ...theme.typography.body, color: theme.color.textSecondary }}>
+          登录后，记忆卡片会随账号同步。可以在每张卡片中管理 AI 的查看权限。
         </Text>
       </InfoCard>
       {!signedIn ? <ActionRow title="邮箱登录" onPress={onSignIn} /> : null}
-      <InfoCard title="隐私与本机数据">
-        <Text
-          selectable
-          style={{ ...theme.typography.body, color: theme.color.textSecondary }}
-        >
-          能解锁这台设备的人可能看到本机内容。永久删除本机数据后，未同步的内容无法恢复。
-        </Text>
-      </InfoCard>
 
       {deletion ? (
-        <Card accessible={false} style={{ borderColor: theme.color.danger }}>
+        <Card accessible={false}>
           <Text
             accessibilityRole="header"
             selectable
@@ -193,7 +163,7 @@ export function AccountPrivacyScreen({
               color: theme.color.textSecondary,
             }}
           >
-            删除后，本机的旅程进度、草稿、对话和设置会被清除。
+            删除后会退出登录，清除本机的旅程进度、草稿、对话和设置。未同步的内容无法恢复，云端账号仍会保留。
           </Text>
 
           {deleteState === "idle" ? (
@@ -287,63 +257,21 @@ export function AccountPrivacyScreen({
         </Card>
       ) : null}
 
-      {signedIn ? (
-        <Card accessible={false} style={{ borderColor: theme.color.danger }}>
-          {onLogout ? (
-            <DestructiveButton
-              label="退出登录"
-              onPress={() => {
-                setLogoutError(false);
-                setLogoutOpen(true);
-              }}
-            />
-          ) : null}
-          {onDeleteAccount ? (
-            <DestructiveButton label="删除账号" onPress={onDeleteAccount} />
-          ) : null}
-          <Text
-            selectable
-            style={{
-              ...theme.typography.caption,
-              color: theme.color.textSecondary,
-            }}
-          >
-            删除账号前需要验证身份并再次确认。删除后，该账号在这台设备上的 AI 对话历史会被清除。
+      {signedIn && onDeleteAccount ? (
+        <Card accessible={false}>
+          <Text accessibilityRole="header" style={{ ...theme.typography.heading, color: theme.color.text }}>
+            永久删除账号
           </Text>
+          <Text selectable style={{ ...theme.typography.body, color: theme.color.textSecondary }}>
+            删除账号前需要验证身份并再次确认。删除后无法恢复账号，该账号在这台设备上的 AI 对话历史也会被清除。
+          </Text>
+          <ActionRow
+            title="删除账号"
+            disabled={deleteState !== "idle"}
+            onPress={onDeleteAccount}
+          />
         </Card>
       ) : null}
-      <BottomSheet
-        title="确认退出登录"
-        visible={logoutOpen}
-        dismissible={!logoutSaving}
-        onClose={() => setLogoutOpen(false)}
-      >
-        <Text
-          style={{ ...theme.typography.body, color: theme.color.textSecondary }}
-        >
-          退出后，本机资料会保留。重新登录后才能使用 AI、记忆卡片和双人空间。
-        </Text>
-        {logoutError ? (
-          <Text
-            accessibilityRole="alert"
-            style={{ ...theme.typography.body, color: theme.color.error }}
-          >
-            退出尚未完成，请重试。
-          </Text>
-        ) : null}
-        <DestructiveButton
-          label="确认退出登录"
-          loading={logoutSaving}
-          onPress={() => {
-            void logout();
-          }}
-        />
-        <TextAction
-          label="取消退出"
-          disabled={logoutSaving}
-          onPress={() => setLogoutOpen(false)}
-        />
-      </BottomSheet>
     </ScrollView>
   );
 }

@@ -186,7 +186,7 @@ export function JourneyRouteScreen({
           旅程进度
         </Text>
         <Text selectable style={{ ...theme.typography.body, color: theme.color.textSecondary }}>
-          完成 18+ 成年确认、称呼和须知后，可以直接前往任意一页。跳过不会自动填写内容。
+          完成 18+ 成年确认并阅读须知后，可以直接前往任意一页。跳过不会自动填写内容。
         </Text>
         {progressJumpFailed ? (
           <Text accessibilityRole="alert" style={{ ...theme.typography.body, color: theme.color.error }}>

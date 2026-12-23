@@ -1,3 +1,4 @@
+import { useEffectiveAddressPreference } from "../../../account/runtime/AccountPreferencesProvider";
 import type {
   JourneyBodyKnowledgeDefinition,
   JourneyKnowledgeCard,
@@ -25,7 +26,7 @@ export type BodyKnowledgePageProps = {
   onOpenDiagram?: () => ActionResult;
   onOpenSources?: () => ActionResult;
   diagramSource?: ImageSourcePropType;
-  addressPreference?: "你" | "妳";
+  addressPreference?: "你" | "妳" | null | undefined;
   reducedMotion?: boolean;
 };
 
@@ -37,9 +38,10 @@ export function BodyKnowledgePage({
   onOpenDiagram,
   onOpenSources,
   diagramSource,
-  addressPreference = "你",
+  addressPreference: legacyAddress,
   reducedMotion,
 }: BodyKnowledgePageProps) {
+  const addressPreference = useEffectiveAddressPreference(legacyAddress);
   const theme = useTheme();
   const { reveal } = useJourneyGuidedScroll();
   const styles = createStyles(theme);

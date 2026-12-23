@@ -4,10 +4,11 @@ import { useTheme } from "../../../../core/design/theme-provider";
 import { BottomSheet } from "../../../../core/ui/bottom-sheet";
 import type { AddressPreference } from "../../domain/types";
 import { JourneyAction } from "../components/JourneyAction";
-import { PreferenceSyncNotice } from "../../../account/ui/PreferenceSyncNotice";
+import { LoginSaveHint, PreferenceSyncNotice } from "../../../account/ui/PreferenceSyncNotice";
 
 type PrefaceWelcomeSheetProps = {
   actionLabel?: string;
+  onSignIn?: (() => void) | undefined;
   onConfirm(): void | Promise<void>;
   preference: Exclude<AddressPreference, null>;
   visible: boolean;
@@ -16,6 +17,7 @@ type PrefaceWelcomeSheetProps = {
 export function PrefaceWelcomeSheet({
   actionLabel = "我已了解，开始旅程",
   onConfirm,
+  onSignIn,
   preference,
   visible,
 }: PrefaceWelcomeSheetProps) {
@@ -29,7 +31,7 @@ export function PrefaceWelcomeSheet({
       title="欢迎来到内界 CAVE"
       visible={visible}
     >
-      <Text selectable style={bodyStyle}>
+      <Text selectable style={bodyStyle} testID="journey-preface">
         遇见喜欢的人，听到某句情话，或面对某种爱抚与刺激时，身体可能会自然作出反应。这些反应可能让{preference}好奇，也可能让{preference}不适，甚至觉得不可接受。
       </Text>
       <Text selectable style={bodyStyle}>
@@ -47,6 +49,10 @@ export function PrefaceWelcomeSheet({
         loadingLabel="正在进入旅程…"
         onAction={onConfirm}
       />
+      <Text style={{ ...theme.typography.caption, color: theme.color.textSecondary }}>
+        界面称呼可在「我的」的设置中调整。
+      </Text>
+      <LoginSaveHint onPress={onSignIn} />
       <PreferenceSyncNotice />
     </BottomSheet>
   );

@@ -17,11 +17,11 @@ export function useJourneyMapAccess(runtime: Runtime) {
   const [attempt, setAttempt] = useState(0);
   const [read, setRead] = useState<CompletionRead | null>(null);
   const onboarded = hasJourneyOnboarding(runtime?.snapshot);
-  const publicAccess = runtime === null || runtime.snapshot?.ageConfirmed === false;
+  const needsCompletion = runtime?.snapshot === null;
   const retry = useCallback(() => setAttempt((value) => value + 1), []);
 
   useEffect(() => {
-    if (publicAccess || onboarded || runtime === null) return;
+    if (!needsCompletion) return;
     let active = true;
     void runtime.shellState.load().then(
       (completion) => {
@@ -30,10 +30,10 @@ export function useJourneyMapAccess(runtime: Runtime) {
       () => { if (active) setRead({ source: runtime, attempt, status: "error" }); },
     );
     return () => { active = false; };
-  }, [attempt, onboarded, publicAccess, runtime]);
+  }, [attempt, needsCompletion, runtime]);
 
-  const status: AccessStatus = publicAccess ? "onboarding"
-    : onboarded ? "ready"
+  const status: AccessStatus = onboarded ? "ready"
+    : !needsCompletion ? "onboarding"
       : read?.source === runtime && read.attempt === attempt ? read.status : "loading";
   return { status, retry };
 }

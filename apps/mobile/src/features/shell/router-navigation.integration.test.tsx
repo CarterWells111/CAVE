@@ -8,6 +8,14 @@ const mockShellLoad = jest.fn(async () => null);
 const mockRuntime = { shellState: { load: mockShellLoad } };
 const mockPrivateRead = jest.fn();
 let mockAuthorized = false;
+let mockSignedIn = false;
+const mockLogout = jest.fn(async () => undefined);
+const mockDeleteAccount = jest.fn();
+const mockAuth = { status: "signedIn", accountId: "synthetic", logout: mockLogout, deleteAccount: mockDeleteAccount };
+jest.mock("../auth/runtime/AuthProvider", () => ({
+  useOptionalAuth: () => mockSignedIn ? mockAuth : null,
+  useAuth: () => mockAuth,
+}));
 jest.mock("../../core/design/theme-provider", () => ({
   ...jest.requireActual("../../core/design/theme-provider"),
   useThemePreference: () => ({ preference: "system", resolvedTheme: "light", saving: false, setPreference: jest.fn() }),
@@ -17,7 +25,7 @@ jest.mock("../journey/runtime/JourneyRuntimeProvider", () => ({
   useAdultDeclaration: () => ({ status: mockAuthorized ? "authorized" : "public" }),
 }));
 jest.mock("../account/runtime/AccountProfileProvider", () => ({
-  useAccountProfile: () => ({ status: "signedOut" }),
+  useAccountProfile: () => ({ status: mockSignedIn ? "ready" : "signedOut" }),
 }));
 jest.mock("../journal/runtime/JournalAccessProvider", () => ({
   useJournalAccess: () => mockPrivateRead(),
@@ -45,7 +53,9 @@ function open(initialUrl: string) {
 
 beforeEach(() => {
   mockAuthorized = false;
+  mockSignedIn = false;
   jest.clearAllMocks();
+  mockPrivateRead.mockReset();
 });
 
 test("the guest can reach profile from the avatar and return without any tabs", async () => {
@@ -78,6 +88,27 @@ test("privacy and settings return to their actual callers when there is history"
   expect(result.getPathname()).toBe("/settings");
   fireEvent.press(await screen.findByRole("button", { name: "返回" }));
   expect(result.getPathname()).toBe("/profile");
+});
+
+test("the profile path separates cancellable logout from verified cloud deletion", async () => {
+  mockSignedIn = true;
+  mockPrivateRead.mockReturnValue({ ensureDeletionCleanup: jest.fn(async () => false) });
+  const result = open("/profile");
+  fireEvent.press(await screen.findByRole("button", { name: "设置" }));
+  expect(result.getPathname()).toBe("/settings");
+  expect(screen.queryByRole("button", { name: "删除账号" })).toBeNull();
+  fireEvent.press(await screen.findByRole("button", { name: "退出登录" }));
+  fireEvent.press(screen.getByRole("button", { name: "取消退出" }));
+  fireEvent.press(screen.getByRole("button", { name: /账号与隐私/u }));
+  expect(result.getPathname()).toBe("/settings/account-privacy");
+  expect(screen.queryByRole("button", { name: "退出登录" })).toBeNull();
+  fireEvent.press(await screen.findByRole("button", { name: "删除账号" }));
+  expect(result.getPathname()).toBe("/auth/delete-account");
+  expect(await screen.findByRole("header", { name: "删除云端账户" })).toBeTruthy();
+  expect(mockDeleteAccount).not.toHaveBeenCalled();
+  expect(mockLogout).not.toHaveBeenCalled();
+  fireEvent.press(screen.getByRole("button", { name: "返回" }));
+  expect(result.getPathname()).toBe("/settings/account-privacy");
 });
 
 test.each([

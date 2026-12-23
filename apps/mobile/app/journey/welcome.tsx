@@ -14,7 +14,7 @@ export default function WelcomeRoute() {
   const snapshot = runtime?.snapshot ?? null;
   const resumeAvailable = snapshot?.ageConfirmed === true;
   const resume = () => {
-    if (snapshot === null || snapshot.addressPreference === null || !snapshot.prefaceRead) {
+    if (snapshot === null || !snapshot.prefaceRead) {
       router.replace(onboardingHref("/journey/preface", entry));
       return;
     }

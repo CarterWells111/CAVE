@@ -1,11 +1,12 @@
-import { useState } from "react";
-import { Alert, Modal, ScrollView, Text, TextInput, View } from "react-native";
+import { useRef, useState } from "react";
+import { Alert, ScrollView, Text, TextInput, View } from "react-native";
 
 import { useTheme } from "../../../core/design/theme-provider";
 import { useScreenBottomPadding } from "../../../core/ui/Screen";
 import type { ResolvedTheme, ThemePreference } from "../../../core/design/theme";
 import { Button } from "../../../core/ui/Button";
-import { Card } from "../../../core/ui/Card";
+import { BottomSheet } from "../../../core/ui/bottom-sheet";
+import { SecondaryButton } from "../../../core/ui/secondary-button";
 import { HelpText, PageHeader } from "../../../core/ui/page-header";
 import { SelectionField } from "../../../core/ui/selection-field";
 import { ActionRow } from "../../../core/ui/action-row";
@@ -32,6 +33,7 @@ type AccountCapability = {
 
 export type SettingsScreenProps = {
   account?: AccountCapability | undefined;
+  session?: { signedIn: boolean; logout(): Promise<void> } | null;
   appearancePreference: ThemePreference;
   appearanceSaving: boolean;
   onOpenAccountPrivacy(): void;
@@ -43,6 +45,7 @@ export type SettingsScreenProps = {
 
 export function SettingsScreen({
   account,
+  session,
   appearancePreference,
   appearanceSaving,
   onOpenAccountPrivacy,
@@ -57,6 +60,7 @@ export function SettingsScreen({
   const [nicknameDraft, setNicknameDraft] = useState("");
   const [nicknameEditorOpen, setNicknameEditorOpen] = useState(false);
   const [nicknameError, setNicknameError] = useState<"invalid" | "save" | null>(null);
+  const nicknameInFlight = useRef(false);
   const [nicknameSaving, setNicknameSaving] = useState(false);
   const [profileActionError, setProfileActionError] = useState(false);
 
@@ -95,7 +99,7 @@ export function SettingsScreen({
   };
 
   const saveNickname = async () => {
-    if (nicknameSaving || account?.saveDisplayName === undefined) return;
+    if (nicknameInFlight.current || account?.saveDisplayName === undefined) return;
     const trimmed = nicknameDraft.trim();
     const length = Array.from(trimmed).length;
     if (length < 1 || length > 24) {
@@ -103,6 +107,7 @@ export function SettingsScreen({
       return;
     }
     setNicknameError(null);
+    nicknameInFlight.current = true;
     setNicknameSaving(true);
     try {
       await account.saveDisplayName(trimmed);
@@ -110,6 +115,7 @@ export function SettingsScreen({
     } catch {
       setNicknameError("save");
     } finally {
+      nicknameInFlight.current = false;
       setNicknameSaving(false);
     }
   };
@@ -118,7 +124,7 @@ export function SettingsScreen({
     <ScrollView
       contentContainerStyle={{
         alignSelf: "center",
-        gap: theme.space.xl,
+        gap: theme.space.lg,
         maxWidth: theme.size.readableContentMax,
         paddingHorizontal: theme.space.lg,
         paddingVertical: theme.space.xl,
@@ -169,73 +175,66 @@ export function SettingsScreen({
         </>
       ) : null}
 
-      <AccountPreferenceSettings onRevoke={onAdultRevoked ?? (() => undefined)} />
-      <Modal
-        animationType="fade"
-        onRequestClose={() => { if (!nicknameSaving) setNicknameEditorOpen(false); }}
-        transparent
-        visible={nicknameEditorOpen}
+      <BottomSheet
+        title="更改昵称"
+        visible={nicknameEditorOpen && account?.status === "ready"}
+        dismissible={!nicknameSaving}
+        onClose={() => setNicknameEditorOpen(false)}
       >
-        <View
-          accessibilityViewIsModal
-          style={{
-            alignItems: "center",
-            backgroundColor: "rgba(0, 0, 0, 0.55)",
-            flex: 1,
-            justifyContent: "center",
-            padding: theme.space.lg,
+        <TextInput
+          accessibilityLabel="昵称"
+          autoCapitalize="none"
+          autoFocus
+          returnKeyType="done"
+          onSubmitEditing={() => { void saveNickname(); }}
+          editable={!nicknameSaving}
+          maxLength={48}
+          onChangeText={(value) => {
+            setNicknameDraft(value);
+            setNicknameError(null);
           }}
-        >
-          <Card accessible={false} style={{ maxWidth: theme.size.readableContentMax, width: "100%" }}>
-            <Text accessibilityRole="header" selectable style={{ ...theme.typography.heading, color: theme.color.text }}>
-              更改昵称
-            </Text>
-            <TextInput
-              accessibilityLabel="昵称"
-              autoCapitalize="none"
-              editable={!nicknameSaving}
-              maxLength={48}
-              onChangeText={(value) => {
-                setNicknameDraft(value);
-                setNicknameError(null);
-              }}
-              style={{
-                ...theme.typography.body,
-                backgroundColor: theme.color.surfaceMuted,
-                borderColor: nicknameError === "invalid" ? theme.color.error : theme.color.interactiveBorder,
-                borderRadius: theme.radius.control,
-                borderWidth: theme.border.width,
-                color: theme.color.text,
-                minHeight: theme.size.minimumTouchTarget,
-                paddingHorizontal: theme.space.md,
-                paddingVertical: theme.space.compact,
-              }}
-              value={nicknameDraft}
-            />
-            {nicknameError === "invalid" ? (
-              <Text accessibilityRole="alert" selectable style={{ ...theme.typography.caption, color: theme.color.error }}>
-                昵称需要 1–24 个字符。
-              </Text>
-            ) : null}
-            {nicknameError === "save" ? (
-              <Text accessibilityRole="alert" selectable style={{ ...theme.typography.caption, color: theme.color.textSecondary }}>
-                账号资料未保存，请重试。
-              </Text>
-            ) : null}
-            <Button label="保存昵称" loading={nicknameSaving} onPress={() => { void saveNickname(); }} />
-            <TextAction
-              disabled={nicknameSaving}
-              label="取消"
-              onPress={() => setNicknameEditorOpen(false)}
-            />
-          </Card>
-        </View>
-      </Modal>
+          style={{
+            ...theme.typography.body,
+            backgroundColor: theme.color.surfaceMuted,
+            borderColor: nicknameError === "invalid" ? theme.color.error : theme.color.interactiveBorder,
+            borderRadius: theme.radius.control,
+            borderWidth: theme.border.width,
+            color: theme.color.text,
+            minHeight: theme.size.minimumTouchTarget,
+            paddingHorizontal: theme.space.md,
+            paddingVertical: theme.space.compact,
+          }}
+          value={nicknameDraft}
+          selectionColor={theme.color.primary}
+        />
+        {nicknameError === null ? (
+          <Text style={{ ...theme.typography.caption, color: theme.color.textSecondary }}>
+            {Array.from(nicknameDraft.trim()).length} / 24
+          </Text>
+        ) : null}
+        {nicknameError === "invalid" ? (
+          <Text accessibilityRole="alert" selectable style={{ ...theme.typography.caption, color: theme.color.error }}>
+            昵称需要 1–24 个字符。
+          </Text>
+        ) : null}
+        {nicknameError === "save" ? (
+          <Text accessibilityRole="alert" selectable style={{ ...theme.typography.caption, color: theme.color.textSecondary }}>
+            账号资料未保存，请重试。
+          </Text>
+        ) : null}
+        <Button label="保存昵称" loading={nicknameSaving} onPress={() => { void saveNickname(); }} />
+        <TextAction
+          disabled={nicknameSaving}
+          label="取消"
+          onPress={() => setNicknameEditorOpen(false)}
+        />
+      </BottomSheet>
 
-      <Card accessible={false}>
-        <Text accessibilityRole="header" selectable style={{ ...theme.typography.heading, color: theme.color.text }}>
-          外观
+      <View style={{ gap: theme.space.sm }}>
+        <Text accessibilityRole="header" style={{ ...theme.typography.cardTitle, color: theme.color.textSecondary }}>
+          使用偏好
         </Text>
+        <AccountPreferenceSettings onRevoke={onAdultRevoked ?? (() => undefined)} />
         <SelectionField<ThemePreference> label="外观" value={appearancePreference} disabled={appearanceSaving}
           options={[
             { value: "system", label: "跟随系统", detail: `当前：${resolvedTheme === "dark" ? "深色" : "亮色"}` },
@@ -252,9 +251,64 @@ export function SettingsScreen({
             外观设置未保存，请重试。
           </Text>
         ) : null}
-      </Card>
+      </View>
 
-      <Card accessible={false} style={{ borderColor: theme.color.danger }}><ActionRow title="账号与隐私" subtitle="账号管理、隐私设置与危险操作" onPress={onOpenAccountPrivacy} /></Card>
+      <View style={{ gap: theme.space.sm }}>
+        <Text accessibilityRole="header" style={{ ...theme.typography.cardTitle, color: theme.color.textSecondary }}>
+          账号管理
+        </Text>
+        <ActionRow title="账号与隐私" subtitle="数据保存与账号安全" onPress={onOpenAccountPrivacy} />
+      </View>
+      {session ? <LogoutAction signedIn={session.signedIn} logout={session.logout} /> : null}
     </ScrollView>
+  );
+}
+
+function LogoutAction({ signedIn, logout }: { signedIn: boolean; logout(): Promise<void> }) {
+  const theme = useTheme();
+  const trigger = useRef<View>(null);
+  const inFlight = useRef(false);
+  const [state, setState] = useState<"closed" | "confirming" | "saving" | "error">("closed");
+  const saving = state === "saving";
+
+  const confirm = async () => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setState("saving");
+    try {
+      await logout();
+      setState("closed");
+    } catch {
+      setState("error");
+    } finally {
+      inFlight.current = false;
+    }
+  };
+
+  // Local session cleanup can still fail after auth has switched to signedOut.
+  return (
+    <>
+      {signedIn ? (
+        <SecondaryButton ref={trigger} label="退出登录" onPress={() => setState("confirming")} />
+      ) : null}
+      <BottomSheet
+        title="确认退出登录"
+        visible={state !== "closed" && (signedIn || state !== "confirming")}
+        dismissible={!saving}
+        returnFocusRef={trigger}
+        onClose={() => setState("closed")}
+      >
+        <Text style={{ ...theme.typography.body, color: theme.color.textSecondary }}>
+          退出后，本机资料会保留。重新登录后才能使用 AI、记忆卡片和双人空间。
+        </Text>
+        {state === "error" ? (
+          <Text accessibilityRole="alert" style={{ ...theme.typography.body, color: theme.color.error }}>
+            退出尚未完成，请重试。
+          </Text>
+        ) : null}
+        <Button label="确认退出登录" loading={saving} onPress={() => { void confirm(); }} />
+        <TextAction label="取消退出" disabled={saving} onPress={() => setState("closed")} />
+      </BottomSheet>
+    </>
   );
 }

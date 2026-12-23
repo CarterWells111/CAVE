@@ -1,24 +1,10 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import * as guidedScroll from "../guided-scroll-screen";
 import { PrefacePage } from "./preface-page";
 
-afterEach(() => jest.restoreAllMocks());
-
-test("reveals the enabled continue action after choosing a form of address", () => {
-  const reveal = jest.fn();
-  jest.spyOn(guidedScroll, "useJourneyGuidedScroll").mockReturnValue({ reveal });
-  render(<PrefacePage onContinue={jest.fn()} />);
-
-  fireEvent.press(screen.getByRole("radio", { name: "你｜日常、自然，不限定性别。" }));
-  fireEvent.press(screen.getByRole("radio", { name: "妳｜明确称呼女性，更有书信感。" }));
-
-  expect(reveal).toHaveBeenCalledWith("preface-continue");
-  expect(reveal).toHaveBeenCalledTimes(1);
-  expect(screen.getByTestId("journey-scroll-target-preface-continue")).toBeTruthy();
-});
+const actionLabel = "我已了解，选择旅程";
 
 test("mounts the preface inside the shared guided scroll screen", () => {
   const route = readFileSync(join(__dirname, "../../../../../app/journey/preface.tsx"), "utf8");
@@ -26,39 +12,35 @@ test("mounts the preface inside the shared guided scroll screen", () => {
   expect(route).not.toContain("<Screen>");
 });
 
-test("requires a chosen form of address before saving it", async () => {
-  const onContinue = jest.fn(async () => undefined);
-  render(<PrefacePage onContinue={onContinue} />);
-
-  expect(screen.getByRole("header", { name: "开始前，想告诉你" })).toBeTruthy();
-  expect(screen.getByRole("header", { name: "希望界面怎样称呼你？" })).toBeTruthy();
-  expect(screen.getByRole("button", { name: "这样称呼我" })).toHaveProp(
-    "accessibilityState", expect.objectContaining({ disabled: true }),
-  );
-  fireEvent.press(screen.getByRole("radio", { name: "妳｜明确称呼女性，更有书信感。" }));
-  fireEvent.press(screen.getByRole("button", { name: "这样称呼我" }));
-  await waitFor(() => expect(onContinue).toHaveBeenCalledWith("妳"));
+test("the first screen shows the note with a display-only default and a settings hint", async () => {
+  const onConfirm = jest.fn();
+  render(<PrefacePage actionLabel={actionLabel} onConfirm={onConfirm} />);
+  expect(screen.getByText(/让妳好奇/u)).toBeTruthy();
+  expect(screen.getByText(/界面称呼可在「我的」的设置中调整/u)).toBeTruthy();
+  expect(screen.queryByRole("radio")).toBeNull();
+  expect(screen.queryByText("这样称呼我")).toBeNull();
+  expect(screen.queryByRole("link")).toBeNull();
+  expect(onConfirm).not.toHaveBeenCalled();
+  await act(async () => { fireEvent.press(screen.getByRole("button", { name: actionLabel })); });
+  expect(onConfirm.mock.calls).toEqual([[]]);
 });
 
-test("explains account persistence and hides the login link when it is not available", () => {
-  render(<PrefacePage onContinue={jest.fn()} />);
-  expect(screen.queryByText(/登录后会保存到账号/u)).toBeNull();
-  fireEvent.press(screen.getByRole("button", { name: "开始前，想告诉你，帮助" }));
-  expect(screen.getByText(/登录后会保存到账号/u)).toBeTruthy();
-  fireEvent.press(screen.getByRole("button", { name: "关闭开始前，想告诉你 · 帮助" }));
-  expect(screen.getByRole("button", { name: "这样称呼我" })).toBeDisabled();
-  expect(screen.queryByRole("link", { name: "登录后保存现有选择" })).toBeNull();
-});
-
-test("saves a selection immediately but waits for continue to advance", async () => {
-  const onChoose = jest.fn(async () => undefined);
-  const onContinue = jest.fn();
+test.each(["你", "妳"] as const)("preserves legacy %s without advancing when signing in", (address) => {
+  const onConfirm = jest.fn();
   const onSignIn = jest.fn();
-  render(<PrefacePage onChoose={onChoose} onContinue={onContinue} onSignIn={onSignIn} />);
-  fireEvent.press(screen.getByRole("radio", { name: "妳｜明确称呼女性，更有书信感。" }));
-  await waitFor(() => expect(onChoose).toHaveBeenCalledWith("妳"));
-  expect(onContinue).not.toHaveBeenCalled();
-  await waitFor(() => expect(screen.getByRole("link", { name: "登录后保存现有选择" })).toHaveProp("accessibilityState", { disabled: false }));
+  render(<PrefacePage actionLabel={actionLabel} legacyAddress={address} onConfirm={onConfirm} onSignIn={onSignIn} />);
+  expect(screen.getByText(new RegExp("让" + address + "好奇", "u"))).toBeTruthy();
   fireEvent.press(screen.getByRole("link", { name: "登录后保存现有选择" }));
   expect(onSignIn).toHaveBeenCalledTimes(1);
+  expect(onConfirm).not.toHaveBeenCalled();
+});
+
+test("sign-in cannot race confirmation of the note", async () => {
+  let finish!: () => void;
+  const pending = new Promise<void>(resolve => { finish = resolve; });
+  render(<PrefacePage actionLabel={actionLabel} onConfirm={() => pending} onSignIn={jest.fn()} />);
+  fireEvent.press(screen.getByRole("button", { name: actionLabel }));
+  expect(screen.queryByRole("link")).toBeNull();
+  await act(async () => finish());
+  expect(screen.getByRole("link")).toBeTruthy();
 });

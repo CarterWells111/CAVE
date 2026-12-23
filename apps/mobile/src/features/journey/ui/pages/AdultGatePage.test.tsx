@@ -18,7 +18,7 @@ test("states the local adult self-declaration boundary without collecting identi
   expect(screen.getByRole("header", { name: "仅限已满 18 岁者" })).toBeTruthy();
   expect(screen.getByText(/本机作出自我声明/u)).toBeTruthy();
   expect(screen.getByText(/不是身份或年龄核验/u)).toBeTruthy();
-  expect(screen.getByText(/不收集你的生日或证件/u)).toBeTruthy();
+  expect(screen.getByText(/不收集妳的生日或证件/u)).toBeTruthy();
   expect(screen.getByText(/先保存在本机/u)).toBeTruthy();
   expect(screen.queryByRole("checkbox")).toBeNull();
 });

@@ -1,5 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import { Image, Pressable, Text, View } from "react-native";
+import { Image, Pressable, Text, useWindowDimensions, View } from "react-native";
 
 import { useTheme } from "../../../core/design/theme-provider";
 import { Button } from "../../../core/ui/Button";
@@ -69,6 +69,8 @@ export function AccountProfileCard({
   status,
 }: AccountProfileCardProps) {
   const theme = useTheme();
+  const { width, fontScale } = useWindowDimensions();
+  const stacked = readOnly || width < 360 || fontScale > 1.25;
   const avatarEditable = status === "ready" && !readOnly && onChangeAvatar !== undefined;
 
   if (status === "loading") {
@@ -93,24 +95,12 @@ export function AccountProfileCard({
   if (status === "signedOut") {
     return (
       <Card accessible={false} testID="account-profile-card">
-        <View style={{ alignItems: "center", flexDirection: "row", gap: theme.space.lg }}>
+        <View style={{ alignItems: "center", gap: theme.space.md }}>
           <Avatar editable={false} />
-          <Pressable
-            accessibilityRole="button"
-            disabled={onSignIn === undefined}
-            onPress={onSignIn}
-            style={({ pressed }) => ({
-              alignItems: "center",
-              backgroundColor: pressed ? theme.color.primaryPressed : theme.color.primary,
-              borderRadius: theme.radius.control,
-              justifyContent: "center",
-              minHeight: theme.size.minimumTouchTarget,
-              minWidth: theme.size.minimumTouchTarget,
-              paddingHorizontal: theme.space.lg,
-            })}
-          >
-            <Text style={{ ...theme.typography.button, color: theme.color.onPrimary }}>邮箱登录</Text>
-          </Pressable>
+          <Text style={{ ...theme.typography.body, color: theme.color.textSecondary, textAlign: "center" }}>
+            登录后可使用 AI、记忆卡片和双人空间
+          </Text>
+          <Button label="邮箱登录" disabled={!onSignIn} onPress={() => onSignIn?.()} />
         </View>
       </Card>
     );
@@ -121,7 +111,7 @@ export function AccountProfileCard({
       accessible={readOnly || (onChangeAvatar === undefined && onChangeDisplayName === undefined)}
       testID="account-profile-card"
     >
-      <View style={{ alignItems: "center", flexDirection: "row", gap: theme.space.lg }}>
+      <View style={{ alignItems: "center", flexDirection: stacked ? "column" : "row", gap: theme.space.md }}>
         {avatarEditable ? (
           <Pressable
             accessibilityLabel="更改头像"
@@ -134,29 +124,32 @@ export function AccountProfileCard({
               pointerEvents="none"
               style={{
                 alignItems: "center",
-                backgroundColor: theme.color.canvasRaised,
-                borderBottomLeftRadius: theme.radius.pill,
-                borderBottomRightRadius: theme.radius.pill,
+                backgroundColor: theme.color.primary,
+                borderColor: theme.color.surface,
+                borderWidth: theme.border.selectedWidth,
+                borderRadius: theme.radius.pill,
                 bottom: 0,
-                left: 0,
-                paddingVertical: theme.space.xs,
+                justifyContent: "center",
+                padding: theme.space.xs,
                 position: "absolute",
                 right: 0,
               }}
             >
-              <Text style={{ ...theme.typography.numericLabel, color: theme.color.text }}>点击更改</Text>
+              <Ionicons accessible={false} color={theme.color.onPrimary} name="camera" size={16} />
             </View>
           </Pressable>
         ) : <Avatar editable={false} {...(avatarUri === undefined ? {} : { uri: avatarUri })} />}
         <View
-          style={{ flex: 1, flexDirection: "column", gap: theme.space.xs, minWidth: 0 }}
+          style={{
+            ...(stacked ? { width: "100%", alignItems: "center" } : { flex: 1 }),
+            flexDirection: "column", gap: theme.space.xs, minWidth: 0,
+          }}
           testID="account-profile-identity"
         >
           <View style={{ alignItems: "center", flexDirection: "row", gap: theme.space.sm }}>
             <Text
-              numberOfLines={2}
               selectable
-              style={{ ...theme.typography.heading, color: theme.color.text, flexShrink: 1 }}
+              style={{ ...theme.typography.heading, color: theme.color.text, flexShrink: 1, textAlign: stacked ? "center" : "left" }}
             >
               {displayName ?? "内界用户"}
             </Text>
@@ -177,7 +170,7 @@ export function AccountProfileCard({
               </Pressable>
             ) : null}
           </View>
-          <Text selectable style={{ ...theme.typography.caption, color: theme.color.textSecondary }}>
+          <Text selectable style={{ ...theme.typography.caption, color: theme.color.textSecondary, textAlign: stacked ? "center" : "left" }}>
             {email ?? "邮箱未记录，请重新登录后显示"}
           </Text>
         </View>
