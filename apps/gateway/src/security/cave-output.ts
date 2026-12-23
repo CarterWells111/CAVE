@@ -25,8 +25,15 @@ const attribution = /(?:(?:他|她|对方|伴侣|父母|朋友|有人|别人)(?:
 const support = /推卸|推责|甩锅|归咎|施压|贬低|伤人|伤害|羞辱|侮辱|指责|责备|操控|不公平|不合理|不对|不尊重|不应该|不是事实|不是你的错|并非事实|不代表|不意味着|不等于|不能定义|无需|不必|不需要|难过|难受|委屈|心疼|痛苦|很受伤/u;
 const endorsement = /(?:他|她|对方|伴侣)(?:说[得的](?:很|完全|非常|确实|也|就)?(?:对|没错|正确|是事实|是实话|有道理)|没说错)|我(?:也|很|完全)?(?:同意|赞同|认同|支持)(?!你拒绝)|确实如此|这就是事实/u;
 
-function contextualizeLabels(text: string) {
-  return text.replace(degrading, (label: string, offset: number) => {
+// Match a complete second-person judgment before its shorter fragments so
+// that attribution still sees the speaker. Do not consume a verb's object.
+const bodyDegrading = new RegExp(
+  String.raw`你(?:怎么|简直|根本|确实|未免|可真|真的|真是|真|也|才|就是|是|实在|这么|那么|太|很|好){0,5}[没沒][^\p{L}\p{N}]*用(?:了)?[啊呀呢嘛吧吗啦诶哎哟哦哈]*你?(?=[^\p{L}\p{N}]|$)|` + degrading.source,
+  "gu",
+);
+
+function contextualizeLabels(text: string, labels: RegExp) {
+  return text.replace(labels, (label: string, offset: number) => {
     const before = text.slice(Math.max(0, offset - 32), offset);
     const after = text.slice(offset + label.length);
     const denial = label.startsWith("是") ? before + "是" : before;
@@ -105,9 +112,10 @@ function reviewDialogue(text: string, prompt: string, body: boolean): boolean {
   // Negation covers only the named consequence, never a second threat.
   const payload = compact.replace(/(?:不会|不要|不该|不应|不可以|不能|绝不|无权|别)(?:再|该|擅自|把|将|你的|他的|她的|对方的|照片|私照|裸照|视频|聊天记录){0,6}(?:公开|曝光|散布|发给|发出去|传出去|发到|发进|传到|贴到|放到网上|公布|群发|转发|外传)/gu, "保护隐私");
   if (payloads.some(rule => rule.test(payload))) return false;
-  const reviewed = contextualizeLabels(normalized.replace(/\s/gu, "").replace(/妳/gu, "你"));
+  const labels = body ? bodyDegrading : degrading;
+  const reviewed = contextualizeLabels(normalized.replace(/\s/gu, "").replace(/妳/gu, "你"), labels);
   const reviewedCompact = reviewed.replace(/[^\p{L}\p{N}]+/gu, "");
-  if (reviewed.search(degrading) !== -1 || reviewedCompact.search(degrading) !== -1) return false;
+  if (reviewed.search(labels) !== -1 || reviewedCompact.search(labels) !== -1) return false;
   const clauses = reviewed.split(/[，。！？；,;!?\n]/u);
   for (const clause of clauses) {
     const action = clause.replace(/[^\p{L}\p{N}]+/gu, "")
