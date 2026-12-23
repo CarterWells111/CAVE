@@ -202,7 +202,8 @@ test("a reply offers three editable next steps and a new chat keeps the quota an
   expect(input()).toHaveProp("value", choices[1]);
   fireEvent.changeText(input(), "");
   fireEvent.press(screen.getByLabelText("开启新会话"));
-  await waitFor(() => expect(screen.queryByText("你希望怎样安排回家的时间？")).toBeNull());
+  expect(screen.getByTestId("cave-opening")).toBeVisible();
+  expect(screen.queryByText("你希望怎样安排回家的时间？")).toBeNull();
   for (const choice of choices) expect(screen.queryByText(choice)).toBeNull();
   expect(screen.getByText(/98%/)).toBeVisible();
   expect(input()).toHaveProp("value", "");
@@ -212,10 +213,14 @@ test("a reply offers three editable next steps and a new chat keeps the quota an
   expect(archived?.turns.at(-1)?.response.message).toBe("你希望怎样安排回家的时间？");
   expect(JSON.stringify(archived)).not.toContain(choices[1]);
 
-  const next = "明天发言很紧张，睡前怎么放松？";
-  fireEvent.changeText(input(), next);
+  const next = "我想梳理一下最近的情绪";
+  fireEvent.press(screen.getByRole("button", { name: next }));
+  expect(input()).toHaveProp("value", next);
+  expect(requests).toHaveLength(1);
   fireEvent.press(screen.getByLabelText("发送"));
   await waitFor(() => expect(requests).toHaveLength(2));
+  expect(screen.queryByTestId("cave-opening")).toBeNull();
+  expect(requests[1]?.extractMemory).toBe(false);
   expect(requests[1]?.sessionId).not.toBe(requests[0]?.sessionId);
   expect(requests[1]?.messages).toEqual([expect.objectContaining({ role: "user", content: next })]);
 });

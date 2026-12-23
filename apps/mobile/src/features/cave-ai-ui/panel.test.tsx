@@ -197,3 +197,38 @@ it("opens a cited card with its ID only", () => {
   expect(props.onOpenMemory.mock.calls).toEqual([["sample"]]);
   expect(props.onSend).not.toHaveBeenCalled();
 });
+
+it.each(["half", "full"] as const)("anchors %s through repeated memory returns and ignores foreign keyboard events", async panel => {
+  const props = panelProps(panel);
+  const { rerender } = render(<CaveAiOverlay {...props} />);
+  const dismiss = jest.spyOn(Keyboard, "dismiss");
+  const keyboard = { endCoordinates: { screenY: 420, height: 380 }, duration: 0 };
+  for (const name of ["记忆卡片", /我的兴趣/]) {
+    if (panel === "full") fireEvent(screen.getByDisplayValue(props.draft), "focus");
+    fireEvent.press(screen.getByRole(typeof name === "string" ? "button" : "link", { name }));
+    expect(dismiss).toHaveBeenCalled();
+    expect(props.onPanelChange).toHaveBeenLastCalledWith("closed");
+    rerender(<CaveAiOverlay {...props} panel="closed" />);
+    rerender(<CaveAiOverlay {...props} />);
+    const body = screen.getByTestId("cave-ai-keyboard");
+    fireEvent(body, "layout", { persist: () => {}, nativeEvent: { layout: { y: 80, height: panel === "full" ? 700 : 380 } } });
+    await act(async () => {
+      DeviceEventEmitter.emit("keyboardWillShow", keyboard);
+    });
+    expect(body).toHaveStyle({ flex: 1, paddingBottom: 0 });
+    expect(screen.getByTestId("cave-ai-panel")).toHaveStyle({ height: panel === "full" ? "100%" : "60%" });
+    const { edges } = screen.getByTestId("cave-ai-safe-area").props;
+    expect(edges.bottom).toBe("additive");
+    expect(edges.top).toBe(panel === "full" ? "additive" : "off");
+    act(() => { DeviceEventEmitter.emit("keyboardWillHide"); });
+    if (panel === "full") {
+      const input = screen.getByDisplayValue(props.draft);
+      fireEvent(input, "focus");
+      await act(async () => { DeviceEventEmitter.emit("keyboardWillShow", keyboard); });
+      expect(body).toHaveStyle({ paddingBottom: 360 });
+      fireEvent(input, "blur");
+      expect(body).toHaveStyle({ paddingBottom: 0 });
+    }
+  }
+  expect(props.onOpenMemory.mock.calls).toEqual([[], ["sample"]]);
+});

@@ -78,3 +78,23 @@ test("only an explicit discussion projects the three public sections into AI", (
   expect(mockRouter.push).not.toHaveBeenCalled();
   expect(result.current.navigation.panel).toBe("half");
 });
+
+test.each(["half", "full"] as const)("resumes %s after repeated memory shortcuts and citations without reopening chat", size => {
+  const { result, rerender, open } = setup();
+  act(() => result.current.navigation.onPanelChange(size));
+  for (const id of [undefined, "card-id"]) {
+    // The overlay requests close and navigation in the same press handler.
+    const { onPanelChange, onOpenMemory } = result.current.navigation;
+    act(() => {
+      onPanelChange("closed");
+      onOpenMemory(id);
+    });
+    mockPath = "/memory";
+    rerender("first");
+    expect(result.current.navigation.panel).toBe("closed");
+    mockPath = "/";
+    rerender("first");
+    expect(result.current.navigation.panel).toBe(size);
+  }
+  expect(open).toHaveBeenCalledTimes(1);
+});

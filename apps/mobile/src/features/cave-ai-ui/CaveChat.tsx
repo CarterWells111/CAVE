@@ -7,6 +7,23 @@ import type { ChatLine, OverlayProps } from "../cave-bridge";
 import { CaveLogo } from "./CaveLauncher";
 import { CaveQuota } from "./CaveQuota";
 
+// Local prompts are display-only and never used as fallback follow-ups.
+const openingPrompts = [
+  "我想梳理一下最近的情绪",
+  "我想更了解自己的身体",
+  "我该怎么跟伴侣说出自己的边界？",
+];
+
+function AssistantMark() {
+  const { color, typography } = useTheme();
+  return (
+    <View style={styles.mark}>
+      <CaveLogo size={23} />
+      <Text style={[typography.label, { color: color.textSecondary }]}>内界 AI</Text>
+    </View>
+  );
+}
+
 const Message = memo(function Message({ line, onOpenMemory }: {
   line: ChatLine;
   onOpenMemory: OverlayProps["onOpenMemory"];
@@ -21,10 +38,7 @@ const Message = memo(function Message({ line, onOpenMemory }: {
   }
   return (
     <View>
-      <View style={styles.mark}>
-        <CaveLogo size={23} />
-        <Text style={[typography.label, { color: color.textSecondary }]}>内界 AI</Text>
-      </View>
+      <AssistantMark />
       <Text selectable style={[typography.body, { color: color.text }]}>{line.text}</Text>
       {line.links?.map(link => (
         <Pressable
@@ -42,7 +56,7 @@ const Message = memo(function Message({ line, onOpenMemory }: {
   );
 });
 
-type FeedProps = Pick<OverlayProps, "messages" | "busy" | "error" | "onOpenMemory" | "suggestions"> & {
+type FeedProps = Pick<OverlayProps, "messages" | "openingReady" | "busy" | "error" | "onOpenMemory" | "suggestions"> & {
   retryLabel: string | null;
   exhausted: boolean;
   following: RefObject<boolean>;
@@ -52,15 +66,17 @@ type FeedProps = Pick<OverlayProps, "messages" | "busy" | "error" | "onOpenMemor
 
 // Keep draft edits out of the virtualized list, and leave readers of older messages in place.
 const Feed = memo(function Feed({
-  messages, busy, error, onOpenMemory, suggestions, exhausted, retryLabel, onSuggest, onRetry, following,
+  messages, openingReady = false, busy, error, onOpenMemory, suggestions, exhausted, retryLabel, onSuggest, onRetry, following,
 }: FeedProps) {
   const { color, typography } = useTheme();
   const list = useRef<FlatList<ChatLine>>(null);
   const layout = useRef({ viewport: 0, content: 0, prompts: 0 });
-  const showSuggestions = !busy && !error && !exhausted && suggestions.length > 0;
+  const opening = openingReady && messages.length === 0 && !busy && !error;
+  const showSuggestions = messages.length > 0 && !busy && !error && !exhausted && suggestions.length > 0;
   // Keep the end of the reply in view even if three wrapped prompts fill the sheet.
   // The rest of the prompts remain reachable in the same scrollable list.
   const anchor = (content: number, viewport: number) => {
+    if (opening) return 0;
     const overflow = showSuggestions ? Math.max(0, layout.current.prompts - viewport / 3) : 0;
     return Math.max(0, content - viewport - overflow);
   };
@@ -103,16 +119,17 @@ const Feed = memo(function Feed({
               </Pressable>
             )}
           </View>
-        ) : showSuggestions ? (
+        ) : opening || showSuggestions ? (
           <View
-            testID="cave-suggestions"
+            testID={opening ? "cave-opening" : "cave-suggestions"}
             style={styles.suggestions}
-            onLayout={event => {
+            onLayout={opening ? undefined : event => {
               layout.current.prompts = event.nativeEvent.layout.height;
               follow();
             }}
           >
-            {suggestions.map(text => (
+            {opening && <AssistantMark />}
+            {(opening ? openingPrompts : suggestions).map(text => (
               <Pressable
                 key={text}
                 accessibilityRole="button"
@@ -135,9 +152,9 @@ const Feed = memo(function Feed({
 });
 
 export function CaveChat({
-  retryable = true, localSaveRetry = false, conversationRevision = 0,
-  messages, busy, error, onOpenMemory, suggestions, remaining, onRetry, draft, onDraftChange, onSend, onPanelChange, panel,
-}: OverlayProps & { conversationRevision?: number }) {
+  retryable = true, localSaveRetry = false, conversationRevision = 0, onComposerFocusChange,
+  messages, openingReady = false, busy, error, onOpenMemory, suggestions, remaining, onRetry, draft, onDraftChange, onSend, onPanelChange, panel,
+}: OverlayProps & { conversationRevision?: number; onComposerFocusChange?: (focused: boolean) => void }) {
   const { color, typography } = useTheme();
   const { fontScale } = useWindowDimensions();
   const input = useRef<TextInput>(null);
@@ -208,7 +225,7 @@ export function CaveChat({
       <Feed
         key={conversationRevision}
         retryLabel={retryLabel}
-        messages={messages} busy={busy} error={error} suggestions={suggestions}
+        messages={messages} openingReady={openingReady} busy={busy} error={error} suggestions={suggestions}
         exhausted={exhausted} onOpenMemory={onOpenMemory} onSuggest={suggest} onRetry={retry} following={following}
       />
       <View style={[styles.footer, compact && styles.compact, { borderColor: color.borderSoft }]}>
@@ -228,9 +245,13 @@ export function CaveChat({
             placeholderTextColor={color.textSecondary}
             onFocus={() => {
               setFocused(true);
+              onComposerFocusChange?.(true);
               if (panel === "half") onPanelChange("full");
             }}
-            onBlur={() => setFocused(false)}
+            onBlur={() => {
+              setFocused(false);
+              onComposerFocusChange?.(false);
+            }}
             style={[typography.body, styles.input, { color: color.text, maxHeight: Math.max(compact ? 44 : 88, typography.body.lineHeight * fontScale + 16) }]}
           />
           <Pressable
