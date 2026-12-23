@@ -45,6 +45,40 @@ test("round-trips full v2 messages through the original SQL schema, with owner-s
   } finally { harness.cleanup(); }
 });
 
+test("new conversation is durable across SQLite restart and a late save cannot reopen the old thread", async () => {
+  const harness = createSqliteFileHarness();
+  try {
+    const db = harness.manager();
+    const repo = new SqlAssistantHistoryRepository(db);
+    const store = createCaveHistory(repo, "a");
+    const first = session();
+    await Promise.all([store.save(first), store.startNew(first.id), store.save(first)]);
+    await db.close();
+    const reopened = createCaveHistory(new SqlAssistantHistoryRepository(harness.manager()), "a");
+    const loaded = await reopened.load(now);
+    expect(loaded.active).toBeNull();
+    expect(loaded.opened).toBe(true);
+    expect(loaded.history.map(item => item.id)).toEqual([first.id]);
+  } finally { harness.cleanup(); }
+});
+
+test("starting fresh tolerates a failed marker overwrite and cannot undo an account clear", async () => {
+  const repo = new InMemoryAssistantHistoryRepository();
+  const store = createCaveHistory(repo, "a");
+  const first = session();
+  await store.save(first);
+  jest.spyOn(repo, "save").mockRejectedValueOnce(new Error("temporary"));
+  await store.startNew();
+  const loaded = await createCaveHistory(repo, "a").load(now);
+  expect(loaded.active).toBeNull();
+  expect(loaded.opened).toBe(true);
+  expect(loaded.history.map(row => row.id)).toEqual([first.id]);
+  const pending = store.startNew();
+  await repo.clearOwner("a");
+  await pending;
+  expect(await store.load(now)).toEqual(empty);
+});
+
 test("v1 is read-only even if recent, and a draft or journal payload is never imported", async () => {
   const repo = new InMemoryAssistantHistoryRepository();
   const id = randomUUID();

@@ -11,9 +11,20 @@ describe("CAVE persona boundaries", () => {
     ]) expect(prompt).toContain(rule);
   });
 
-  it("limits work and school to memory context and respects an existing nickname", () => {
+  it.each(["chat", "report"] as const)("uses pronouns without requesting a name in %s", kind => {
+    const prompt = buildCavePersona(kind);
+    expect(prompt).toContain("默认用“妳”");
+    expect(prompt).toContain("代称优先采用 addressPreference");
+    expect(prompt).toContain("缺少该字段");
+    expect(prompt).toContain("“妳”或“你”");
+    expect(prompt).toContain("不能当作姓名");
+    expect(prompt).toContain("不主动询问称呼");
+    expect(prompt).toContain("已有昵称就自然使用");
+    expect(prompt).not.toContain("轻问希望如何称呼");
+  });
+
+  it("limits work and school to memory context", () => {
     const chat = buildCavePersona("chat");
-    expect(chat).toContain("已有昵称就自然使用，不再询问");
     expect(chat).toContain("一小时无交流");
     expect(chat).toContain("关闭 AI 查看或删除");
     expect(chat).toContain("工作、学习");

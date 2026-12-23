@@ -129,6 +129,22 @@ export function createCaveHistory(repository: AssistantHistoryRepository, accoun
         if (!rows.some(row => row.id === markerId)) await write(marker(), cleared);
       });
     },
+    startNew(previousId?: string): Promise<void> {
+      return enqueue(async cleared => {
+        if (previousId) closed.add(previousId);
+        // Queue after prior saves, even if startup has not read the pointer yet.
+        // Only the first-open marker is persisted until the next real message.
+        try {
+          await write(marker(), cleared);
+        } catch {
+          if (cleared()) return;
+          // If overwriting the pointer fails, prefer losing the first-open flag
+          // to reopening a private conversation on the next launch.
+          await repository.delete(accountId, markerId);
+          await write(marker(), cleared);
+        }
+      });
+    },
     expire(id: string): Promise<void> {
       return enqueue(async cleared => {
         closed.add(id);
