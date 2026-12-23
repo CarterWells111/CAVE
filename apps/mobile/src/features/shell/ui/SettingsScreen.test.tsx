@@ -241,15 +241,24 @@ test("logout blocks duplicates and still offers retry if local cleanup fails aft
 });
 
 test("the nickname editor allows submit from the keyboard without double saving", async () => {
-  const saveDisplayName = jest.fn(async () => undefined);
+  let finishSaving!: () => void;
+  const pendingSave = new Promise<void>(resolve => { finishSaving = resolve; });
+  const saveDisplayName = jest.fn(() => pendingSave);
   renderScreen({ account: { status: "ready", profile: { displayName: "原昵称" }, saveDisplayName } });
   fireEvent.press(screen.getByRole("button", { name: "更改昵称" }));
   expect(screen.getByTestId("bottom-sheet-scroll").props.automaticallyAdjustKeyboardInsets).toBe(true);
   const input = screen.getByLabelText("昵称");
   fireEvent.changeText(input, "  星星  ");
   fireEvent(input, "submitEditing");
-  fireEvent.press(screen.getByRole("button", { name: "保存昵称" }));
-  await waitFor(() => expect(screen.queryByLabelText("昵称")).toBeNull());
   expect(saveDisplayName).toHaveBeenCalledTimes(1);
   expect(saveDisplayName).toHaveBeenCalledWith("星星");
+  const save = screen.getByRole("button", { name: "保存昵称" });
+  expect(save).toBeDisabled();
+  fireEvent.press(save);
+  expect(saveDisplayName).toHaveBeenCalledTimes(1);
+  expect(screen.getByLabelText("昵称")).toHaveProp("editable", false);
+
+  await act(async () => finishSaving());
+  expect(screen.queryByLabelText("昵称")).toBeNull();
+  expect(saveDisplayName).toHaveBeenCalledTimes(1);
 });
