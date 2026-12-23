@@ -3,6 +3,7 @@ import {
   ChatExchangeSchema, ChatHistorySchema, ChatRequestSchema, ChatResponseSchema, ChatSessionSchema,
   type ChatMessage, type ChatRequest, type ChatResponse, type ChatSession, type ReportContext,
 } from "./chat";
+import { caveV2Examples as samples } from "./examples";
 import type { MemoryContext, MemoryProposal } from "./memory";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -57,6 +58,19 @@ describe("local history and current session", () => {
 });
 
 describe("context approved by the app", () => {
+  it.each([samples.chatRequest, samples.reportRequest])("keeps address preference independent of nickname in $kind", input => {
+    for (const fields of [{}, { nickname: "小晴" }]) {
+      const legacy = { ...input, ...fields };
+      expect(ChatRequestSchema.parse(legacy)).toStrictEqual(legacy);
+      for (const addressPreference of ["你", "妳"]) {
+        const payload = { ...legacy, addressPreference };
+        expect(ChatRequestSchema.parse(payload)).toStrictEqual(payload);
+      }
+    }
+    for (const addressPreference of ["您", "", null, true])
+      expect(ChatRequestSchema.safeParse({ ...input, addressPreference }).success).toBe(false);
+  });
+
   it("rejects private sources, mixed sessions, invalid turns and stale access", () => {
     const tooLong = Array.from({ length: 7 }, (_, i) => ({ ...message, id: id(i + 10), content: "字".repeat(2000) }));
     for (const extra of [
@@ -92,7 +106,9 @@ describe("context approved by the app", () => {
   it("allows a context-free greeting only", () => {
     const greeting = { ...base, consent: true, kind: "greeting", timeZone: "UTC", messages: [], memories: [] };
     expect(ChatRequestSchema.parse(greeting)).toEqual(greeting);
-    for (const extra of [{ messages: [message] }, { memories: [memory] }, { extractMemory: true }, { nickname: "小晴" }]) {
+    for (const extra of [
+      { messages: [message] }, { memories: [memory] }, { extractMemory: true }, { nickname: "小晴" }, { addressPreference: "你" },
+    ]) {
       expect(ChatRequestSchema.safeParse({ ...greeting, ...extra }).success).toBe(false);
     }
   });
