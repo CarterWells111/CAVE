@@ -94,14 +94,14 @@ test("renders the public first-run home without reading private repositories", (
   render(<HomeRoute />);
 
   expect(screen.getByRole("button", { name: "开启旅程" })).toBeTruthy();
-  expect(screen.getByRole("button", { name: "设置" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "我的" })).toBeTruthy();
   expect(mockShellStateLoad).not.toHaveBeenCalled();
   expect(mockCardsListMetadata).not.toHaveBeenCalled();
 
   fireEvent.press(screen.getByRole("button", { name: "开启旅程" }));
-  fireEvent.press(screen.getByRole("button", { name: "设置" }));
+  fireEvent.press(screen.getByRole("button", { name: "我的" }));
 
-  expect(mockPush.mock.calls).toEqual([["/journey/adult-gate"], ["/settings"]]);
+  expect(mockPush.mock.calls).toEqual([["/journey/adult-gate"], ["/(tabs)/profile"]]);
 
   const scroll = screen.getByTestId("first-run-home-scroll");
   expect(scroll.props.contentInsetAdjustmentBehavior).toBe("never");
@@ -115,7 +115,7 @@ test("renders the public first-run home without reading private repositories", (
   ).toBe(0);
 });
 
-test("wires the real tab viewport measurement while keeping scroll disabled", () => {
+test("wires the home viewport measurement while keeping scroll disabled", () => {
   render(<HomeRoute />);
 
   const scroll = screen.getByTestId("first-run-home-scroll");
@@ -243,7 +243,7 @@ test("renders the map after completion without loading card metadata", async () 
   expect(mockShellStateLoad).toHaveBeenCalledTimes(1);
 });
 
-test("routes the completed signed-out home CTA directly to email login", async () => {
+test("lets signed-out visitors open their profile without starting login", async () => {
   mockShellStateLoad.mockResolvedValueOnce({
     initialJourneyId: "initial-journey",
     initialJourneyCompletedAt: "2026-08-28T12:00:00.000Z",
@@ -253,12 +253,12 @@ test("routes the completed signed-out home CTA directly to email login", async (
 
   render(<HomeRoute />);
 
-  fireEvent.press(await screen.findByRole("button", { name: "登录" }));
-  expect(mockPush).toHaveBeenCalledWith("/auth/email");
+  fireEvent.press(await screen.findByRole("button", { name: "我的" }));
+  expect(mockPush).toHaveBeenCalledWith("/(tabs)/profile");
 });
 
 test("routes a ready account entry to profile without another login prompt", async () => {
-  mockAccountProfile = { status: "ready", profile: { displayName: "阿岚" }, email: "person@example.com" };
+  mockAccountProfile = { status: "ready", profile: { displayName: "阿岚", avatarUri: "file:///avatar.png" }, email: "person@example.com" };
   mockShellStateLoad.mockResolvedValueOnce({
     initialJourneyId: "initial-journey",
     initialJourneyCompletedAt: "2026-08-28T12:00:00.000Z",
@@ -268,8 +268,9 @@ test("routes a ready account entry to profile without another login prompt", asy
 
   render(<HomeRoute />);
 
-  expect(await screen.findByRole("button", { name: "查看阿岚的账号" })).toBeTruthy();
+  expect(await screen.findByRole("button", { name: "我的" })).toBeTruthy();
   expect(screen.queryByText("登录")).toBeNull();
-  fireEvent.press(screen.getByRole("button", { name: "查看阿岚的账号" }));
+  expect(screen.getByTestId("home-account-avatar").props.source).toEqual({ uri: "file:///avatar.png" });
+  fireEvent.press(screen.getByRole("button", { name: "我的" }));
   expect(mockPush).toHaveBeenCalledWith("/(tabs)/profile");
 });

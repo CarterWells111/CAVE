@@ -8,7 +8,7 @@ import { JourneyGuidedScrollScreen } from "../../src/features/journey/ui/guided-
 import { PrefacePage } from "../../src/features/journey/ui/pages/preface-page";
 import { PrefaceWelcomeSheet } from "../../src/features/journey/ui/pages/preface-welcome-sheet";
 
-import { onboardingHref, resolveJourneyEntry } from "../../src/features/shell/application/journey-entry";
+import { onboardingHref, protectedDestination, resolveJourneyEntry } from "../../src/features/shell/application/journey-entry";
 import { getResumePath } from "../../src/features/journey/application/journey-navigation";
 
 export default function PrefaceRoute() {
@@ -24,7 +24,7 @@ export default function PrefaceRoute() {
   const prefaceRead = runtime.snapshot?.prefaceRead === true;
   const completed = eligible && preference !== null && prefaceRead && !choosing;
   const replacedDestination = useRef<string | null>(null);
-  const destination = entry === "first-overnight" ? getResumePath(runtime.snapshot) : entry === "journal" ? "/(tabs)/journal" : entry === "ai" ? "/(tabs)/ai" : "/(tabs)";
+  const destination = entry === "first-overnight" ? getResumePath(runtime.snapshot) : protectedDestination(entry) ?? "/(tabs)";
 
   useEffect(() => {
     if (!eligible) {
@@ -49,7 +49,7 @@ export default function PrefaceRoute() {
         <PrefacePage
           initialPreference={preferences?.preferences.addressPreference ?? preference}
           onChoose={preferences === null ? undefined : (addressPreference) => preferences.change({ addressPreference })}
-          onSignIn={auth?.status === "signedOut" ? () => router.push({ pathname: "/auth/email", params: { returnTo: "/journey/preface", ...(entry === "first-overnight" ? { entry } : {}) } }) : undefined}
+          onSignIn={auth?.status === "signedOut" ? () => router.replace({ pathname: "/auth/email", params: { returnTo: "/journey/preface", ...(entry !== "map" ? { entry } : {}) } }) : undefined}
           onContinue={(selectedPreference) => runtime.runAndRefresh(async () => {
             if (prefaceRead) {
               await runtime.service.dispatch({ type: "set-preface-read", read: false });

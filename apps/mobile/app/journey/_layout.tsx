@@ -1,6 +1,5 @@
 import { Redirect, Stack, usePathname } from "expo-router";
 import type { PropsWithChildren } from "react";
-import { View } from "react-native";
 
 import { useAdultDeclaration } from "../../src/features/journey/runtime/JourneyRuntimeProvider";
 import { shouldEnableJourneyNativeBackGesture } from "../../src/features/journey/application/journey-navigation";
@@ -8,7 +7,6 @@ import {
   JourneyNavigationLockProvider,
   useJourneyNavigationLock,
 } from "../../src/features/journey/ui/journey-navigation-lock";
-import { JourneyLongTermNav } from "../../src/features/shell/ui/JourneyLongTermNav";
 
 const publicJourneyPaths = new Set(["/journey/welcome", "/journey/adult-gate"]);
 
@@ -32,16 +30,13 @@ function JourneyNavigator() {
   }
 
   return (
-    <View style={{ flex: 1 }}>
-      <Stack
-        screenLayout={(props) => <JourneyScreenLayout {...props} />}
-        screenOptions={{
-          gestureEnabled: shouldEnableJourneyNativeBackGesture(pathname, locked),
-          headerShown: false,
-        }}
-      />
-      <JourneyLongTermNav disabled={locked} />
-    </View>
+    <Stack
+      screenLayout={(props) => <JourneyScreenLayout {...props} />}
+      screenOptions={{
+        gestureEnabled: shouldEnableJourneyNativeBackGesture(pathname, locked),
+        headerShown: false,
+      }}
+    />
   );
 }
 

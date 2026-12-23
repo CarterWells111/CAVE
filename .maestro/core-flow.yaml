@@ -12,7 +12,7 @@ tags:
 - extendedWaitUntil:
     visible: "仅限已满 18 岁者"
     timeout: 20000
-- assertNotVisible: "1 / 5"
+- assertNotVisible: "1 / 5|第 1 页，共 5 页"
 - tapOn: "我已年满 18 岁，继续"
 - assertVisible: "开始前，想告诉你"
 - tapOn: "你｜日常、自然，不限定性别。"
@@ -20,11 +20,19 @@ tags:
 - assertVisible: "欢迎来到内界 CAVE"
 - scrollUntilVisible:
     element:
-      text: "我已了解，开始旅程"
+      text: "我已了解，选择旅程"
     direction: DOWN
-- tapOn: "我已了解，开始旅程"
+- tapOn: "我已了解，选择旅程"
+- assertVisible: "选择一段旅程"
+- assertNotVisible: "旅程工具"
+- scrollUntilVisible:
+    element:
+      text: "体验第一次过夜"
+    direction: DOWN
+- tapOn: "体验第一次过夜"
+- tapOn: "一个人探索"
 
-- assertVisible: "1 / 5"
+- assertVisible: "1 / 5|第 1 页，共 5 页"
 - assertVisible: "身体与安全知识"
 - scrollUntilVisible:
     element:
@@ -32,7 +40,7 @@ tags:
     direction: DOWN
 - tapOn: "看看我对过夜的期待"
 
-- assertVisible: "2 / 5"
+- assertVisible: "2 / 5|第 2 页，共 5 页"
 - assertVisible: "过夜期待与在意"
 - tapOn:
     id: "overnight-card-front-expectations"
@@ -50,7 +58,7 @@ tags:
 - tapOn: "带着这些感受继续"
 - tapOn: "进入行为地图"
 
-- assertVisible: "3 / 5"
+- assertVisible: "3 / 5|第 3 页，共 5 页"
 - assertVisible: "行为地图与边界"
 - scrollUntilVisible:
     element:
@@ -58,7 +66,7 @@ tags:
     direction: DOWN
 - tapOn: "继续整理感受"
 
-- assertVisible: "4 / 5"
+- assertVisible: "4 / 5|第 4 页，共 5 页"
 - assertVisible: "你随时可以改变主意"
 - assertVisible: "这是你此刻的感受，不是你必须履行的承诺。"
 - scrollUntilVisible:
@@ -67,7 +75,7 @@ tags:
     direction: DOWN
 - tapOn: "我知道了，继续整理沟通草稿"
 
-- assertVisible: "5 / 5"
+- assertVisible: "5 / 5|第 5 页，共 5 页"
 - assertVisible: "我的沟通草稿"
 - scrollUntilVisible:
     element:
@@ -95,8 +103,13 @@ tags:
     direction: UP
 - tapOn: "返回练习入口"
 - assertVisible: "来自刚完成的旅程"
-- assertVisible: "旅程"
-- assertVisible: "AI"
-- assertVisible: "内界手记"
-- assertVisible: "我的"
+- tapOn: "返回"
+- assertVisible: "选择一段旅程"
+- assertNotVisible: "内界手记"
+- tapOn: "我的"
+- assertVisible: "记忆卡片"
+- assertVisible: "双人空间"
+- assertNotVisible: "打开关键事件与阶段回顾"
 - assertNotVisible: "设置.*当前"
+- tapOn: "返回"
+- assertVisible: "选择一段旅程"

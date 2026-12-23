@@ -4,7 +4,7 @@ import { getResumePath } from "../../src/features/journey/application/journey-na
 import { useOptionalJourneyRuntime } from "../../src/features/journey/runtime/JourneyRuntimeProvider";
 import { WelcomeScreen } from "../../src/features/journey/ui/pages/WelcomePage";
 
-import { onboardingHref, resolveJourneyEntry } from "../../src/features/shell/application/journey-entry";
+import { onboardingHref, protectedDestination, resolveJourneyEntry } from "../../src/features/shell/application/journey-entry";
 
 export default function WelcomeRoute() {
   const router = useRouter();
@@ -18,7 +18,7 @@ export default function WelcomeRoute() {
       router.replace(onboardingHref("/journey/preface", entry));
       return;
     }
-    router.replace(entry === "first-overnight" ? getResumePath(snapshot) : entry === "journal" ? "/(tabs)/journal" : entry === "ai" ? "/(tabs)/ai" : "/(tabs)");
+    router.replace(entry === "first-overnight" ? getResumePath(snapshot) : protectedDestination(entry) ?? "/(tabs)");
   };
   return (
     <WelcomeScreen

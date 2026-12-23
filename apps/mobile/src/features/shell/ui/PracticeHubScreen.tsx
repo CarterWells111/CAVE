@@ -18,6 +18,7 @@ import {
 type Scenario = { id: string; title: string; statusLabel: string };
 
 type Props = {
+  onBack?: () => void;
   loadState?: ShellLoadState;
   scenarios: Scenario[];
   onRetry?: () => void;
@@ -27,11 +28,11 @@ type Props = {
   recentPhrase?: string;
 };
 
-export function PracticeHubScreen({ loadState = "ready", onRetry, onStartPhrase, onStartPractice, onStartScenario, recentPhrase, scenarios }: Props) {
+export function PracticeHubScreen({ onBack, loadState = "ready", onRetry, onStartPhrase, onStartPractice, onStartScenario, recentPhrase, scenarios }: Props) {
   const theme = useTheme();
   return (
     <View style={{ gap: theme.space.lg }}>
-      <PageHeader title="练习" help={<HelpText>所有分支都已写在本机内容中，不会生成对话，也不会录音。</HelpText>} />
+      <PageHeader title="练习" {...(onBack ? { onBack } : {})} help={<HelpText>所有分支都已写在本机内容中，不会生成对话，也不会录音。</HelpText>} />
       <StatusBanner message="预设对话，不使用 AI" variant="info" />
       {recentPhrase && onStartPhrase ? (
         <Card accessible={false}>

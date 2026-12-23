@@ -212,7 +212,7 @@ test("the production final screen can finish without entering practice", async (
   fireEvent.press(screen.getByRole("button", { name: "暂时不用，完成旅程" }));
 
   await waitFor(() => expect(completeInitialJourney).toHaveBeenCalledTimes(1));
-  await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith("/cards/card:production-flow-journey"));
+  await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith("/(tabs)"));
   view.unmount();
 });
 

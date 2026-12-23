@@ -36,7 +36,7 @@ import {
   useOptionalJourneyRuntime
 } from "./JourneyRuntimeProvider";
 
-const mockRouter = { back: jest.fn(), push: jest.fn(), replace: jest.fn() };
+const mockRouter = { canGoBack: () => false, back: jest.fn(), push: jest.fn(), replace: jest.fn() };
 let mockPathname = "/journey/welcome";
 let mockStackContent: ReactNode = null;
 const mockRedirect = jest.fn();
@@ -511,7 +511,7 @@ test("renders the real public journey layout without loading private navigation 
   expect(harness.sqlCalls).toEqual([]);
 });
 
-test("keeps every public tab and settings usable without initializing private storage", async () => {
+test("keeps journey, profile and settings public while gating AI and blocking retired entries without private storage", async () => {
   const harness = nativePersistenceHarness();
 
   render(
@@ -529,18 +529,16 @@ test("keeps every public tab and settings usable without initializing private st
   );
 
   expect(await screen.findByTestId("welcome-landing")).toBeTruthy();
-  expect(screen.getAllByRole("header", { name: "内界手记" }).length).toBeGreaterThan(0);
-  fireEvent.press(screen.getByRole("button", { name: "开始写手记" }));
-  expect(mockRouter.push).toHaveBeenCalledWith({ pathname: "/journey/adult-gate", params: { entry: "journal" } });
-  expect(screen.getByRole("header", { name: "内界 AI" })).toBeTruthy();
-  expect(screen.getByRole("header", { name: "练习" })).toBeTruthy();
+  expect(mockRedirect).toHaveBeenCalledWith({ href: "/(tabs)" });
+  expect(screen.queryByRole("header", { name: "内界手记" })).toBeNull();
+  expect(screen.queryByRole("header", { name: "内界 AI" })).toBeNull();
+  expect(screen.queryByRole("header", { name: "练习" })).toBeNull();
   expect(screen.getByRole("header", { name: "我的" })).toBeTruthy();
   expect(screen.getByRole("header", { name: "设置" })).toBeTruthy();
   expect(screen.getByRole("header", { name: "账号与隐私" })).toBeTruthy();
-  expect(screen.getByRole("button", { name: "打开关键事件与阶段回顾" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "打开关键事件与阶段回顾" })).toBeNull();
   expect(screen.queryByRole("header", { name: "我的卡片" })).toBeNull();
-  fireEvent.press(screen.getByRole("button", { name: "成年声明后开始聊天" }));
-  expect(mockRouter.push).toHaveBeenCalledWith({ pathname: "/journey/adult-gate", params: { entry: "ai" } });
+  expect(mockRouter.replace).toHaveBeenCalledWith({ pathname: "/journey/adult-gate", params: { entry: "ai" } });
   fireEvent.press(screen.getByRole("button", { name: "外观，跟随系统" }));
   fireEvent.press(screen.getByRole("radio", { name: "亮色" }));
   await act(async () => undefined);

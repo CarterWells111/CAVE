@@ -1,29 +1,34 @@
 appId: com.neijie.cave
-name: Journey restoration after process restart
+name: Journey and profile after process restart
 tags:
   - pending-device
 ---
 # Prerequisite: run core-flow, then sign in to a dedicated synthetic test account.
-# Keep that signed-in state and a recent completed local journey; do not clear state here.
+# Retain the completed journey and signed-in state throughout this check.
 - launchApp
+- assertVisible: "选择一段旅程"
 - stopApp
 - launchApp
+- extendedWaitUntil:
+    visible: "选择一段旅程"
+    timeout: 20000
+- assertNotVisible: "开启旅程"
 - tapOn: "我的"
+- assertVisible: "记忆卡片"
+- assertVisible: "双人空间"
+- assertNotVisible: "邮箱登录"
+- assertNotVisible: "打开关键事件与阶段回顾"
+- tapOn: "设置"
 - scrollUntilVisible:
     element:
-      text: "打开关键事件与阶段回顾"
+      text: "账号与隐私.*"
     direction: DOWN
-- tapOn: "打开关键事件与阶段回顾"
-- assertVisible: "回顾区间.*"
+- assertVisible: "账号与隐私.*"
 - scrollUntilVisible:
     element:
-      text: "完成旅程回顾.*"
-    direction: DOWN
-- tapOn:
-    text: "完成旅程回顾.*"
-    index: 0
-- scrollUntilVisible:
-    element:
-      text: "从这条回顾开始新分支"
-    direction: DOWN
-- assertVisible: "从这条回顾开始新分支"
+      text: "返回"
+    direction: UP
+- tapOn: "返回"
+- assertVisible: "记忆卡片"
+- tapOn: "返回"
+- assertVisible: "选择一段旅程"

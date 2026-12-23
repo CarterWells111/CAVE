@@ -1,6 +1,6 @@
-import { DarkTheme, DefaultTheme, Stack, ThemeProvider as NavigationThemeProvider } from "expo-router";
+import { DarkTheme, DefaultTheme, Redirect, Stack, ThemeProvider as NavigationThemeProvider, usePathname } from "expo-router";
 import Constants from "expo-constants";
-import { type PropsWithChildren, useMemo } from "react";
+import { type PropsWithChildren, useMemo, useState } from "react";
 
 import { MotionPreferencesProvider } from "../src/core/design/motion-preferences";
 import { useTheme } from "../src/core/design/theme-provider";
@@ -39,6 +39,10 @@ function AuthBoundary({ children }: PropsWithChildren) {
 
 function AppNavigator() {
   const { color, name } = useTheme();
+  const pathname = usePathname();
+  // Hold the exit screen for this app session, including subsequent deep links.
+  const [underage, setUnderage] = useState(false);
+  if (!underage && pathname === "/underage-exit") setUnderage(true);
   const navigationTheme = useMemo(() => {
     const base = name === "dark" ? DarkTheme : DefaultTheme;
     return {
@@ -51,7 +55,12 @@ function AppNavigator() {
   }, [color, name]);
   return (
     <NavigationThemeProvider value={navigationTheme}>
-      <Stack screenOptions={{ headerShown: false }} />
+      <Stack
+        screenOptions={{ headerShown: false }}
+        screenLayout={({ route, children }) => underage && route.name !== "underage-exit"
+          ? <Redirect href="/underage-exit" />
+          : children}
+      />
     </NavigationThemeProvider>
   );
 }

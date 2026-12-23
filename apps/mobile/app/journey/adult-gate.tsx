@@ -10,7 +10,7 @@ import {
 } from "../../src/features/journey/runtime/JourneyRuntimeProvider";
 import { AdultGatePage } from "../../src/features/journey/ui/pages/adult-gate-page";
 
-import { onboardingHref, resolveJourneyEntry } from "../../src/features/shell/application/journey-entry";
+import { onboardingHref, protectedDestination, resolveJourneyEntry } from "../../src/features/shell/application/journey-entry";
 
 export default function AdultGateRoute() {
   const router = useRouter();
@@ -38,7 +38,7 @@ export default function AdultGateRoute() {
     if (!activeRef.current || navigatedRef.current) return;
     navigatedRef.current = true;
     decisionRef.current = null;
-    router.replace(entry === "journal" ? "/(tabs)/journal" : entry === "ai" ? "/(tabs)/ai" : onboardingHref("/journey/preface", entry));
+    router.replace(protectedDestination(entry) ?? onboardingHref("/journey/preface", entry));
   }, [entry, router]);
 
   useEffect(() => {
@@ -78,7 +78,7 @@ export default function AdultGateRoute() {
   return (
     <Screen>
       <AdultGatePage
-        onSignIn={auth?.status === "signedOut" ? () => router.push({ pathname: "/auth/email", params: { returnTo: "/journey/adult-gate", ...(entry !== "map" ? { entry } : {}) } }) : undefined}
+        onSignIn={auth?.status === "signedOut" ? () => router.replace({ pathname: "/auth/email", params: { returnTo: "/journey/adult-gate", ...(entry !== "map" ? { entry } : {}) } }) : undefined}
         onConfirmAdult={confirmAdult}
         onUnderage={exitUnderage}
       />

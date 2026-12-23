@@ -1,5 +1,6 @@
-import { Pressable, Text, View } from "react-native";
-import { useState } from "react";
+import { Ionicons } from "@expo/vector-icons";
+import { Image, Pressable, Text, View } from "react-native";
+import { useState, type ReactNode } from "react";
 
 import { useTheme } from "../../../core/design/theme-provider";
 import { ErrorState } from "../../../core/ui/ErrorState";
@@ -7,12 +8,39 @@ import { HelpText, PageHeader } from "../../../core/ui/page-header";
 import { JourneyMap } from "../../explore/ui/journey-map";
 import { ShellLoading, type ShellLoadState } from "./shell-ui-components";
 
+export function HomeAvatar({ avatarUri, onOpen }: { avatarUri?: string | undefined; onOpen(): void }) {
+  const theme = useTheme();
+  const [focused, setFocused] = useState(false);
+  const size = theme.size.minimumTouchTarget;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="我的"
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+      onPress={onOpen}
+      style={({ pressed }) => ({
+        height: size, width: size, alignItems: "center", justifyContent: "center",
+        borderRadius: theme.radius.pill, opacity: pressed ? 0.75 : 1,
+        backgroundColor: theme.color.surfaceAccent,
+        outlineColor: theme.color.focus, outlineOffset: theme.border.focusOffset,
+        outlineWidth: focused ? theme.border.focusWidth : 0,
+      })}
+    >
+      {avatarUri ? (
+        <Image
+          accessible={false}
+          testID="home-account-avatar"
+          source={{ uri: avatarUri }}
+          style={{ height: size, width: size, borderRadius: theme.radius.pill }}
+        />
+      ) : <Ionicons accessible={false} name="person" size={theme.size.icon} color={theme.color.primary} />}
+    </Pressable>
+  );
+}
+
 export type HomeScreenProps = {
-  account?: {
-    status: "signedOut" | "loading" | "ready" | "error";
-    displayName?: string;
-    onOpen(): void;
-  };
+  profileAction?: ReactNode;
   loadState?: ShellLoadState;
   onRetry?: () => void;
   onOpenSample: (id: string) => void;
@@ -22,42 +50,15 @@ export type HomeScreenProps = {
 };
 
 export function HomeScreen({
-  account, loadState = "ready", onRetry, onOpenSample, onOpenScenario,
+  profileAction, loadState = "ready", onRetry, onOpenSample, onOpenScenario,
   scenarioPending = false, scenarioError = false,
 }: HomeScreenProps) {
   const theme = useTheme();
-  const [accountFocused, setAccountFocused] = useState(false);
-  const accountLabel = account?.status === "signedOut" ? "登录"
-    : account?.status === "loading" ? "正在检查账号状态…"
-      : account?.status === "ready" ? `查看${account.displayName ?? "内界用户"}的账号` : "打开账号";
   return (
     <View style={{ gap: theme.space.lg, minWidth: 0 }}>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: theme.space.md }}>
-        <Text selectable style={{ ...theme.typography.heading, color: theme.color.primary, letterSpacing: 2 }}>CAVE 内界</Text>
-        {account ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={accountLabel}
-            accessibilityState={{ busy: account.status === "loading", disabled: account.status === "loading" }}
-            disabled={account.status === "loading"}
-            onFocus={() => setAccountFocused(true)}
-            onBlur={() => setAccountFocused(false)}
-            onPress={account.onOpen}
-            style={({ pressed }) => ({
-              minHeight: theme.size.minimumTouchTarget, minWidth: theme.size.minimumTouchTarget,
-              justifyContent: "center", borderRadius: theme.radius.pill,
-              paddingHorizontal: theme.space.md, paddingVertical: theme.space.sm,
-              backgroundColor: pressed ? theme.color.surfacePressed : theme.color.surface,
-              borderWidth: theme.border.width, borderColor: theme.color.borderSoft, flexShrink: 1,
-              outlineColor: theme.color.focus, outlineOffset: theme.border.focusOffset,
-              outlineWidth: accountFocused ? theme.border.focusWidth : 0,
-            })}
-          >
-            <Text style={{ ...theme.typography.caption, color: account.status === "loading" ? theme.color.textSecondary : theme.color.primary, flexShrink: 1 }}>
-              {account.status === "signedOut" ? "登录" : account.status === "loading" ? "账号加载中" : account.displayName ?? "我的"}
-            </Text>
-          </Pressable>
-        ) : null}
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: theme.space.md }}>
+        <Text selectable style={{ ...theme.typography.heading, color: theme.color.primary, letterSpacing: 2, flexShrink: 1 }}>CAVE 内界</Text>
+        {profileAction}
       </View>
       <View style={{ gap: theme.space.xs }}>
         <Text selectable style={{ ...theme.typography.caption, color: theme.color.textSecondary, letterSpacing: 2 }}>跟随自己的节奏</Text>

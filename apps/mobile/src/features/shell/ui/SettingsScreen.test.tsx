@@ -41,12 +41,13 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
-test("explains related-record access and its lifetime in settings help", () => {
+test("explains login and memory access without retired permissions", () => {
   renderScreen();
   fireEvent.press(screen.getByRole("button", { name: "设置，帮助" }));
-  expect(screen.getByText(/普通 AI 聊天发送后直接取得回复/u)).toHaveTextContent(/问题涉及的本账号日记和旅程内容发送至内界服务端/u);
-  expect(screen.getByText(/选择会延续到新对话和页面切换/u)).toHaveTextContent(/退出 App 后恢复关闭/u);
-  expect(screen.queryByText(/仅适用于本次会话的普通公开聊天/u)).toBeNull();
+  expect(screen.getByText(/使用 AI、记忆卡片和双人空间需要登录/u)).toBeTruthy();
+  expect(screen.getByText(/记忆卡片会随账号同步/u)).toBeTruthy();
+  expect(screen.getByText(/你允许查看的相关记忆/u)).toHaveTextContent(/共同报告中点「聊一聊」/u);
+  expect(screen.queryByText(/日记|手记|帮我批准|回顾/u)).toBeNull();
 });
 
 test("offers avatar selection, restore-default, and cancel through a native alert", () => {

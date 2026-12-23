@@ -34,10 +34,13 @@ test("root layout mounts one runtime composition provider shared by journey and 
   expect(layout).toContain("JourneyRuntimeProvider");
   expect(layout).toContain("<JourneyRuntimeProvider");
   expect(journeyLayout).not.toContain("<JourneyRuntimeProvider");
-  expect(journeyLayout).toContain("JourneyLongTermNav");
+  for (const name of ["_layout.tsx", "../explore/_layout.tsx", "../(tabs)/_layout.tsx", "../_layout.tsx"]) {
+    const source = routeSource(name);
+    expect(source).toContain("<Stack");
+    expect(source).not.toMatch(/LongTermNav|LongTermBottomNav|LongTermTabBar|<Tabs\b/u);
+  }
   expect(journeyLayout).toContain("JourneyNavigationLockProvider");
   expect(journeyLayout).toContain("gestureEnabled: shouldEnableJourneyNativeBackGesture(pathname, locked)");
-  expect(journeyLayout).toContain("<JourneyLongTermNav disabled={locked}");
   expect(routeSource("overnight.tsx")).toContain("useJourneyNavigationLock");
 });
 

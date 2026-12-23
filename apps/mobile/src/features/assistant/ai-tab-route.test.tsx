@@ -1,223 +1,149 @@
 import { fireEvent, render, screen } from "@testing-library/react-native";
-import { Profiler } from "react";
-import { AssistantHistoryProvider } from "./AssistantHistoryProvider";
-import { AssistantComposerInput } from "./AssistantComposerInput";
 import AiTabRoute from "../../../app/(tabs)/ai";
-import { stageReportHandoff, takeReportHandoff } from "../rooms/application/report-handoff";
-import { GROWTH_REVIEW_STARTER, growthReviewStarter, stageGrowthReviewEntry, takeGrowthReviewEntry } from "./growth-review-entry";
-import { JOURNAL_ASSISTANT_STARTER, stageJournalAssistantEntry, takeJournalAssistantEntry } from "./journal-assistant-entry";
 
-let mockAccountId: string | undefined = "synthetic-account-a";
-let mockAdultStatus = "authorized";
-let mockJourneyId: string | undefined;
+const mockReplace = jest.fn();
+const mockBack = jest.fn();
+const mockPush = jest.fn();
+const mockOpenAI = jest.fn();
+const mockDiscussReport = jest.fn();
 let mockFocused = true;
-const report = "合成测试报告：A 与伙伴约定暂停";
-const accountTransitions = [
-  ["A → signed-out → B", [undefined, "synthetic-account-b"]],
-  ["A → B", ["synthetic-account-b"]],
-  ["A → signed-out → A", [undefined, "synthetic-account-a"]],
-] as const;
+let mockHistory = true;
+let mockAdultStatus = "authorized";
+let mockStatus = "signedIn";
+let mockAccount: string | undefined;
+let mockReady = true;
+let mockSync = "saved";
+let mockAge = true;
+let mockError = false;
 
 jest.mock("expo-router", () => ({
-  useLocalSearchParams: () => ({ journeyId: mockJourneyId }),
-  useRouter: () => ({ push: jest.fn() }),
-  useFocusEffect: (callback: () => void | (() => void)) => {
+  useRouter: () => ({ replace: mockReplace, push: mockPush, back: mockBack, canGoBack: () => mockHistory }),
+  useFocusEffect: (callback: () => void) => {
     const React = jest.requireActual<typeof import("react")>("react");
     const focused = mockFocused;
-    React.useEffect(() => focused ? callback() : undefined, [callback, focused]);
+    React.useEffect(() => { if (focused) callback(); }, [callback, focused]);
   },
 }));
 jest.mock("../auth/runtime/AuthProvider", () => ({
-  useOptionalAuth: () => ({ accountId: mockAccountId }),
+  useOptionalAuth: () => ({ status: mockStatus, accountId: mockAccount }),
 }));
 jest.mock("../journey/runtime/JourneyRuntimeProvider", () => ({
   useAdultDeclaration: () => ({ status: mockAdultStatus }),
-  useOptionalJourneyRuntime: () => null,
+}));
+jest.mock("../account/runtime/AccountPreferencesProvider", () => ({
+  useOptionalAccountPreferences: () => ({
+    ready: mockReady, syncStatus: mockSync, preferences: { ageConfirmed: mockAge }, error: mockError,
+  }),
+}));
+jest.mock("../cave-bridge", () => ({
+  useCaveActions: () => ({ openAI: mockOpenAI, discussReport: mockDiscussReport }),
 }));
 
 beforeEach(() => {
-  mockAccountId = "synthetic-account-a";
+  jest.clearAllMocks();
+  mockFocused = mockHistory = mockReady = true;
+  mockAge = true;
+  mockError = false;
+  mockSync = "saved";
   mockAdultStatus = "authorized";
-  mockJourneyId = undefined;
-  mockFocused = true;
-  process.env.EXPO_PUBLIC_ASSISTANT_MODE = "mock";
-  takeReportHandoff("ai", undefined);
-  takeGrowthReviewEntry(undefined);
-});
-afterEach(() => {
-  delete process.env.EXPO_PUBLIC_ASSISTANT_MODE;
-  takeReportHandoff("ai", undefined);
+  mockStatus = "signedIn";
+  mockAccount = "demo";
 });
 
-function stageReport(text = report) {
-  stageReportHandoff("ai", "synthetic-account-a", "synthetic-room", text);
-}
-
-function mountRoute() {
-  const view: { current?: ReturnType<typeof render> } = {};
-  const committedDrafts: string[] = [];
-  // Profiler runs during commit, before focus/passive effects can clear a leaked draft.
-  const route = () => <Profiler id="ai-route" onRender={() => {
-    if (view.current) committedDrafts.push(view.current.UNSAFE_getByType(AssistantComposerInput).props.initialValue as string);
-  }}><AiTabRoute /></Profiler>;
-  view.current = render(route());
-  return { committedDrafts, rerender: () => view.current!.rerender(route()) };
-}
-
-function expectEmptyDraft(committedDrafts: string[]) {
-  expect(composerDraft()).toBe("");
-  expect(screen.getByRole("button", { name: "发送消息" })).toBeDisabled();
-  expect(committedDrafts.length).toBeGreaterThan(0);
-  expect(committedDrafts.every(value => value === "")).toBe(true);
-}
-
-test.each(accountTransitions)("consumed reports are cleared at every account boundary: %s", (_name, accounts) => {
-  delete process.env.EXPO_PUBLIC_ASSISTANT_MODE;
-  stageReport();
-  const route = mountRoute();
-  expect(composerDraft()).toBe(report);
-  // Pending context access must disappear along with the old account draft.
-  fireEvent.press(screen.getByRole("switch", { name: "帮我批准" }));
-  expect(screen.getByText("允许在本次使用期间访问问题涉及的日记和旅程内容吗？")).toBeTruthy();
-  route.committedDrafts.length = 0;
-  for (const accountId of accounts) {
-    mockAccountId = accountId;
-    mockAdultStatus = accountId ? "authorized" : "public";
-    route.rerender();
-    expectEmptyDraft(route.committedDrafts);
-    expect(screen.queryByText(report)).toBeNull();
-    expect(screen.queryByText("允许在本次使用期间访问问题涉及的日记和旅程内容吗？")).toBeNull();
-  }
+test.each(["signedIn", "signedOut"])("an undeclared %s visitor is sent to age confirmation before chat", status => {
+  mockStatus = status;
+  mockHistory = false;
+  mockAdultStatus = "public";
+  mockAge = false;
+  render(<AiTabRoute />);
+  expect(mockReplace).toHaveBeenCalledWith({ pathname: "/journey/adult-gate", params: { entry: "ai" } });
+  expect(mockOpenAI).not.toHaveBeenCalled();
 });
 
-test.each(accountTransitions)("account changes clear consumed reports while the tab is unfocused: %s", (_name, accounts) => {
-  stageReport();
-  const route = mountRoute();
-  expect(composerDraft()).toBe(report);
+test("a remote revocation wins over a cached age declaration during account synchronization", () => {
+  mockSync = "pending";
+  const view = render(<AiTabRoute />);
+  mockSync = "syncing";
+  view.rerender(<AiTabRoute />);
+  expect(screen.getByText("正在确认访问权限…")).toBeTruthy();
+  expect(mockBack).not.toHaveBeenCalled();
+  expect(mockPush).not.toHaveBeenCalled();
+  mockSync = "saved";
+  mockAge = false;
+  view.rerender(<AiTabRoute />);
+  expect(mockPush).toHaveBeenCalledWith({ pathname: "/journey/adult-gate", params: { entry: "ai" } });
+  expect(mockOpenAI).not.toHaveBeenCalled();
+});
+
+test("the panel waits for the current owner's restored declaration without asking again", () => {
+  mockAdultStatus = "public";
+  const view = render(<AiTabRoute />);
+  expect(mockPush).not.toHaveBeenCalled();
+  expect(mockOpenAI).not.toHaveBeenCalled();
+  mockAdultStatus = "authorized";
+  view.rerender(<AiTabRoute />);
+  expect(mockOpenAI).toHaveBeenCalledTimes(1);
+});
+
+test("a failed preference load can be dismissed without opening chat after recovery", () => {
+  mockReady = false;
+  mockError = true;
+  const view = render(<AiTabRoute />);
+  expect(screen.getByText("暂时无法确认访问权限")).toBeTruthy();
+  fireEvent.press(screen.getByRole("button", { name: "返回" }));
+  mockReady = true;
+  mockError = false;
+  view.rerender(<AiTabRoute />);
+  expect(mockBack).toHaveBeenCalledTimes(1);
+  expect(mockOpenAI).not.toHaveBeenCalled();
+});
+
+test("a guest resumes the panel through email login without leaving a second redirect in history", () => {
+  mockStatus = "signedOut";
+  mockAccount = undefined;
+  const view = render(<AiTabRoute />);
+  expect(mockBack).toHaveBeenCalledTimes(1);
+  expect(mockPush).toHaveBeenCalledWith({ pathname: "/auth/email", params: { returnTo: "/(tabs)/ai" } });
+  mockStatus = "signedIn";
+  mockAccount = "next-account";
+  view.rerender(<AiTabRoute />);
+  expect(mockOpenAI).not.toHaveBeenCalled();
+  expect(mockPush).toHaveBeenCalledTimes(1);
+});
+
+test("an unfocused, loading or changing account cannot open a panel", () => {
   mockFocused = false;
-  route.rerender();
-  route.committedDrafts.length = 0;
-  for (const accountId of accounts) {
-    mockAccountId = accountId;
-    mockAdultStatus = accountId ? "authorized" : "public";
-    route.rerender();
-    expectEmptyDraft(route.committedDrafts);
-  }
+  const view = render(<AiTabRoute />);
   mockFocused = true;
-  route.rerender();
-  expectEmptyDraft(route.committedDrafts);
+  mockStatus = "loading";
+  view.rerender(<AiTabRoute />);
+  mockStatus = "signedIn";
+  mockReady = false;
+  view.rerender(<AiTabRoute />);
+  expect(mockOpenAI).not.toHaveBeenCalled();
+  expect(mockReplace).not.toHaveBeenCalled();
+  fireEvent.press(screen.getByRole("button", { name: "返回" }));
+  mockReady = true;
+  view.rerender(<AiTabRoute />);
+  expect(mockBack).toHaveBeenCalledTimes(1);
+  expect(mockOpenAI).not.toHaveBeenCalled();
 });
 
-test("same-account focus preserves an edited report and consumes a new report once", () => {
-  stageReport();
-  const route = mountRoute();
-  expect(composerDraft()).toBe(report);
-  const edited = "合成编辑草稿：我想再讨论暂停安排";
-  fireEvent.changeText(screen.getByLabelText("聊天消息"), edited);
-  mockFocused = false;
-  route.rerender();
-  mockFocused = true;
-  route.rerender();
-  expect(composerDraft()).toBe(edited);
-  expect(screen.queryByText("允许在本次使用期间访问问题涉及的日记和旅程内容吗？")).toBeNull();
-  expect(takeReportHandoff("ai", mockAccountId)).toBeNull();
-
-  mockFocused = false;
-  route.rerender();
-  const nextReport = "合成测试报告：A 的新约定";
-  stageReport(nextReport);
-  mockFocused = true;
-  route.rerender();
-  expect(composerDraft()).toBe(nextReport);
-  expect(takeReportHandoff("ai", mockAccountId)).toBeNull();
+test.each(["signedIn", "offline"])("a confirmed %s account opens only the floating panel once and restores the source", status => {
+  mockStatus = status;
+  const view = render(<AiTabRoute />);
+  view.rerender(<AiTabRoute />);
+  expect(mockOpenAI.mock.calls).toEqual([[]]);
+  expect(mockDiscussReport).not.toHaveBeenCalled();
+  expect(mockBack).toHaveBeenCalledTimes(1);
+  expect(mockReplace).not.toHaveBeenCalled();
+  expect(view.toJSON()).toBeNull();
 });
 
-test("another account cannot consume a staged report", () => {
-  stageReport();
-  mockAccountId = "synthetic-account-b";
-  const route = mountRoute();
-  expect(composerDraft()).toBe("");
-  route.committedDrafts.length = 0;
-  mockAccountId = "synthetic-account-a";
-  route.rerender();
-  expectEmptyDraft(route.committedDrafts);
-});
-
-function composerDraft() { return screen.UNSAFE_getByType(AssistantComposerInput).props.initialValue as string; }
-
-test("journal entry is applied once on focus and a second entry starts fresh", () => {
-  stageJournalAssistantEntry(mockAccountId!);
-  const route = mountRoute();
-  expect(composerDraft()).toBe(JOURNAL_ASSISTANT_STARTER);
-  expect(screen.getByRole("button", { name: "重新选择" })).toBeTruthy();
-  const edited = JOURNAL_ASSISTANT_STARTER + "今天有一件小事";
-  fireEvent.changeText(screen.getByLabelText("聊天消息"), edited);
-  mockFocused = false; route.rerender();
-  mockFocused = true; route.rerender();
-  expect(composerDraft()).toBe(edited);
-  mockFocused = false; route.rerender();
-  stageJournalAssistantEntry(mockAccountId!);
-  mockFocused = true; route.rerender();
-  expect(composerDraft()).toBe(JOURNAL_ASSISTANT_STARTER);
-  expect(takeJournalAssistantEntry(mockAccountId)).toBeNull();
-});
-
-test.each(accountTransitions)("journal entry is cleared at account boundary: %s", (_name, accounts) => {
-  stageJournalAssistantEntry(mockAccountId!);
-  const route = mountRoute();
-  expect(composerDraft()).toBe(JOURNAL_ASSISTANT_STARTER);
-  route.committedDrafts.length = 0;
-  for (const accountId of accounts) {
-    mockAccountId = accountId;
-    mockAdultStatus = accountId ? "authorized" : "public";
-    route.rerender();
-    expectEmptyDraft(route.committedDrafts);
-    expect(screen.queryByRole("button", { name: "重新选择" })).toBeNull();
-  }
-});
-
-test("an applied journal entry cannot replay when another journey remounts the chat", () => {
-  stageJournalAssistantEntry(mockAccountId!);
-  const tree = () => <AssistantHistoryProvider><AiTabRoute /></AssistantHistoryProvider>;
-  const view = render(tree());
-  expect(composerDraft()).toBe(JOURNAL_ASSISTANT_STARTER);
-  const edited = JOURNAL_ASSISTANT_STARTER + "我已经补充了自己的描述";
-  fireEvent.changeText(screen.getByLabelText("聊天消息"), edited);
-  mockJourneyId = "body-knowledge";
-  view.rerender(tree());
-  expect(composerDraft()).toBe(edited);
-});
-
-test("growth entry is consumed once and preserves an edited range on later focus", () => {
-  stageGrowthReviewEntry(mockAccountId!);
-  const route = mountRoute();
-  expect(composerDraft()).toBe(GROWTH_REVIEW_STARTER);
-  expect(takeGrowthReviewEntry(mockAccountId)).toBeNull();
-  const edited = "查看我最近一周的旅程、手记和AI记录，回顾成长。";
-  fireEvent.changeText(screen.getByLabelText("聊天消息"), edited);
-  mockFocused = false; route.rerender();
-  mockFocused = true; route.rerender();
-  expect(composerDraft()).toBe(edited);
-  expect(screen.queryByRole("button", { name: "允许" })).toBeNull();
-});
-
-test.each(accountTransitions)("growth entry and consent do not survive an account boundary: %s", (_name, accounts) => {
-  stageGrowthReviewEntry(mockAccountId!);
-  const route = mountRoute();
-  expect(composerDraft()).toBe(GROWTH_REVIEW_STARTER);
-  route.committedDrafts.length = 0;
-  for (const accountId of accounts) {
-    mockAccountId = accountId; mockAdultStatus = accountId ? "authorized" : "public";
-    route.rerender();
-    expectEmptyDraft(route.committedDrafts);
-    expect(screen.queryByText("成长回顾 · 可修改问题中的时间范围")).toBeNull();
-  }
-});
-
-test.each(["week", "month", "halfYear", "all"] as const)("selected %s range is visible in the AI composer before any send", range => {
-  stageGrowthReviewEntry(mockAccountId!, range);
-  mountRoute();
-  expect(composerDraft()).toBe(growthReviewStarter(range));
-  expect(screen.queryByRole("button", { name: "允许" })).toBeNull();
-  expect(takeGrowthReviewEntry(mockAccountId)).toBeNull();
+test("a direct link opens a clean panel on the home page", () => {
+  mockHistory = false;
+  render(<AiTabRoute />);
+  expect(mockOpenAI.mock.calls).toEqual([[]]);
+  expect(mockReplace).toHaveBeenCalledWith("/(tabs)");
+  expect(mockBack).not.toHaveBeenCalled();
 });

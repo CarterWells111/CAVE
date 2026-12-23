@@ -19,7 +19,7 @@ beforeEach(() => {
   jest.clearAllMocks();
 });
 
-test("always opens the public tabs without reading private shell state", async () => {
+test("always opens the public journey stack without reading private shell state", async () => {
   render(<IndexRoute />);
 
   expect(screen.getByText("正在打开内界 CAVE…")).toBeTruthy();
