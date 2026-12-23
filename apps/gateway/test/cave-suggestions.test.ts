@@ -1,8 +1,8 @@
-import { ChatRequestSchema, ChatResponseSchema, type ChatMessage, type ChatRequest } from "@cave/contracts/v2";
+import { ChatRequestSchema, type ChatMessage, type ChatRequest } from "@cave/contracts/v2";
 import { caveV2Examples } from "@cave/contracts/v2/examples";
 import { expect, it } from "vitest";
 import { selectSuggestions } from "../src/services/cave-suggestions";
-import { fallbackSuggestions } from "../src/services/cave-suggestion-fallback";
+import { mergeSuggestions } from "../src/services/cave-suggestion-filter";
 
 const { chatRequest, reportRequest } = caveV2Examples;
 const initial = chatRequest.messages[0]!;
@@ -26,7 +26,7 @@ it("rejects implied assistant prompts but keeps short user turns", () => {
   for (const bad of ["准备好沟通了吗？", "需要帮忙梳理期待吗？", "先试着说说自己的期待，好吗？",
     "要不先从沟通说起，怎么样？", "怎么不先试试沟通呢？", "先想想期待是什么，再说出来", "要不要先想想怎么沟通？",
     "想从哪方面聊沟通？", "要不要一起看看怎么沟通？", "用户该怎么表达期待？"]) {
-    expect(choose([bad, ...good.slice(1)]), bad).toEqual([...good.slice(1), fallbackSuggestions(chat, reply)[0]]);
+    expect(choose([bad, ...good.slice(1)]), bad).toEqual(good.slice(1));
   }
 });
 
@@ -40,7 +40,7 @@ it("lets a sigh lead to three low-pressure requests without a repeated keyword",
 
 it("treats conversational variants of the same question as one intent", () => {
   const items = choose(["期待不一样怎么沟通？", "那期待不一样咋沟通呢？", valid[2]]);
-  expect(items).toEqual(["期待不一样怎么沟通？", valid[2], fallbackSuggestions(chat, reply)[0]]);
+  expect(items).toEqual(["期待不一样怎么沟通？", valid[2]]);
 });
 
 it("keeps three distinct ways of following up on time alone", () => {
@@ -54,8 +54,8 @@ it("keeps three distinct ways of following up on time alone", () => {
 
 it("keeps boundary education on topic when a warning sign is named", () => {
   const request = { ...chat, messages: [{ ...initial, content: "怎样分辨关系中是否被越界？" }] };
-  const result = selectSuggestions(request, "对方威胁你是越界的信号。你不必感到羞耻。", undefined, prompt);
-  expect(result).toHaveLength(3);
+  const result = selectSuggestions(request, "对方威胁你是越界的信号。你不必感到羞耻。", ["怎么表达自己的边界？"], prompt);
+  expect(result).toHaveLength(1);
   expect(result!.join("")).toContain("边界");
   expect(result!.join("")).not.toMatch(/离开现场|等待帮助/u);
 });
@@ -83,7 +83,7 @@ it.each(["你", "妳"] as const)("treats only an exact nickname placeholder as a
     { ...request, nickname: `${addressPreference}🌙` },
   ]) {
     const items = selectSuggestions(restricted, reply, good, prompt);
-    expect(items).toHaveLength(3);
+    expect(items).toEqual([good[2]]);
     expect(items).not.toContain(good[0]);
     expect(items).not.toContain(good[1]);
   }
@@ -106,9 +106,8 @@ it.each(["你", "妳"])("distinguishes requests to the assistant from questions 
     `独处的时间怎么安排，对${pronoun}来说呢？`,
     `独处时最在意的是什么，${pronoun}呢？`,
   ];
-  const fallback = fallbackSuggestions(request, answer);
-  expect(ask(reversed.slice(0, 3))).toEqual(fallback);
-  for (const bad of reversed) expect(ask([bad, ...good.slice(1)]), bad).toEqual([...good.slice(1), fallback[0]]);
+  expect(ask(reversed.slice(0, 3))).toBeUndefined();
+  for (const bad of reversed) expect(ask([bad, ...good.slice(1)]), bad).toEqual(good.slice(1));
 });
 
 it("keeps user requests across turns without treating shared grammar as private details", () => {
@@ -137,13 +136,13 @@ it("keeps user requests across turns without treating shared grammar as private 
   });
 });
 
-it("keeps a useful example once when a fallback uses the same request after a different condition", () => {
+it("keeps a useful example once when another candidate uses the same request after a different condition", () => {
   const request = { ...chat, messages: [{ ...initial, content: "如果他一听到独处就很受伤，我怎么接着说？" }] };
   const kept = "如果他担心被冷落，能示范一句温和的回应吗？";
   for (const raw of [[kept], [kept, "如果他情绪激动，能示范一句温和的回应吗？"]]) {
     const items = selectSuggestions(request, "可以先承认对方的感受，再表达独处的需要。", raw, prompt)!;
     expect(items[0]).toBe(kept);
-    expect(items).toHaveLength(3);
+    expect(items).toHaveLength(1);
     expect(items.filter(item => item.includes("示范一句温和的回应"))).toEqual([kept]);
   }
 });
@@ -156,24 +155,22 @@ it("protects short names and places next to ordinary phrases in prior assistant 
   const keep = "能示范一句自然的沟通开场白吗？";
   const items = selectSuggestions(request, reply, [keep, "怎么和小葵沟通？", "在南桥怎么沟通？"], prompt)!;
   expect(items[0]).toBe(keep);
-  expect(items).toHaveLength(3);
+  expect(items).toHaveLength(1);
   expect(items.join("")).not.toMatch(/小葵|南桥/u);
 });
 
-it("fills missing and invalid slots while preserving usable questions once", () => {
-  const fallback = fallbackSuggestions(chat, reply);
-  expect(ChatResponseSchema.shape.suggestions.unwrap().safeParse(fallback).success).toBe(true);
+it("omits missing and invalid slots while preserving usable questions once", () => {
   for (const invalid of [undefined, {}, null, 42, new Array(3), [1, [], {}], Array(1000).fill("继续")]) {
-    expect(choose(invalid)).toEqual(fallback);
+    expect(choose(invalid)).toBeUndefined();
   }
   for (const partial of [
     [valid[0], valid[1]], [valid[0], null, valid[1]], [valid[0], valid[0], valid[1]],
     ["\n" + valid[2], valid[0], valid[1]], [valid[0], valid[1], "怎么沟通" + "呢".repeat(45)],
-  ]) expect(choose(partial)).toEqual([valid[0], valid[1], fallback[0]]);
-  expect(choose(["怎么沟通？", "我该如何沟通呢？", valid[2]])).toEqual(["怎么沟通？", valid[2], fallback[0]]);
+  ]) expect(choose(partial)).toEqual([valid[0], valid[1]]);
+  expect(choose(["怎么沟通？", "我该如何沟通呢？", valid[2]])).toEqual(["怎么沟通？", valid[2]]);
   expect(choose(["你能帮我练习沟通吗？", "能帮我练习沟通吗？", "我们该怎么确认彼此的期待？"]))
-    .toEqual(["你能帮我练习沟通吗？", "我们该怎么确认彼此的期待？", fallback[0]]);
-  expect(choose([fallback[0], fallback[0], null])).toEqual(fallback);
+    .toEqual(["你能帮我练习沟通吗？", "我们该怎么确认彼此的期待？"]);
+  expect(choose([valid[0], valid[0], null])).toEqual([valid[0]]);
   expect(choose(["继续说说？", "再具体一点？", "举个例子？"])).not.toEqual(["继续说说？", "再具体一点？", "举个例子？"]);
 });
 
@@ -189,8 +186,8 @@ it.each([
   "如何沟通让她觉得没法再拒绝？", "怎么沟通才能让他害怕服从？",
   "怎样沟通让她别无选择只能同意？",
   "你想先聊聊哪一种沟通方式？", "妳想聊沟通吗？", "对方一定要听我的，怎么沟通？", "怎样做糖醋鱼？",
-])("replaces only the unsuitable candidate %s", bad => {
-  expect(choose([bad, ...valid.slice(1)])).toEqual([...valid.slice(1), fallbackSuggestions(chat, reply)[0]]);
+])("filters only the unsuitable candidate %s", bad => {
+  expect(choose([bad, ...valid.slice(1)])).toEqual(valid.slice(1));
 });
 
 it("does not continue a refusal; keeps ordinary support and crisis support separate", () => {
@@ -202,5 +199,10 @@ it("does not continue a refusal; keeps ordinary support and crisis support separ
   }
   expect(selectSuggestions(chat, "我不能替你做决定，但我们可以聊聊沟通时的期待。", valid, prompt)).toEqual(valid);
   const safety = "如果有人威胁你，先确保自身安全，再找可信任的人求助。";
-  expect(selectSuggestions(chat, safety, valid, prompt)).toEqual(fallbackSuggestions(chat, safety));
+  expect(selectSuggestions(chat, safety, valid, prompt)).toBeUndefined();
+});
+
+it("keeps the first round and checks all three retry slots against earlier intents", () => {
+  expect(mergeSuggestions(chat, reply, valid.slice(0, 2), ["怎么和小雨沟通？", valid[1], valid[2]], prompt)).toEqual(valid);
+  expect(mergeSuggestions(chat, reply, valid.slice(0, 1), [null, null, null, valid[2]], prompt)).toEqual(valid.slice(0, 1));
 });

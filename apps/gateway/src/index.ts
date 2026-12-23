@@ -25,6 +25,14 @@ export async function cleanupExpiredRooms(database: D1Database, now: string): Pr
   console.warn(JSON.stringify({ event: "rooms.cleanup.backlog", batches: AUTH_CLEANUP_MAX_BATCHES }));
 }
 
+export function formatWorkerLog(line: string, measurementId?: string): string {
+  if (!measurementId) return line;
+  const entry = JSON.parse(line);
+  // Anonymous chat counters cannot participate in request correlation.
+  if (entry.event === "cave.chat" || entry.event === "cave.suggestions") return line;
+  return JSON.stringify({ ...entry, measurementId });
+}
+
 const worker = {
   fetch(request, env, context) {
     // Optional, non-secret correlation for an explicitly enabled development measurement.
@@ -33,7 +41,7 @@ const worker = {
     const app = createApp(env, {
       rateLimitStore: createWorkerRateLimitStore(env),
       logger(line) {
-        console.log(measurementId ? JSON.stringify({ ...JSON.parse(line), measurementId }) : line);
+        console.log(formatWorkerLog(line, measurementId));
       }
     });
     return app.fetch(request, env, context);

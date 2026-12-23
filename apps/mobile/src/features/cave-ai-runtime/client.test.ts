@@ -157,7 +157,11 @@ test("discards only broken or unrequested additions, keeping a validated reply",
   await expect(fixture({ ...result, suggestions, proposal }).send(request, signal())).resolves.toEqual(result);
   await expect(fixture({ ...result, suggestions, proposal: { ...proposal, baseVersion: 2 } }).send(full, signal()))
     .resolves.toEqual({ ...result, suggestions });
-  await expect(fixture({ ...result, suggestions: ["异常"], proposal }).send(full, signal()))
+  for (const count of [1, 2]) {
+    const partial = { ...result, suggestions: suggestions.slice(0, count), proposal };
+    await expect(fixture(partial).send(full, signal())).resolves.toEqual(partial);
+  }
+  await expect(fixture({ ...result, suggestions: [""], proposal }).send(full, signal()))
     .resolves.toEqual({ ...result, proposal });
   await expect(fixture({ ...result, deliveryKind: "fallback" }).send(full, signal()))
     .rejects.toMatchObject({ code: "invalid-response" });

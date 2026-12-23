@@ -11,6 +11,12 @@ const input: AssistantRequest = { mode: "summarize", consent: true, records: [{ 
 const output = { status: "ok", message: "你记录了一次散步。", summary: "我和朋友散步了。", observations: [{ text: "我在这次散步中提到了朋友。", sourceRecordIds: ["a"] }] };
 const make = (value: unknown = output) => createAssistantService({ providerMode: "live", catalog: loadCatalog(), complete: async () => value });
 describe("private assistant", () => {
+  it("uses 你 in guide responses while preserving quoted words", async () => {
+    const response = await make({ ...output, message: "妳提到“您好”。", question: "您想聊什么？",
+      summary: "妳提到了散步。", observations: [{ text: "您提到了朋友。", sourceRecordIds: ["a"] }] })({ ...input, mode: "guide" });
+    expect(response).toMatchObject({ message: "你提到“您好”。", question: "你想聊什么？",
+      summary: "你提到了散步。", observations: [{ text: "你提到了朋友。", sourceRecordIds: ["a"] }] });
+  });
   it.each(["summarize", "review"] as const)("corrects %s summary and observations once while keeping only a short first-person completion message", async mode => {
     const first = { ...output, summary: "你和朋友散步了。", observations: [{ text: "你提到了朋友。", sourceRecordIds: ["a"] }] };
     const complete = vi.fn().mockResolvedValueOnce(first).mockResolvedValueOnce(output);

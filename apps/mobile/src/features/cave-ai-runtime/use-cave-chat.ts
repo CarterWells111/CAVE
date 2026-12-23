@@ -29,6 +29,7 @@ export type CaveChatOptions = CaveClientOptions & {
 type Snapshot = Pick<OverlayProps, "messages" | "draft" | "busy" | "error" | "remaining" | "greeting" | "suggestions"> & {
   retryable: boolean;
   history: readonly HistoryItem[];
+  openingReady: boolean;
   historyLoading: boolean;
   historyError: string | null;
 };
@@ -43,7 +44,7 @@ export type CaveChat = Snapshot & Omit<OverlayProps, "panel" | "onPanelChange" |
 type Pending = { text: string; report?: ReportContext; requestId: string; payloadKey?: string; suggested?: boolean };
 const EMPTY: Snapshot = {
   messages: [], draft: "", busy: false, error: null, retryable: false, remaining: null, greeting: null,
-  suggestions: [], history: [], historyLoading: false, historyError: null,
+  openingReady: false, suggestions: [], history: [], historyLoading: false, historyError: null,
 };
 const historyError = "本机对话记录暂时不可用，请稍后再试。";
 const restartWarning = "新会话尚未保存，重启后可能恢复旧对话。";
@@ -125,14 +126,14 @@ function createRuntime(
     listeners.forEach(listener => listener());
   }
 
-  function stopSession() {
+  function stopSession(openingReady = snapshot.openingReady) {
     clearTimeout(timer);
     sending?.abort();
     sending = null;
     session = retry = queued = null;
     suggestedDraft = null;
     safetyHint = null;
-    publish({ messages: [], suggestions: [], draft: "", busy: false, error: null });
+    publish({ openingReady, messages: [], suggestions: [], draft: "", busy: false, error: null });
   }
 
   // Both a blank marker and a subsequent session save replace the old pointer.
@@ -159,7 +160,8 @@ function createRuntime(
     const previousId = session?.id;
     opened = true;
     openQueued = false;
-    stopSession();
+    // An explicit reset rules out a pending restore, so local prompts are safe immediately.
+    stopSession(true);
     watchStart(store.startNew(previousId));
   }
 
@@ -275,15 +277,16 @@ function createRuntime(
     void store?.markOpened().catch(() => {
       if (epoch === generation) publish({ historyError });
     });
-    const { displayName, addressPreference } = options();
-    append("assistant", introduction(displayName?.trim().slice(0, 96), addressPreference));
+    const { displayName } = options();
+    append("assistant", introduction(displayName?.trim().slice(0, 96)));
   }
 
   async function perform(pending: Pending) {
     if (!session || sending) return;
     const operation = sending = new AbortController();
     const { text, report, requestId } = pending;
-    const { selectMemories, applyProposal, displayName, addressPreference = "妳" } = options();
+    const { selectMemories, applyProposal, displayName } = options();
+    const addressPreference = "你" as const;
     const nickname = displayName?.trim().slice(0, 96) || addressPreference;
     const base = {
       consent: true, contractVersion: "2", requestId, sessionId: session.id, includeSuggestions: true,
@@ -469,11 +472,11 @@ function createRuntime(
       const live = snapshot.history.find(row => row.id === session?.id);
       const history = live ? [live, ...loaded.history.filter(row => row.id !== live.id)] : loaded.history;
       checkExpiry();
-      publish({ history, historyLoading: false, messages: session?.messages ?? [] });
+      publish({ history, historyLoading: false, openingReady: true, messages: session?.messages ?? [] });
       flush();
     }).catch(() => {
       if (generation !== epoch) return;
-      publish({ historyError, historyLoading: false });
+      publish({ historyError, historyLoading: false, openingReady: true });
       flush();
     });
   }

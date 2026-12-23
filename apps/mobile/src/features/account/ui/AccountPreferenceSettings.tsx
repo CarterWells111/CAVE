@@ -2,10 +2,8 @@ import { useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { useTheme } from "../../../core/design/theme-provider";
 import { BottomSheet } from "../../../core/ui/bottom-sheet";
-import { SelectionField } from "../../../core/ui/selection-field";
 import { Button } from "../../../core/ui/Button";
 import { TextAction } from "../../../core/ui/text-action";
-import { DEFAULT_ADDRESS_PREFERENCE } from "../application/account-preferences-service";
 import { useOptionalAccountPreferences } from "../runtime/AccountPreferencesProvider";
 import { PreferenceSyncNotice } from "./PreferenceSyncNotice";
 
@@ -91,18 +89,6 @@ export function AccountPreferenceSettings({ onRevoke }: { onRevoke(): void }) {
           {adultValue} ▾
         </Text>
       </Pressable>
-      <SelectionField
-        label="界面称呼"
-        value={(preferences.ready && preferences.preferences.addressPreference) || DEFAULT_ADDRESS_PREFERENCE}
-        disabled={!preferences.ready || saving}
-        options={[
-          { value: "你", label: "你" },
-          { value: "妳", label: "妳" },
-        ]}
-        onChange={(value) => {
-          void change({ addressPreference: value });
-        }}
-      />
       {error && !adultOpen ? (
         <Text
           accessibilityRole="alert"

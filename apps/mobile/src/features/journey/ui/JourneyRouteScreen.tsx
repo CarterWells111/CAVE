@@ -1,3 +1,4 @@
+import { useReturnHome } from "../../shell/ui/use-return-home";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useFocusEffect, useRouter } from "expo-router";
 import { Alert, Text, type View } from "react-native";
@@ -37,6 +38,7 @@ export function JourneyRouteScreen({
 }) {
   const theme = useTheme();
   const router = useRouter();
+  const returnHome = useReturnHome();
   const runtime = useJourneyRuntime();
   const [optionsOpen, setOptionsOpen] = useState(false);
   const optionsReturnFocusRef = useRef<View>(null);
@@ -100,7 +102,7 @@ export function JourneyRouteScreen({
     if (navigationLocked || progressJumpInFlightRef.current) return;
     navigationActiveRef.current = false;
     navigationGenerationRef.current += 1;
-    router.replace("/(tabs)");
+    returnHome();
   };
   const restart = () => {
     if (progressJumpInFlightRef.current) return;

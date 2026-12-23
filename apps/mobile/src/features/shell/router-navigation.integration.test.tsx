@@ -58,6 +58,58 @@ beforeEach(() => {
   mockPrivateRead.mockReset();
 });
 
+test.each(["/(tabs)", "/(tabs)/journey"])("repeated exits retain the original map at %s", async initialUrl => {
+  mockAuthorized = true;
+  const result = open(initialUrl);
+  const map = await screen.findByTestId("journey-map");
+  const path = result.getPathname();
+  fireEvent(map, "layout", { nativeEvent: { layout: { width: 300, height: 1200, x: 0, y: 0 } } });
+  for (const action of ["退出旅程", "返回地图"]) {
+    fireEvent.press(screen.getByRole("button", { name: /打开旅程 02/u }));
+    await screen.findByText("1 / 3");
+    if (action === "返回地图") {
+      fireEvent.press(screen.getByRole("button", { name: "下一页" }));
+      fireEvent.press(screen.getByRole("button", { name: "下一页" }));
+    }
+    fireEvent.press(await screen.findByRole("button", { name: action }));
+    expect((await screen.findByTestId("journey-map")) === map).toBe(true);
+    expect(screen.getByTestId("journey-map-scenario-branch")).toHaveStyle({ flexDirection: "column" });
+    expect(result.getPathname()).toBe(path);
+    expect(router.canGoBack()).toBe(false);
+  }
+});
+
+test("nested practice and retired links return to the same map without stacking homes", async () => {
+  mockAuthorized = true;
+  open("/(tabs)");
+  const map = await screen.findByTestId("journey-map");
+  await act(async () => { router.push("/(tabs)/practice"); });
+  fireEvent.press(await screen.findByRole("button", { name: "返回" }));
+  expect((await screen.findByTestId("journey-map")) === map).toBe(true);
+  expect(router.canGoBack()).toBe(false);
+
+  for (const href of ["/journal", "/(tabs)/journal", "/(tabs)/journey"] as const) {
+    await act(async () => { router.push(href); });
+    expect((await screen.findByTestId("journey-map")) === map).toBe(true);
+    expect(router.canGoBack()).toBe(false);
+  }
+  expect(mockPrivateRead).not.toHaveBeenCalled();
+});
+
+test("exiting a sample keeps the profile history that preceded the first map", async () => {
+  mockAuthorized = true;
+  const result = open("/profile");
+  await act(async () => { router.push("/(tabs)/journal"); });
+  const map = await screen.findByTestId("journey-map");
+  fireEvent.press(screen.getByRole("button", { name: /打开旅程 02/u }));
+  fireEvent.press(await screen.findByRole("button", { name: "退出旅程" }));
+  expect((await screen.findByTestId("journey-map")) === map).toBe(true);
+  expect(router.canGoBack()).toBe(true);
+  await act(async () => { router.back(); });
+  expect(result.getPathname()).toBe("/profile");
+  expect(router.canGoBack()).toBe(false);
+});
+
 test("the guest can reach profile from the avatar and return without any tabs", async () => {
   mockAuthorized = true;
   const result = open("/(tabs)");

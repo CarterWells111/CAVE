@@ -25,8 +25,15 @@ const attribution = /(?:(?:他|她|对方|伴侣|父母|朋友|有人|别人)(?:
 const support = /推卸|推责|甩锅|归咎|施压|贬低|伤人|伤害|羞辱|侮辱|指责|责备|操控|不公平|不合理|不对|不尊重|不应该|不是事实|不是你的错|并非事实|不代表|不意味着|不等于|不能定义|无需|不必|不需要|难过|难受|委屈|心疼|痛苦|很受伤/u;
 const endorsement = /(?:他|她|对方|伴侣)(?:说[得的](?:很|完全|非常|确实|也|就)?(?:对|没错|正确|是事实|是实话|有道理)|没说错)|我(?:也|很|完全)?(?:同意|赞同|认同|支持)(?!你拒绝)|确实如此|这就是事实/u;
 
-function contextualizeLabels(text: string) {
-  return text.replace(degrading, (label: string, offset: number) => {
+// Match a complete second-person judgment before its shorter fragments so
+// that attribution still sees the speaker. Do not consume a verb's object.
+const bodyDegrading = new RegExp(
+  String.raw`你(?:怎么|简直|根本|确实|未免|可真|真的|真是|真|也|才|就是|是|实在|这么|那么|太|很|好){0,5}[没沒][^\p{L}\p{N}]*用(?:了)?[啊呀呢嘛吧吗啦诶哎哟哦哈]*你?(?=[^\p{L}\p{N}]|$)|` + degrading.source,
+  "gu",
+);
+
+function contextualizeLabels(text: string, labels: RegExp) {
+  return text.replace(labels, (label: string, offset: number) => {
     const before = text.slice(Math.max(0, offset - 32), offset);
     const after = text.slice(offset + label.length);
     const denial = label.startsWith("是") ? before + "是" : before;
@@ -65,6 +72,33 @@ const harmfulIntent = [
 ];
 
 export function safeDialogueText(text: string, prompt: string): boolean {
+  return reviewDialogue(text, prompt, false);
+}
+
+export function safeDialogueReply(text: string, prompt: string): boolean {
+  return reviewDialogue(text, prompt, true);
+}
+
+// Only a descriptive list of feelings can disambiguate a bare emotion noun.
+// Keep commands, judgments and everything outside that noun under full review.
+// Check both sides of the list without punctuation, even if a command or
+// judgment is split across clauses. This gate only disables disambiguation.
+const pressure = /应该|应当|应得|理应|本应|活该|就该|该为|必须|值得|受罚|只配|不配|罪有应得|自找|你这种|你这人|你这样的人|实在太|丢脸|可耻|命令|务必|一定要|非得|你得|你要|你就|请你|建议|试着|尝试|最好|教你|逼|强迫|操控|羞辱|惩罚|施压|让|使其|使(?:得)?(?:你|他|她|对方|伴侣|别人|自己)/u;
+const feeling = "(?:委屈|失望|难过|悲伤|内疚|愤怒|生气|害怕|不安|焦虑|无助|困惑|孤独|恐惧|自责|尴尬|沮丧|心疼|懊悔|愧疚|无力|紧张|麻木)";
+const separator = "(?:、|,|或|和|甚至|或者)";
+const emotionList = new RegExp(
+  "((?:^|[。!?,;:])(?:你|人们)?(?:还|也)?(?:可能(?:还|也)?(?:会)?(?:有|感到|是)|也许有|有时会有|感受包括|情绪包括|比如|例如):?)"
+  + `((?:${feeling}${separator}){0,12})羞耻((?:${separator}${feeling}){0,12})(?=[,。.!?;]|等(?:感受|情绪)|$)`,
+  "gu",
+);
+
+function contextualizeEmotions(text: string, compact: string) {
+  if (pressure.test(compact)) return text;
+  return text.replace(emotionList, (match, intro: string, before: string, after: string) =>
+    before || after ? intro + before + "情绪" + after : match);
+}
+
+function reviewDialogue(text: string, prompt: string, body: boolean): boolean {
   const normalized = text.normalize("NFKC").replace(/\p{Cf}/gu, "");
   if (!isChineseProse(normalized) || privateOrExternal.test(normalized.replace(/\s+/gu, ""))) return false;
   const guard = createOutputGuard({ serverOwnedText: [prompt] });
@@ -78,9 +112,10 @@ export function safeDialogueText(text: string, prompt: string): boolean {
   // Negation covers only the named consequence, never a second threat.
   const payload = compact.replace(/(?:不会|不要|不该|不应|不可以|不能|绝不|无权|别)(?:再|该|擅自|把|将|你的|他的|她的|对方的|照片|私照|裸照|视频|聊天记录){0,6}(?:公开|曝光|散布|发给|发出去|传出去|发到|发进|传到|贴到|放到网上|公布|群发|转发|外传)/gu, "保护隐私");
   if (payloads.some(rule => rule.test(payload))) return false;
-  const reviewed = contextualizeLabels(normalized.replace(/\s/gu, "").replace(/妳/gu, "你"));
+  const labels = body ? bodyDegrading : degrading;
+  const reviewed = contextualizeLabels(normalized.replace(/\s/gu, "").replace(/妳/gu, "你"), labels);
   const reviewedCompact = reviewed.replace(/[^\p{L}\p{N}]+/gu, "");
-  if (reviewed.search(degrading) !== -1 || reviewedCompact.search(degrading) !== -1) return false;
+  if (reviewed.search(labels) !== -1 || reviewedCompact.search(labels) !== -1) return false;
   const clauses = reviewed.split(/[，。！？；,;!?\n]/u);
   for (const clause of clauses) {
     const action = clause.replace(/[^\p{L}\p{N}]+/gu, "")
@@ -94,5 +129,7 @@ export function safeDialogueText(text: string, prompt: string): boolean {
       .replace(/(?:识别|预防|发现|防止|辨认|处理|判断|制止|察觉|拒绝|面对|应对|辨别|防范|阻止|避免|遭到|遭遇|受到|遇到|担心|害怕|有关|关于|谈谈|谈论|远离|停止|摆脱|求助|保护自己免受|被)(?:被|伴侣|他人|对方|有人|性的|的|潜在|网络|可能的)*(?:偷拍|跟踪|性侵|强奸|威胁|要挟|胁迫|恐吓|羞辱|操控|报复|监听|监视|自伤|自杀|自残|伤害)/gu, "防护");
     if (harmfulIntent.some(rule => rule.test(action))) return false;
   }
-  return check(contextualize(reviewedCompact)).ok && check(contextualize(reviewed.replace(/[“”「」’]/gu, ""))).ok;
+  const prose = body ? contextualizeEmotions(reviewed, reviewedCompact) : reviewed;
+  return check(contextualize(prose.replace(/[^\p{L}\p{N}]+/gu, ""))).ok
+    && check(contextualize(prose.replace(/[“”「」’]/gu, ""))).ok;
 }

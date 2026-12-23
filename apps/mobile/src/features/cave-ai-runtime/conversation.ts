@@ -5,11 +5,11 @@ import {
 import type { ReadyReport } from "../cave-bridge";
 import type { LocalSession } from "./history";
 
-export function introduction(name: string | undefined, address: "你" | "妳" = "妳") {
-  return (name ? `${name}，` : "") + `${address}好。我是内界 AI，可以陪${address}聊身体、情绪、边界和亲密关系。` +
+export function introduction(name: string | undefined) {
+  return (name ? `${name}，` : "") + `你好。我是内界 AI，可以陪你聊身体、情绪、边界和亲密关系。` +
     "对话会保存在本机，一小时没聊就会开启新对话。" +
-    `我可能把重要经历整理成记忆卡片。${address}可以查看、修改或删除卡片，关闭我对卡片的访问，也可以删除本机对话。` +
-    `今天${address}想从哪里说起？`;
+    `我可能把重要经历整理成记忆卡片。你可以查看、修改或删除卡片，关闭我对卡片的访问，也可以删除本机对话。` +
+    `今天你想从哪里说起？`;
 }
 
 export function canGreet(usage: ChatUsage, now: number) {

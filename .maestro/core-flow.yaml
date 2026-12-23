@@ -21,6 +21,7 @@ tags:
 - extendedWaitUntil:
     visible: "内界声明"
     timeout: 20000
+- assertVisible: "写给你"
 - assertNotVisible: "这样称呼我"
 - assertNotVisible: "跳到声明"
 - assertNotVisible: "选择一段旅程"

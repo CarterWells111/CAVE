@@ -3,17 +3,19 @@ import { useState } from "react";
 import { AccessibilityInfo, Text, View } from "react-native";
 
 import { useTheme } from "../../../../core/design/theme-provider";
+import { useEffectiveAddressPreference } from "../../../account/runtime/AccountPreferencesProvider";
 import type { AddressPreference } from "../../domain/types";
 import { JourneyAction } from "../components/JourneyAction";
 import { FirstVisitBrand, heading } from "./first-visit";
 
 const retryLabel = "保存失败，点此重试";
 
-export function PrefaceStatement({ address, actionLabel, onConfirm }: {
+export function PrefaceStatement({ address: legacyAddress, actionLabel, onConfirm }: {
   address: Exclude<AddressPreference, null>;
   actionLabel: string;
   onConfirm(): void | Promise<void>;
 }) {
+  const address = useEffectiveAddressPreference(legacyAddress);
   const { color, space, typography } = useTheme();
   const body = { ...typography.body, color: color.text };
   const [failed, setFailed] = useState(false);

@@ -1,7 +1,8 @@
-import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, within } from "@testing-library/react-native";
 import { Alert, FlatList, TextInput } from "react-native";
 
 import type { OverlayProps } from "../cave-bridge";
+import { CaveLogo } from "./CaveLauncher";
 import { CaveChat } from "./CaveChat";
 
 const prompts = ["一", "二", "三"].map(n => n + "我想再想一想".repeat(7) + "，可以吗？");
@@ -17,11 +18,12 @@ function model(): OverlayProps {
 
 afterEach(() => { jest.restoreAllMocks(); });
 
-test("each long suggestion wraps in its own full-width touch target and remains editable", () => {
+test.each([1, 2, 3])("%i long suggestions wrap in editable full-width touch targets", count => {
   const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
-  const props = model();
+  const props = { ...model(), suggestions: prompts.slice(0, count) };
   const view = render(<CaveChat {...props} />);
-  for (const text of prompts) {
+  for (const text of prompts.slice(count)) expect(screen.queryByText(text)).toBeNull();
+  for (const text of props.suggestions) {
     const button = screen.getByRole("button", { name: text });
     expect(button).toHaveStyle({ alignSelf: "stretch", minHeight: 44 });
     expect(screen.getByText(text).props.numberOfLines).toBeUndefined();
@@ -113,6 +115,29 @@ test("loading, errors and exhaustion hide stale prompts and the next turn replac
   for (const text of next) expect(screen.getByRole("button", { name: text })).toBeVisible();
 });
 
+test("the local opening ignores old suggestions and only fills editable drafts", () => {
+  const props = { ...model(), messages: [] };
+  const view = render(<CaveChat {...props} openingReady={false} />);
+  expect(screen.queryByTestId("cave-opening")).toBeNull();
+  view.rerender(<CaveChat {...props} openingReady />);
+  const opening = within(screen.getByTestId("cave-opening"));
+  expect(opening.getByText("内界 AI")).toBeVisible();
+  expect(screen.UNSAFE_getByType(CaveLogo)).toBeTruthy();
+  for (const text of prompts) expect(screen.queryByText(text)).toBeNull();
+  const choices = opening.getAllByRole("button");
+  expect(choices).toHaveLength(3);
+  for (const button of choices) {
+    const text = button.props.accessibilityLabel;
+    expect(text).toMatch(/^我/);
+    fireEvent.press(button);
+    expect(props.onDraftChange).toHaveBeenLastCalledWith(text, "suggestion");
+  }
+  expect(props.onSend).not.toHaveBeenCalled();
+  view.rerender(<CaveChat {...model()} suggestions={[]} />);
+  expect(screen.queryByTestId("cave-opening")).toBeNull();
+  expect(screen.queryByTestId("cave-suggestions")).toBeNull();
+});
+
 test("a small viewport keeps the reply visible and a new conversation resets only the list", () => {
   const scroll = jest.spyOn(FlatList.prototype, "scrollToOffset").mockImplementation(() => {});
   try {
@@ -133,14 +158,14 @@ test("a small viewport keeps the reply visible and a new conversation resets onl
     fireEvent(original, "contentSizeChange", 320, 740);
     expect(scroll).not.toHaveBeenCalled();
 
-    view.rerender(<CaveChat {...props} conversationRevision={1} messages={[]} suggestions={[]} />);
+    view.rerender(<CaveChat {...props} conversationRevision={1} openingReady messages={[]} suggestions={[]} />);
     const current = screen.getByLabelText("当前对话");
     expect(current).not.toBe(original);
     expect(screen.getByLabelText("发给内界 AI 的消息")).toBe(input);
     expect(screen.queryByTestId("cave-suggestions")).toBeNull();
     expect(screen.queryByText("可以慢慢来。")).toBeNull();
     fireEvent(current, "layout", layout(150));
-    fireEvent(current, "contentSizeChange", 320, 50);
+    fireEvent(current, "contentSizeChange", 320, 300);
     expect(scroll).toHaveBeenLastCalledWith({ animated: false, offset: 0 });
     expect(props.onPanelChange).not.toHaveBeenCalled();
   } finally {

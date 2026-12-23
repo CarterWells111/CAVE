@@ -1,3 +1,4 @@
+import { useReturnHome } from "../../src/features/shell/ui/use-return-home";
 import { useRouter } from "expo-router";
 
 import { useJourneyRuntime } from "../../src/features/journey/runtime/JourneyRuntimeProvider";
@@ -6,6 +7,7 @@ import { FinalPreparationPage } from "../../src/features/journey/ui/pages/FinalP
 
 export default function FinalPreparationRoute() {
   const router = useRouter();
+  const returnHome = useReturnHome();
   const runtime = useJourneyRuntime();
   return (
     <JourneyRouteScreen pageId="final-preparation">
@@ -14,7 +16,7 @@ export default function FinalPreparationRoute() {
           draft={snapshot}
           onDone={async () => {
             await runAndRefresh(() => controller.completeInitialJourney());
-            router.replace("/(tabs)");
+            returnHome();
           }}
           onEdit={(sectionId, userText) => runAndRefresh(
             () => controller.editCommunicationCard(sectionId, userText)

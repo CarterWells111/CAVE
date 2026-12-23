@@ -55,6 +55,7 @@ jest.mock("../account/runtime/AccountProfileProvider", () => ({
 }));
 
 jest.mock("expo-router", () => ({
+  useNavigationContainerRef: () => ({ current: null }),
   useLocalSearchParams: () => ({}),
   Redirect: (props: { href: string }) => {
     mockRedirect(props);

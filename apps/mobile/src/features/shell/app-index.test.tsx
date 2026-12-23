@@ -8,6 +8,7 @@ const mockRouter = { replace: mockReplace };
 const mockShellState = { load: mockLoad };
 
 jest.mock("expo-router", () => ({
+  useNavigationContainerRef: () => ({ current: null }),
   useRouter: () => mockRouter
 }));
 

@@ -30,7 +30,7 @@ test("the root entry opens the public tabs without reading persisted shell state
     "utf8"
   );
 
-  expect(indexSource).toContain('router.replace("/(tabs)")');
+  expect(indexSource).toContain("useEffect(returnHome, [returnHome])");
   expect(indexSource).not.toContain("shellState.load()");
   expect(indexSource).not.toContain("resolveShellLaunchPath");
   expect(indexSource).not.toContain("<HealthScreen");

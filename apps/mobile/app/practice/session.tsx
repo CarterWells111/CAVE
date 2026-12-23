@@ -1,5 +1,6 @@
+import { HomeRedirect } from "../../src/features/shell/ui/use-return-home";
 import * as ExpoClipboard from "expo-clipboard";
-import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 
 import { useAdultDeclaration } from "../../src/features/journey/runtime/JourneyRuntimeProvider";
 import { Screen } from "../../src/core/ui/Screen";
@@ -20,7 +21,7 @@ export default function StandalonePracticeRoute() {
     scenario?: string | string[];
   }>();
   const adult = useAdultDeclaration();
-  if (adult.status !== "authorized") return <Redirect href="/(tabs)" />;
+  if (adult.status !== "authorized") return <HomeRedirect />;
   const catalog = loadJourneyContentCatalog();
   const scenario = parseStandalonePracticeScenario(routeScenario);
   const initialIntent = standaloneScenarioIntent(scenario);

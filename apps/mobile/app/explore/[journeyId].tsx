@@ -1,4 +1,5 @@
-import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import { useReturnHome } from "../../src/features/shell/ui/use-return-home";
+import { useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useState } from "react";
 
 import { ErrorState } from "../../src/core/ui/ErrorState";
@@ -9,13 +10,12 @@ import { SampleJourneyScreen } from "../../src/features/explore/ui/sample-journe
 import { useOptionalJourneyRuntime } from "../../src/features/journey/runtime/JourneyRuntimeProvider";
 
 export default function SampleJourneyRoute() {
-  const router = useRouter();
+  const exit = useReturnHome();
   const { journeyId } = useLocalSearchParams<{ journeyId?: string }>();
   const journey = getSampleJourney(journeyId);
   const runtime = useOptionalJourneyRuntime();
   const accountPreferences = useOptionalAccountPreferences();
   const [focused, setFocused] = useState(false);
-  const exit = useCallback(() => router.replace("/(tabs)/journey"), [router]);
   useFocusEffect(useCallback(() => {
     setFocused(true);
     return () => setFocused(false);

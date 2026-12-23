@@ -44,7 +44,7 @@ test("the topic prompt and example heading stay concise on a 320 point screen at
   const dimensions = jest.spyOn(Dimensions, "get").mockReturnValue({ width: 320, height: 568, fontScale: 1, scale: 2 });
   try {
     render(<PrefacePage actionLabel="我已了解" onConfirm={jest.fn()} />);
-    expect(screen.getByRole("header", { name: "从妳在意的事开始" })).toBeTruthy();
+    expect(screen.getByRole("header", { name: "从你在意的事开始" })).toBeTruthy();
     expect(screen.getByText("六段旅程，任选一个话题试试。")).toBeTruthy();
     expect(screen.getByText("亲密之后，听听自己")).toHaveProp("children", "亲密之后，听听自己");
     press("看看怎么聊");
@@ -54,11 +54,11 @@ test("the topic prompt and example heading stay concise on a 320 point screen at
   }
 });
 
-test.each(["妳", "你"] as const)("a narrow screen at 1.5× preserves %s and breaks only between phrases", address => {
+test.each(["妳", "你"] as const)("a narrow screen at 1.5× uses 你 for %s and breaks only between phrases", address => {
   const dimensions = jest.spyOn(Dimensions, "get").mockReturnValue({ width: 320, height: 568, fontScale: 1.5, scale: 2 });
   try {
     render(<PrefacePage legacyAddress={address} actionLabel="我已了解" onConfirm={jest.fn()} />);
-    expect(screen.getByRole("header", { name: `${address}在意什么？` })).toBeTruthy();
+    expect(screen.getByRole("header", { name: `你在意什么？` })).toBeTruthy();
     expect(screen.getByText("六段旅程，任选一个话题。")).toBeTruthy();
     expect(screen.getByText(/亲密之后，\s*听听自己/u)).toHaveProp("children", "亲密之后，\n听听自己");
     press("亲密之后，听听自己");
@@ -76,7 +76,7 @@ test("a display-only default topic works without any input, login or persistence
   const onSignIn = jest.fn();
   render(<PrefacePage actionLabel="我已了解" onConfirm={onConfirm} onSignIn={onSignIn} />);
   expect(screen.getByTestId("journey-preface")).toBeTruthy();
-  expect(screen.getByRole("header", { name: "从妳在意的事开始" })).toBeTruthy();
+  expect(screen.getByRole("header", { name: "从你在意的事开始" })).toBeTruthy();
   expect(screen.queryByText(/称呼|登录|开启旅程/u)).toBeNull();
   expect(screen.queryByRole("link")).toBeNull();
   expect(screen.getByRole("button", { name: "主动与接受拒绝", selected: true })).toBeTruthy();
@@ -98,25 +98,25 @@ test("a display-only default topic works without any input, login or persistence
   expect(onSignIn).not.toHaveBeenCalled();
 });
 
-test.each(["你", "妳"] as const)("respects %s and switches the question, reply and example memory together", address => {
+test.each(["你", "妳"] as const)("uses 你 for %s and switches the question, reply and example memory together", address => {
   const onConfirm = jest.fn();
   render(<PrefacePage legacyAddress={address} actionLabel="我已了解" onConfirm={onConfirm} />);
-  expect(screen.getByText(`从${address}在意的事开始`)).toBeTruthy();
+  expect(screen.getByText(`从你在意的事开始`)).toBeTruthy();
   press("认识身体");
   press("看看怎么聊");
   expect(screen.getByText(/我有点紧张/u)).toBeTruthy();
-  expect(screen.getByText(new RegExp(address + "现在想做什么", "u"))).toBeTruthy();
+  expect(screen.getByText(/你现在想做什么/u)).toBeTruthy();
   expect(screen.getByText("听懂身体的感受")).toBeTruthy();
   press("返回");
   expect(screen.getByRole("button", { name: "认识身体", selected: true })).toBeTruthy();
   press("亲密之后，听听自己");
   press("看看怎么聊");
   expect(screen.getByText(/我想一个人静一静/u)).toBeTruthy();
-  expect(screen.getByText(new RegExp(address + "可以告诉对方", "u"))).toBeTruthy();
+  expect(screen.getByText(/你可以告诉对方/u)).toBeTruthy();
   expect(screen.getByText("给自己一点独处时间")).toBeTruthy();
   expect(screen.queryByText("听懂身体的感受")).toBeNull();
   press("下一步");
-  expect(screen.getByText(`写给${address}`)).toBeTruthy();
+  expect(screen.getByText(`写给你`)).toBeTruthy();
   expect(onConfirm).not.toHaveBeenCalled();
 });
 

@@ -150,6 +150,7 @@ export function CaveHost({ children, blocked }: PropsWithChildren<{ blocked: boo
         onLauncherHeight={setLauncherHeight}
         {...navigation}
         messages={chat.messages}
+        openingReady={chat.openingReady}
         draft={chat.draft}
         onDraftChange={chat.onDraftChange}
         onSend={text => { if (owner && permitted.current === owner) chat.onSend(text); }}

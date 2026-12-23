@@ -19,6 +19,7 @@ const mockRouter = {
 };
 
 jest.mock("expo-router", () => ({
+  useNavigationContainerRef: () => ({ current: null }),
   Redirect: ({ href }: { href: string }) => {
     mockRouter.replace(href);
     return null;

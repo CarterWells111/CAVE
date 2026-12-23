@@ -38,13 +38,19 @@ describe("optional follow-up suggestions", () => {
       expect(ChatResponseSchema.safeParse({ ...response, status, suggestions }).success).toBe(false);
   });
 
+  it.each([1, 2, 3])("preserves %i requested suggestions in order", count => {
+    const request = { ...samples.chatRequest, includeSuggestions: true };
+    const response = { ...reply(request), suggestions: suggestions.slice(0, count) };
+    expect(ChatExchangeSchema.parse({ request, response }).response).toEqual(response);
+  });
+
   it("trims three distinct single-line Chinese prompts of 1–48 Unicode code points", () => {
     const response = samples.chatResponse;
     const limit = "字".repeat(47) + "𠮷";
     const valid = [" 好 ", limit, "　如何用 AI 练习 5 分钟？　"];
     expect(ChatResponseSchema.parse({ ...response, suggestions: valid }).suggestions)
       .toEqual(["好", limit, "如何用 AI 练习 5 分钟？"]);
-    for (const invalid of [null, "提问", [], suggestions.slice(1), [...suggestions, "再试试"], ["好", " 好 ", "聊聊"]])
+    for (const invalid of [null, "提问", [], [...suggestions, "再试试"], ["好", " 好 ", "聊聊"]])
       expect(ChatResponseSchema.safeParse({ ...response, suggestions: invalid }).success).toBe(false);
     for (const text of [
       1, "", "　 ", "hello", "？！", limit + "字", "\n你好", "你好\r", "你\n好", "你\u2028好", "你\u2029好",

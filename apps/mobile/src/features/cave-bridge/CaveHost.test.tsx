@@ -165,7 +165,7 @@ test("only the explicit report button analyzes a ready report, without a draft o
   expect(screen.queryByText(/希望我怎么称呼你/)).toBeNull();
   mockProfileLoading = false;
   root.rerender(<CaveHost blocked={false}><Report /></CaveHost>);
-  expect(await screen.findByText(/小禾，妳好/)).toBeTruthy();
+  expect(await screen.findByText(/小禾，你好/)).toBeTruthy();
   expect(requests).toHaveLength(0);
   fireEvent.press(screen.getByLabelText("收起"));
   fireEvent.press(screen.getByText("聊一聊"));
@@ -173,7 +173,7 @@ test("only the explicit report button analyzes a ready report, without a draft o
   expect(requests[0]).toMatchObject({ kind: "report", memories: [], messages: [],
     reportContext: examples.reportRequest.kind === "report" && examples.reportRequest.reportContext });
   expect(requests[0]?.extractMemory).not.toBe(true);
-  expect(requests[0]).toMatchObject({ includeSuggestions: true, nickname: "小禾", addressPreference: "妳" });
+  expect(requests[0]).toMatchObject({ includeSuggestions: true, nickname: "小禾", addressPreference: "你" });
   expect(await screen.findByText("你希望怎样安排回家的时间？")).toBeTruthy();
   mockAccount = "00000000-0000-4000-8000-000000000009";
   root.rerender(<CaveHost blocked={false}><Report /></CaveHost>);
@@ -196,13 +196,14 @@ test("a reply offers three editable next steps and a new chat keeps the quota an
   fireEvent.press(screen.getByLabelText("发送"));
   await screen.findByText(choices[0]!);
   for (const choice of choices) expect(screen.getByText(choice)).toBeVisible();
-  expect(requests[0]).toMatchObject({ kind: "chat", includeSuggestions: true, nickname: "妳", addressPreference: "妳" });
+  expect(requests[0]).toMatchObject({ kind: "chat", includeSuggestions: true, nickname: "你", addressPreference: "你" });
   expect(screen.getByText(/98%/)).toBeVisible();
   fireEvent.press(screen.getByText(choices[1]!));
   expect(input()).toHaveProp("value", choices[1]);
   fireEvent.changeText(input(), "");
   fireEvent.press(screen.getByLabelText("开启新会话"));
-  await waitFor(() => expect(screen.queryByText("你希望怎样安排回家的时间？")).toBeNull());
+  expect(screen.getByTestId("cave-opening")).toBeVisible();
+  expect(screen.queryByText("你希望怎样安排回家的时间？")).toBeNull();
   for (const choice of choices) expect(screen.queryByText(choice)).toBeNull();
   expect(screen.getByText(/98%/)).toBeVisible();
   expect(input()).toHaveProp("value", "");
@@ -212,10 +213,14 @@ test("a reply offers three editable next steps and a new chat keeps the quota an
   expect(archived?.turns.at(-1)?.response.message).toBe("你希望怎样安排回家的时间？");
   expect(JSON.stringify(archived)).not.toContain(choices[1]);
 
-  const next = "明天发言很紧张，睡前怎么放松？";
-  fireEvent.changeText(input(), next);
+  const next = "我想梳理一下最近的情绪";
+  fireEvent.press(screen.getByRole("button", { name: next }));
+  expect(input()).toHaveProp("value", next);
+  expect(requests).toHaveLength(1);
   fireEvent.press(screen.getByLabelText("发送"));
   await waitFor(() => expect(requests).toHaveLength(2));
+  expect(screen.queryByTestId("cave-opening")).toBeNull();
+  expect(requests[1]?.extractMemory).toBe(false);
   expect(requests[1]?.sessionId).not.toBe(requests[0]?.sessionId);
   expect(requests[1]?.messages).toEqual([expect.objectContaining({ role: "user", content: next })]);
 });

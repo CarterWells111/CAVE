@@ -1,13 +1,11 @@
-import { useRouter } from "expo-router";
+import { useReturnHome } from "../src/features/shell/ui/use-return-home";
 import { useEffect } from "react";
 import { StartupScreen } from "../src/core/ui/StartupScreen";
 
 export default function IndexRoute() {
-  const router = useRouter();
+  const returnHome = useReturnHome();
 
-  useEffect(() => {
-    router.replace("/(tabs)");
-  }, [router]);
+  useEffect(returnHome, [returnHome]);
 
   return <StartupScreen />;
 }

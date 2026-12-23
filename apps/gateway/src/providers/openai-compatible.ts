@@ -275,6 +275,11 @@ export class OpenAICompatibleProvider implements ModelProvider, JsonRepairer {
     return this.#complete([{ role: "system", content: systemPrompt }, { role: "user", content: data }], signal, 2500);
   }
 
+  // This optional pass is itself a retry. Never retry it at the transport layer.
+  async generateSuggestions(systemPrompt: string, data: string, signal: AbortSignal): Promise<unknown> {
+    return this.#complete([{ role: "system", content: systemPrompt }, { role: "user", content: data }], signal, 512, true, false, 1);
+  }
+
   async generateRoomReport(systemPrompt: string, data: string, signal: AbortSignal): Promise<unknown> {
     return this.#complete([{ role: "system", content: systemPrompt }, { role: "user", content: data }], signal, 2000, true, true);
   }
@@ -284,7 +289,8 @@ export class OpenAICompatibleProvider implements ModelProvider, JsonRepairer {
     externalSignal: AbortSignal,
     maxTokens?: number,
     parseJson = true,
-    roomReportMode = false
+    roomReportMode = false,
+    attempts: 1 | 2 = 2
   ): Promise<unknown> {
     assertNotAborted(externalSignal);
     const controller = new AbortController();
@@ -298,7 +304,7 @@ export class OpenAICompatibleProvider implements ModelProvider, JsonRepairer {
     }, this.#timeoutMs);
 
     try {
-      for (let attempt = 0; attempt < 2; attempt += 1) {
+      for (let attempt = 0; attempt < attempts; attempt += 1) {
         const attemptStartedAt = Date.now();
         try {
         const response = await this.#fetch(`${this.#baseUrl}/chat/completions`, {
@@ -324,7 +330,7 @@ export class OpenAICompatibleProvider implements ModelProvider, JsonRepairer {
         if (!response.ok) {
           const wait = retryAfterMilliseconds(response);
           await cancelResponseBody(response);
-          if (attempt === 0 && RETRYABLE_STATUS(response.status)) {
+          if (attempt + 1 < attempts && RETRYABLE_STATUS(response.status)) {
             if (wait > 0) await this.#interruptibleSleep(wait, controller.signal);
             continue;
           }
@@ -372,7 +378,7 @@ export class OpenAICompatibleProvider implements ModelProvider, JsonRepairer {
             status: "network_error",
             latencyMs: Date.now() - attemptStartedAt
           });
-          if (attempt === 0) continue;
+          if (attempt + 1 < attempts) continue;
           throw new ProviderError("unavailable");
         }
       }

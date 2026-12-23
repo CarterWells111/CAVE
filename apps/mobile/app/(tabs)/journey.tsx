@@ -1,3 +1,4 @@
+import { useUniqueHome } from "../../src/features/shell/ui/use-return-home";
 import { useRouter } from "expo-router";
 
 import { Screen } from "../../src/core/ui/Screen";
@@ -6,6 +7,7 @@ import { HomeAvatar, HomeScreen } from "../../src/features/shell/ui/HomeScreen";
 import { OnboardingGate } from "../../src/features/shell/ui/OnboardingGate";
 
 export default function HomeRoute() {
+  useUniqueHome();
   return <OnboardingGate><JourneyMap /></OnboardingGate>;
 }
 

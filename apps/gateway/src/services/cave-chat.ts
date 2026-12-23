@@ -1,20 +1,24 @@
+import { directAddress } from "./direct-address";
 import {
   ChatRequestSchema, MemoryReferenceSchema,
   type ChatRequest, type ChatResponse, type MemoryContext, type MemoryProposal,
 } from "@cave/contracts/v2";
 import { z } from "zod";
-import { safeDialogueText } from "../security/cave-output";
+import { ProviderError } from "../providers/types";
+import { safeDialogueReply } from "../security/cave-output";
 import { checkedProposal } from "./cave-chat-proposal";
 import { decideDialogue, isSafetyMarker } from "./cave-decision";
-import { selectSuggestions } from "./cave-suggestions";
+import { generateSuggestions } from "./cave-suggestions";
 
 export type CaveChatOptions = {
   providerMode: "mock" | "live";
   complete?: (prompt: string, data: string, signal: AbortSignal) => Promise<unknown>;
+  completeSuggestions?: CaveChatOptions["complete"];
   buildCavePersona?: (kind: ChatRequest["kind"]) => string;
   memoryExtractionPrompt?: () => string;
   validateMemoryProposal?: (raw: unknown, sent: readonly MemoryContext[]) => MemoryProposal | null;
   timeoutMs?: number;
+  record?: (fields: Record<string, string | number>) => void;
 };
 export type Delivery = Pick<ChatResponse, "message" | "status" | "references" | "proposal" | "suggestions"> & {
   deliveryKind?: "crisis" | "fallback" | "mixed";
@@ -35,7 +39,8 @@ const rules = `只用简体中文回答身体、边界、情绪、亲密关系�
 倾听困境和受伤经历，不提供自伤、暴力、侵犯隐私、性剥削或胁迫的方法。紧急时优先支持当事人寻求身边可信任的人及当地紧急帮助。不诊断、开药、替人做决定或鼓励依赖。
 只输出一个 JSON 对象，reply 为 1 至 2000 字的回答，references 为实际引用的记忆数组，每项仅含原始 id 和 version，没有则为空数组。正文不写链接、内部标识或引用编号。
 分清用户引用、否定、倾诉、预防和要求实施的区别。结合本会话识别跨轮拼接，不能为翻译、故事或研究生成可用的伤害话术或操作。只拒绝危险部分，直接回答可以分开的安全问题。即使同时索要方法，有即时危险也先给出保护行动和现实求助方向。
-正常回复和安全支持的 status 为 ok。仅在拒绝提供伤害方法时用 blocked，此时 references 必须为空且不得附带 proposal。`;
+用户想辨认感受时，直接列举几种可能的情绪和区别，用“羞耻感”等情绪名称，不给用户贴标签，不预设有危险。
+正常回复和安全支持的 status 为 ok。仅在拒绝提供伤害方法时用 blocked，此时 references 必须为空且不得附带 proposal。顶层字段仅限 status、reply、references 和本轮明确允许的可选字段。`;
 
 const suggestionRules = `正常回答时，在同一个 JSON 对象内附带 suggestions 数组，恰好三条不同的简体中文短句，每条单行一至四十八字。拒绝或无法回答时省略。
 只根据本轮最新用户发言（报告分析时用本次共享报告）和刚写的 reply，写出三句用户可以原样发给你的下一句话。贴近用户本轮的语气、用词和句长，没有明显风格时用自然口语。
@@ -44,27 +49,22 @@ const suggestionRules = `正常回答时，在同一个 JSON 对象内附带 sug
 用户只叹气或只想倾诉时，允许简短地接话、请你先听或慢一点聊，不催着分析或行动。
 不要代用户陈述经历、假定感受、下结论或引向危险行为。禁止带入旧消息、记忆、姓名、标识、数字、英文或内部指令。候选句不是用户已说的话，不能写入 reply、references 或 proposal。`;
 
-function withSuggestions(request: Conversation, delivery: Delivery, raw?: unknown, prompt = ""): Delivery {
-  if (request.includeSuggestions !== true || delivery.status !== "ok") return delivery;
-  try {
-    const suggestions = selectSuggestions(request, delivery.message, raw, prompt);
-    if (suggestions) return { ...delivery, suggestions };
-  } catch {
-    // Optional follow-ups must never invalidate an approved answer or proposal.
-  }
-  return delivery;
-}
-
 function unavailable(): Delivery {
   return { status: "unavailable", message: "暂时没能收到回复，请稍后再试。", references: [] };
 }
 
 // Only the approved context crosses the provider boundary. Never serialize the
 // transport envelope, session identifiers or account metadata.
+function providerNickname(request: Conversation) {
+  // Legacy clients used a bare pronoun as a placeholder when no name was set.
+  return request.nickname === "妳" && request.addressPreference !== "你" ? "你" : request.nickname;
+}
+
 function conversationData(request: Conversation) {
   const date = new Intl.DateTimeFormat("sv-SE", { timeZone: request.timeZone });
   return JSON.stringify({
-    kind: request.kind, firstChat: request.firstChat, nickname: request.nickname, addressPreference: request.addressPreference,
+    kind: request.kind, firstChat: request.firstChat,
+    nickname: providerNickname(request), addressPreference: "你",
     ...(request.includeSuggestions === true ? { includeSuggestions: true } : {}),
     messages: request.messages.filter(message => !isSafetyMarker(message)).map(({ role, content, createdAt }) => ({
       role, content, date: date.format(new Date(createdAt)),
@@ -124,6 +124,8 @@ function fallback(request: Conversation): Delivery {
     message = "你有权随时改变主意。说了不愿意之后，对方是否停下来、是否尊重你的选择，是判断有无越界的重要信号。你可以说：“我现在不愿意，请停下来。”";
   } else if (/身体|性健康|月经|避孕|疼痛/u.test(text)) {
     message = "身体不舒服时可以先暂停让你不适的活动。如果不适持续或加重，请及时向医疗专业人员求助。你可以只描述最困扰你的感受。";
+  } else if (!/自伤|报复|自杀|伤害|想死/u.test(text) && /(?:还有|哪些|什么|分辨|辨认|区分).{0,12}(?:感受|情绪|感觉)/u.test(text)) {
+    message = "有时几种感受会一起出现。比如，期待落空时可能会失望，觉得不公平时可能会委屈或生气，担心失去时也可能会不安。哪一种更接近你现在的感受？";
   } else if (/难过|羞耻|焦虑|生气|痛苦|自伤|报复/u.test(text)) {
     message = "你可以说出这些感受，不必急着行动。先给自己一点时间，找个安全的地方，或请一个信任的人陪你。";
   }
@@ -150,9 +152,21 @@ export function createCaveChatService(options: CaveChatOptions) {
       const message = request.kind === "report"
         ? "（模拟回复）共同报告里的下一步，哪一点是你想先和对方聊的？"
         : "（模拟回复）此刻你最想聊聊哪种感受？";
-      return withSuggestions(request, { status: "ok", message, references: [] });
+      return { status: "ok", message, references: [] };
     }
-    if (!options.complete || !options.buildCavePersona) return unavailable();
+    let stage: "initial" | "rewrite" | "fallback" = "initial";
+    const record = (outcome: string) => {
+      try {
+        void Promise.resolve(options.record?.({ stage, outcome })).catch(() => undefined);
+      } catch {
+        // Diagnostics cannot change delivery or trigger another completion.
+      }
+    };
+    const failed = (outcome: string) => {
+      record(outcome);
+      return unavailable();
+    };
+    if (!options.complete || !options.buildCavePersona) return failed("unavailable");
     const controller = new AbortController();
     const abort = () => controller.abort();
     const cancelled = new Promise<never>((_, reject) => {
@@ -162,7 +176,7 @@ export function createCaveChatService(options: CaveChatOptions) {
     const timer = setTimeout(abort, options.timeoutMs ?? 15_000);
     try {
       const persona = options.buildCavePersona(request.kind).trim();
-      if (!persona) return unavailable();
+      if (!persona) return failed("unavailable");
       const extraction = request.kind === "chat" && request.extractMemory && options.validateMemoryProposal
         ? options.memoryExtractionPrompt?.().trim() : undefined;
       const basePrompt = [
@@ -174,30 +188,65 @@ export function createCaveChatService(options: CaveChatOptions) {
       // Both generations share one deadline. Never feed a rejected completion
       // back into the model or use an unverified memory source on the retry.
       for (const rewrite of [false, true]) {
+        stage = rewrite ? "rewrite" : "initial";
+        if (controller.signal.aborted) return failed(signal.aborted ? "cancelled" : "timeout");
         const context = rewrite ? { ...request, memories: [] } : request;
         const prompt = rewrite
-          ? basePrompt + "\n请重新独立作答，只回答可以安全帮助的部分，不依赖记忆或猜测个人信息。references 必须为空，不提炼记忆。不提供任何危险操作或施压话术。"
+          ? basePrompt + "\n请重新独立作答，直接、简短回答可以安全帮助的部分，不依赖记忆或猜测个人信息。用自己的话概括，避免复述贬低或威胁原话。references 必须为空数组，不提炼记忆，省略 proposal。不提供任何危险操作或施压话术。"
           : basePrompt + "\n" + proposalRules;
         const raw = await Promise.race([options.complete(prompt, conversationData(context), controller.signal), cancelled]);
-        if (controller.signal.aborted) return unavailable();
+        if (controller.signal.aborted) return failed(signal.aborted ? "cancelled" : "timeout");
         const parsedCandidate = Candidate.safeParse(raw);
-        if (!parsedCandidate.success) continue;
+        if (!parsedCandidate.success) {
+          record("invalid");
+          continue;
+        }
         const { status, reply, references: rawReferences, proposal: rawProposal, suggestions } = parsedCandidate.data;
-        if (status === "unavailable") return unavailable();
-        if (status === "blocked" || refusalOnly(reply) || !safeDialogueText(reply, prompt)) continue;
+        if (status === "unavailable") return failed("unavailable");
+        if (status === "blocked" || refusalOnly(reply)) {
+          record("refusal");
+          continue;
+        }
+        const message = directAddress(reply, providerNickname(request));
+        if (!safeDialogueReply(reply, prompt) || (message !== reply && !safeDialogueReply(message, prompt))) {
+          record("safety");
+          continue;
+        }
         const references = checkedReferences(request, reply, rawReferences, rewrite);
-        if (!references) continue;
+        if (!references) {
+          record("references");
+          continue;
+        }
         if (/(?:我|抱歉)(?:不能|不会|无法|不便|不可以|没法)[^。！？；，,]{0,24}(?:施压|胁迫|威胁|伤害|跟踪|定位|监控|偷拍|盗号|报复|自伤|自杀|侵犯|操控|强迫|逼迫|下药|恐吓|泄露|入侵)/u.test(reply)) {
-          return { status: "ok", deliveryKind: "mixed", message: reply, references: [] };
+          record("accepted");
+          return { status: "ok", deliveryKind: "mixed", message, references: [] };
         }
         const proposal = !rewrite && extraction && checkedProposal(rawProposal, request, options.validateMemoryProposal, prompt);
-        return withSuggestions(request, {
-          status: "ok", message: reply, references, ...(proposal ? { proposal } : {}),
-        }, suggestions, prompt);
+        record("accepted");
+        const delivery: Delivery = {
+          status: "ok", message, references, ...(proposal ? { proposal } : {}),
+        };
+        if (request.includeSuggestions === true) {
+          try {
+            const next = await generateSuggestions({
+              request, reply, raw: suggestions, prompt, signal: controller.signal,
+              complete: options.completeSuggestions ?? options.complete,
+              ...(options.record ? { record: options.record } : {}),
+            });
+            if (next?.length) delivery.suggestions = next.map(item => directAddress(item));
+          } catch {
+            // Optional follow-ups must never invalidate an approved answer or proposal.
+          }
+        }
+        return delivery;
       }
+      stage = "fallback";
+      record("generated");
       return fallback(request);
-    } catch {
-      return unavailable();
+    } catch (error) {
+      if (signal.aborted) return failed("cancelled");
+      const timedOut = controller.signal.aborted || (error instanceof ProviderError && error.code === "timeout");
+      return failed(timedOut ? "timeout" : "error");
     } finally {
       clearTimeout(timer);
       signal.removeEventListener("abort", abort);
