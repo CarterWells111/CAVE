@@ -1,10 +1,11 @@
 import { Ionicons } from "@expo/vector-icons";
-import { memo, type RefObject, useCallback, useRef, useState } from "react";
+import { memo, type RefObject, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { FlatList, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
 
 import { useTheme } from "../../core/design/theme-provider";
 import type { ChatLine, OverlayProps } from "../cave-bridge";
 import { CaveLogo } from "./CaveLauncher";
+import { CaveQuota } from "./CaveQuota";
 
 const Message = memo(function Message({ line, onOpenMemory }: {
   line: ChatLine;
@@ -55,8 +56,18 @@ const Feed = memo(function Feed({
 }: FeedProps) {
   const { color, typography } = useTheme();
   const list = useRef<FlatList<ChatLine>>(null);
+  const layout = useRef({ viewport: 0, content: 0, prompts: 0 });
+  const showSuggestions = !busy && !error && !exhausted && suggestions.length > 0;
+  // Keep the end of the reply in view even if three wrapped prompts fill the sheet.
+  // The rest of the prompts remain reachable in the same scrollable list.
+  const anchor = (content: number, viewport: number) => {
+    const overflow = showSuggestions ? Math.max(0, layout.current.prompts - viewport / 3) : 0;
+    return Math.max(0, content - viewport - overflow);
+  };
   const follow = () => {
-    if (following.current) list.current?.scrollToEnd({ animated: false });
+    const { content, viewport } = layout.current;
+    if (!following.current || !viewport || !content || (showSuggestions && !layout.current.prompts)) return;
+    list.current?.scrollToOffset({ offset: anchor(content, viewport), animated: false });
   };
   return (
     <FlatList
@@ -69,10 +80,16 @@ const Feed = memo(function Feed({
       data={messages}
       keyExtractor={line => line.id}
       renderItem={({ item }) => <Message line={item} onOpenMemory={onOpenMemory} />}
-      onLayout={follow}
-      onContentSizeChange={follow}
+      onLayout={event => {
+        layout.current.viewport = event.nativeEvent.layout.height;
+        follow();
+      }}
+      onContentSizeChange={(_, height) => {
+        layout.current.content = height;
+        follow();
+      }}
       onScroll={({ nativeEvent: { contentOffset, contentSize, layoutMeasurement } }) => {
-        following.current = contentSize.height - contentOffset.y - layoutMeasurement.height < 48;
+        following.current = anchor(contentSize.height, layoutMeasurement.height) - contentOffset.y < 48;
       }}
       ListFooterComponent={
         busy ? (
@@ -86,12 +103,20 @@ const Feed = memo(function Feed({
               </Pressable>
             )}
           </View>
-        ) : !exhausted && suggestions.length ? (
-          <View style={styles.suggestions}>
+        ) : showSuggestions ? (
+          <View
+            testID="cave-suggestions"
+            style={styles.suggestions}
+            onLayout={event => {
+              layout.current.prompts = event.nativeEvent.layout.height;
+              follow();
+            }}
+          >
             {suggestions.map(text => (
               <Pressable
                 key={text}
                 accessibilityRole="button"
+                accessibilityLabel={text}
                 accessibilityHint="填入输入框，可继续编辑"
                 onPress={() => onSuggest(text)}
                 style={({ pressed }) => [
@@ -110,9 +135,9 @@ const Feed = memo(function Feed({
 });
 
 export function CaveChat({
-  retryable = true,
+  retryable = true, conversationRevision = 0,
   messages, busy, error, onOpenMemory, suggestions, remaining, onRetry, draft, onDraftChange, onSend, onPanelChange, panel,
-}: OverlayProps) {
+}: OverlayProps & { conversationRevision?: number }) {
   const { color, typography } = useTheme();
   const { fontScale } = useWindowDimensions();
   const input = useRef<TextInput>(null);
@@ -127,6 +152,10 @@ export function CaveChat({
   }, [onDraftChange]);
   // Send and retry share the same window while the host updates its busy state.
   const lastSubmission = useRef(-Infinity);
+  useLayoutEffect(() => {
+    following.current = true;
+    lastSubmission.current = -Infinity;
+  }, [conversationRevision]);
   const beginSubmission = useCallback(() => {
     const now = performance.now();
     if (busy || exhausted || now - lastSubmission.current < 300) return false;
@@ -146,6 +175,7 @@ export function CaveChat({
       onLayout={({ nativeEvent: { layout } }) => setCompact(layout.height < 200 && layout.width >= 360)}
     >
       <Feed
+        key={conversationRevision}
         retryable={retryable}
         messages={messages} busy={busy} error={error} suggestions={suggestions}
         exhausted={exhausted} onOpenMemory={onOpenMemory} onSuggest={suggest} onRetry={retry} following={following}
@@ -180,9 +210,7 @@ export function CaveChat({
           </Pressable>
         </View>
         <View style={[styles.bottom, compact && styles.narrow]}>
-          <Text style={[typography.label, styles.quota, { color: color.textSecondary }]}>
-            {remaining === null ? "今日额度待确认" : `今日剩余 ${Math.max(0, remaining)} 次`}
-          </Text>
+          <CaveQuota remaining={remaining} />
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="收起"
@@ -205,15 +233,14 @@ const styles = StyleSheet.create({
   mark: { flexDirection: "row", alignItems: "center", gap: 4, marginBottom: 2 },
   action: { alignSelf: "flex-start", maxWidth: "100%", minHeight: 44, justifyContent: "center" },
   pressed: { opacity: 0.7 },
-  suggestions: { flexDirection: "row", gap: 8, flexWrap: "wrap" },
-  suggestion: { paddingHorizontal: 13, borderWidth: 1, borderRadius: 21, paddingVertical: 4 },
+  suggestions: { gap: 8 },
+  suggestion: { alignSelf: "stretch", paddingHorizontal: 13, borderWidth: 1, borderRadius: 21, paddingVertical: 8 },
   footer: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 8, paddingHorizontal: 12 },
-  compact: { flexDirection: "row", alignItems: "center", paddingVertical: 3 },
+  compact: { flexDirection: "row-reverse", alignItems: "center", paddingVertical: 3 },
   narrow: { maxWidth: "42%" },
   composer: { flexDirection: "row", alignItems: "flex-end", borderWidth: 1, borderRadius: 25, padding: 3, paddingLeft: 14, gap: 5 },
   input: { flex: 1, minWidth: 0, minHeight: 44, paddingVertical: 8, paddingHorizontal: 0 },
   send: { width: 44, height: 44, alignItems: "center", justifyContent: "center", borderRadius: 22 },
   bottom: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, paddingHorizontal: 5 },
-  quota: { flexShrink: 1 },
   fold: { minHeight: 44, minWidth: 44, flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 4, paddingHorizontal: 8 },
 });

@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react-native";
 
 import type { OverlayProps } from "../cave-bridge";
 import { CaveChat } from "./CaveChat";
+import { CaveQuota } from "./CaveQuota";
 
 function props(overrides: Partial<OverlayProps> = {}): OverlayProps {
   return {
@@ -14,6 +15,22 @@ function props(overrides: Partial<OverlayProps> = {}): OverlayProps {
 
 const input = () => screen.getByLabelText("发给内界 AI 的消息");
 const send = () => screen.getByLabelText("发送");
+
+test.each([
+  [-1, 0], [0, 0], [1, 2], [25, 50], [50, 100], [51, 100],
+])("quota renders %i remaining as a bounded percentage, including for screen readers", (remaining, percent) => {
+  render(<CaveQuota remaining={remaining} />);
+  const quota = screen.getByText(`今日剩余 ${percent}%`);
+  expect(quota).toBeVisible();
+  expect(quota).toHaveAccessibleName(`今日对话额度剩余百分之${percent}`);
+  expect(screen.queryByText(/次/)).toBeNull();
+});
+
+test.each([null, NaN])("unknown quota (%s) does not announce an invented percentage", remaining => {
+  render(<CaveQuota remaining={remaining} />);
+  expect(screen.getByText("今日额度待确认")).toHaveAccessibleName("今日对话额度待确认");
+  expect(screen.queryByText(/%|次/)).toBeNull();
+});
 
 test("focus expands the sheet without replacing the input or folding on blur", () => {
   const model = props();
@@ -46,7 +63,7 @@ test("suggestions edit the draft only, sending trims edges and ignores a rapid s
   fireEvent.press(send());
   expect(model.onSend).toHaveBeenCalledTimes(1);
   expect(model.onSend).toHaveBeenCalledWith("你好\n  从哪里开始？");
-  expect(screen.getByText("今日剩余 7 次")).toBeVisible();
+  expect(screen.getByText("今日剩余 14%")).toBeVisible();
   expect(model.onDraftChange).toHaveBeenCalledTimes(1);
 });
 
@@ -67,7 +84,7 @@ test("blank, pending and exhausted states prevent submissions and stale retries"
   expect(screen.queryByText("重试")).toBeNull();
   fireEvent.press(send());
   view.rerender(<CaveChat {...model} draft="你好" remaining={0} error="稍后再试" />);
-  expect(screen.getByText("今日剩余 0 次")).toBeVisible();
+  expect(screen.getByText("今日剩余 0%")).toBeVisible();
   expect(screen.queryByText("重试")).toBeNull();
   expect(send()).toBeDisabled();
   fireEvent.press(send());

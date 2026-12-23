@@ -1,12 +1,12 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { useState } from "react";
-import { DeviceEventEmitter, Keyboard, PanResponder } from "react-native";
+import { Alert, DeviceEventEmitter, Keyboard, PanResponder } from "react-native";
 
 import type { OverlayProps, PanelSize } from "../cave-bridge";
 import { CaveAiOverlay } from "./index";
 
-function mountPanel(initial: PanelSize = "half") {
-  const props = {
+function panelProps(initial: PanelSize = "half") {
+  return {
     panel: initial, onPanelChange: jest.fn(), greeting: null, onDismissGreeting: jest.fn(),
     messages: [{
       id: "a", role: "assistant", text: "你好",
@@ -15,6 +15,10 @@ function mountPanel(initial: PanelSize = "half") {
     draft: "暂存的草稿", onDraftChange: jest.fn(), onSend: jest.fn(), busy: false,
     error: null, remaining: 50, onRetry: jest.fn(), onOpenRooms: jest.fn(), onOpenMemory: jest.fn(),
   } satisfies OverlayProps;
+}
+
+function mountPanel(initial: PanelSize = "half") {
+  const props = panelProps(initial);
   function Host() {
     const [panel, setPanel] = useState(initial);
     return (
@@ -30,6 +34,68 @@ function mountPanel(initial: PanelSize = "half") {
 
 afterEach(() => {
   jest.restoreAllMocks();
+});
+
+it.each(["half", "full"] as const)("keeps icon-only shortcuts before the handle and new chat after it in %s", panel => {
+  const props = { ...panelProps(panel), draft: "", onNewConversation: jest.fn() };
+  const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+  render(<CaveAiOverlay {...props} />);
+  const handle = panel === "half" ? "展开全屏" : "返回半屏";
+  const labels = screen.getAllByRole("button").map(button => button.props.accessibilityLabel);
+  expect(labels.slice(labels.indexOf("双人空间"), labels.indexOf("开启新会话") + 1))
+    .toEqual(["双人空间", "记忆卡片", handle, "开启新会话"]);
+  for (const name of ["双人空间", "记忆卡片", "开启新会话"]) {
+    expect(screen.queryByText(name)).toBeNull();
+    expect(screen.getByRole("button", { name })).toHaveStyle({ minHeight: 44, minWidth: 44 });
+  }
+  const input = screen.getByLabelText("发给内界 AI 的消息");
+  fireEvent.press(screen.getByRole("button", { name: "开启新会话" }), { nativeEvent: {} });
+  expect(alert).not.toHaveBeenCalled();
+  expect(props.onNewConversation.mock.calls).toEqual([[]]);
+  expect(screen.getByLabelText("发给内界 AI 的消息")).toBe(input);
+  expect(props.onPanelChange).not.toHaveBeenCalled();
+  expect(props.onSend).not.toHaveBeenCalled();
+});
+
+it("keeps an unsent draft unless the user confirms starting a new chat", () => {
+  const props = { ...panelProps(), onNewConversation: jest.fn() };
+  const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+  const { rerender } = render(<CaveAiOverlay {...props} />);
+  const button = screen.getByRole("button", { name: "开启新会话" });
+  fireEvent.press(button);
+  expect(alert.mock.calls[0]?.[1]).toContain("草稿");
+  expect(alert.mock.calls[0]?.[2]?.[0]?.style).toBe("cancel");
+  act(() => { alert.mock.calls[0]?.[2]?.[0]?.onPress?.(); });
+  expect(screen.getByDisplayValue(props.draft)).toBeVisible();
+  expect(props.onNewConversation).not.toHaveBeenCalled();
+  fireEvent.press(button);
+  const latest = jest.fn();
+  rerender(<CaveAiOverlay {...props} onNewConversation={latest} />);
+  act(() => { alert.mock.calls[1]?.[2]?.find(item => item.style === "destructive")?.onPress?.(); });
+  expect(props.onNewConversation).not.toHaveBeenCalled();
+  expect(latest.mock.calls).toEqual([[]]);
+  expect(props.onDraftChange).not.toHaveBeenCalled();
+  expect(props.onPanelChange).not.toHaveBeenCalled();
+  expect(props.onSend).not.toHaveBeenCalled();
+});
+
+it("rejects stale draft confirmations, unavailable actions and busy conversations", () => {
+  const props = panelProps();
+  const onNewConversation = jest.fn();
+  const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+  const { rerender } = render(<CaveAiOverlay {...props} />);
+  const button = () => screen.getByRole("button", { name: "开启新会话" });
+  expect(button()).toBeDisabled();
+  rerender(<CaveAiOverlay {...props} onNewConversation={onNewConversation} />);
+  fireEvent.press(button());
+  expect(alert).toHaveBeenCalledTimes(1);
+  rerender(<CaveAiOverlay {...props} draft="另一条草稿" onNewConversation={onNewConversation} />);
+  act(() => { alert.mock.calls[0]?.[2]?.[1]?.onPress?.(); });
+  expect(onNewConversation).not.toHaveBeenCalled();
+  rerender(<CaveAiOverlay {...props} busy onNewConversation={onNewConversation} />);
+  expect(button()).toBeDisabled();
+  fireEvent.press(button());
+  expect(alert).toHaveBeenCalledTimes(1);
 });
 
 it("opens at 60%, expands on focus and preserves the same input when the keyboard hides", () => {

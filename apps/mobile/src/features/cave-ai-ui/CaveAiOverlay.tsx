@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
+  Alert,
   Animated,
   Keyboard,
   KeyboardAvoidingView,
@@ -26,12 +27,33 @@ export function CaveAiOverlay(props: OverlayProps) {
 }
 
 function OpenPanel(props: OverlayProps & { panel: "half" | "full" }) {
-  const { panel, onPanelChange, onOpenMemory } = props;
+  const { panel, onPanelChange, onOpenMemory, onNewConversation, busy, draft } = props;
   const { color, radius, space, size, border, motion } = useTheme();
-  const { width, height, fontScale } = useWindowDimensions();
+  const { height } = useWindowDimensions();
   const reducedMotion = useReducedMotion();
   const full = panel === "full";
-  const compact = width < 170 + 140 * fontScale;
+  const [conversationRevision, setConversationRevision] = useState(0);
+  const confirmation = useRef(0);
+  const newConversation = useRef(onNewConversation);
+  useLayoutEffect(() => { newConversation.current = onNewConversation; }, [onNewConversation]);
+  const canStart = !busy && !!onNewConversation;
+  // A native alert can outlive this panel or the draft it was opened for.
+  useLayoutEffect(() => () => { confirmation.current++; }, [canStart, draft]);
+  const requestConversation = () => {
+    if (!canStart) return;
+    const ticket = ++confirmation.current;
+    const start = () => {
+      if (confirmation.current !== ticket || !newConversation.current) return;
+      confirmation.current++;
+      newConversation.current();
+      setConversationRevision(value => value + 1);
+    };
+    if (!draft.trim()) return start();
+    Alert.alert("开启新会话？", "继续后，尚未发送的草稿将被清除。", [
+      { text: "取消", style: "cancel" },
+      { text: "放弃草稿并开启", style: "destructive", onPress: start },
+    ]);
+  };
   const target = full ? 100 : 60;
   const percent = useAnimatedValue(target);
   const panelHeight = useMemo(() => percent.interpolate({
@@ -122,7 +144,10 @@ function OpenPanel(props: OverlayProps & { panel: "half" | "full" }) {
               flexDirection: "row", alignItems: "center", justifyContent: "space-between",
               paddingHorizontal: space.sm, borderBottomWidth: border.width, borderBottomColor: color.borderSoft,
             }}>
-              <IconTextAction icon="people-outline" iconOnly={compact} label="双人空间" onPress={openRooms} />
+              <View style={{ flex: 1, flexDirection: "row", gap: space.xs }}>
+                <IconTextAction icon="people-outline" iconOnly label="双人空间" onPress={openRooms} />
+                <IconTextAction icon="layers-outline" iconOnly label="记忆卡片" onPress={() => openMemory()} />
+              </View>
               <View {...drag.panHandlers}>
                 <Pressable
                   accessibilityRole="button"
@@ -133,9 +158,17 @@ function OpenPanel(props: OverlayProps & { panel: "half" | "full" }) {
                   <View style={{ width: 43, height: 4, borderRadius: radius.pill, backgroundColor: color.textTertiary }} />
                 </Pressable>
               </View>
-              <IconTextAction icon="layers-outline" iconOnly={compact} label="记忆卡片" onPress={() => openMemory()} />
+              <View style={{ flex: 1, alignItems: "flex-end" }}>
+                <IconTextAction
+                  icon="create-outline" iconOnly label="开启新会话"
+                  disabled={!canStart} onPress={requestConversation}
+                />
+              </View>
             </View>
-            <CaveChat {...props} onPanelChange={change} onOpenRooms={openRooms} onOpenMemory={openMemory} />
+            <CaveChat
+              {...props} conversationRevision={conversationRevision}
+              onPanelChange={change} onOpenRooms={openRooms} onOpenMemory={openMemory}
+            />
           </SafeAreaView>
         </Animated.View>
       </KeyboardAvoidingView>
