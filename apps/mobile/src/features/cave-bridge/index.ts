@@ -16,6 +16,7 @@ export type OverlayProps = Readonly<{
   onDismissGreeting: () => void;
   onLauncherHeight?: (height: number) => void;
   messages: readonly ChatLine[];
+  openingReady?: boolean;
   suggestions: readonly string[];
   draft: string;
   onDraftChange: (value: string, source?: "suggestion") => void;

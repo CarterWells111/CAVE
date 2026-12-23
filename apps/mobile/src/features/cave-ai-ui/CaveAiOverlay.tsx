@@ -6,7 +6,6 @@ import {
   KeyboardAvoidingView,
   Modal,
   PanResponder,
-  Platform,
   Pressable,
   Text,
   useAnimatedValue,
@@ -41,6 +40,7 @@ function OpenPanel(props: OverlayProps & { panel: "half" | "full" }) {
   const { height } = useWindowDimensions();
   const reducedMotion = useReducedMotion();
   const full = panel === "full";
+  const [composerFocused, setComposerFocused] = useState(false);
   const [conversationRevision, setConversationRevision] = useState(0);
   const confirmation = useRef(0);
   const newConversation = useRef(onNewConversation);
@@ -125,9 +125,8 @@ function OpenPanel(props: OverlayProps & { panel: "half" | "full" }) {
       animationType={reducedMotion ? "none" : "fade"}
       onRequestClose={close}
     >
-      <KeyboardAvoidingView
+      <View
         accessibilityViewIsModal
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
         style={{ flex: 1, justifyContent: "flex-end", backgroundColor: color.scrim }}
       >
         {!full && (
@@ -186,13 +185,22 @@ function OpenPanel(props: OverlayProps & { panel: "half" | "full" }) {
                 </Pressable>
               </View>
             </View>
-            <CaveChat
-              {...props} conversationRevision={conversationRevision}
-              onPanelChange={change} onOpenRooms={openRooms} onOpenMemory={openMemory}
-            />
+            {/* Keyboard events from a departing screen must never resize the sheet. */}
+            <KeyboardAvoidingView
+              testID="cave-ai-keyboard"
+              enabled={full && composerFocused}
+              behavior="padding"
+              style={{ flex: 1 }}
+            >
+              <CaveChat
+                {...props} conversationRevision={conversationRevision}
+                onComposerFocusChange={setComposerFocused}
+                onPanelChange={change} onOpenRooms={openRooms} onOpenMemory={openMemory}
+              />
+            </KeyboardAvoidingView>
           </SafeAreaView>
         </Animated.View>
-      </KeyboardAvoidingView>
+      </View>
     </Modal>
   );
 }

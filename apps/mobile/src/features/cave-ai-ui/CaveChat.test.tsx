@@ -53,7 +53,10 @@ test("focus expands the sheet without replacing the input or folding on blur", (
 });
 
 test("suggestions edit the draft only, sending trims edges and ignores a rapid second press", () => {
-  const model = props({ suggestions: ["从哪里开始？"] });
+  const model = props({
+    messages: [{ id: "reply", role: "assistant", text: "我们可以一起梳理。" }],
+    suggestions: ["从哪里开始？"],
+  });
   const view = render(<CaveChat {...model} />);
   fireEvent.press(screen.getByText("从哪里开始？"));
   expect(model.onDraftChange).toHaveBeenCalledWith("从哪里开始？", "suggestion");

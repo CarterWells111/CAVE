@@ -367,7 +367,10 @@ test("a new conversation wins over a late startup restore and a queued report", 
   const { result } = renderHook(() => useCaveChat(options));
   await flush();
   expect(result.current.historyLoading).toBe(true);
+  expect(result.current.openingReady).toBe(false);
   await flush(() => { result.current.discussReport(ready); result.current.onNewConversation(); });
+  expect(result.current.historyLoading).toBe(true);
+  expect(result.current.openingReady).toBe(true);
   await flush(finish);
   expect(result.current.history).toHaveLength(1);
   expect(result.current.messages).toEqual([]);
