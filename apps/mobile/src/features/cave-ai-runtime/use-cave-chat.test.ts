@@ -110,31 +110,37 @@ test("new conversation keeps history and quota, drops drafts, report context and
   expect(next.result.current.messages).toEqual([]);
 });
 
-test("a read-only repository warns about restart and retries only the local new conversation", async () => {
-  const { options, fetch } = fixture();
+test.each([0, 49])("a read-only repository allows local retry with %i sends remaining", async remaining => {
+  const { options, fetch } = fixture(async () => ({ usage: usage({ used: 50 - remaining }) }));
   const repo = options.historyRepository!;
   const { result, unmount } = renderHook(() => useCaveChat(options));
   await flush(() => result.current.onSend("之前的聊天"));
-  fetch.mockRejectedValueOnce(new Error("offline"));
-  await flush(() => result.current.discussReport(ready));
-  expect(result.current.retryable).toBe(true);
+  expect(result.current.remaining).toBe(remaining);
+  if (remaining > 0) {
+    fetch.mockRejectedValueOnce(new Error("offline"));
+    await flush(() => result.current.discussReport(ready));
+    expect(result.current.retryable).toBe(true);
+  }
   const before = await repo.list(accountId);
   const write = jest.spyOn(repo, "save").mockRejectedValue(new Error("read-only"));
   const remove = jest.spyOn(repo, "delete").mockRejectedValue(new Error("read-only"));
   fetch.mockClear();
   await flush(result.current.onNewConversation);
   expect(await repo.list(accountId)).toEqual(before);
-  expect(result.current.error).toMatch(/新会话尚未保存.*重启.*旧.*再次开启新会话/u);
-  expect(result.current.retryable).toBe(true);
+  expect(result.current).toMatchObject({ retryable: true, localSaveRetry: true, remaining });
+  expect(result.current.error).toMatch(/新会话尚未保存.*重启.*旧.*重试.*不会重发消息/u);
+  expect(result.current.error).not.toContain("再次开启新会话");
   await flush(() => result.current.onDraftChange("新草稿"));
   await flush(result.current.onRetry);
   expect(remove).toHaveBeenCalledTimes(2);
   expect(result.current.error).toContain("重启");
+  expect(result.current).toMatchObject({ draft: "新草稿", retryable: true, localSaveRetry: true, remaining });
   expect(result.current.messages).toEqual([]);
   write.mockRestore();
   remove.mockRestore();
   await flush(result.current.onRetry);
-  expect(result.current).toMatchObject({ draft: "新草稿", error: null, historyError: null, retryable: false });
+  expect(result.current).toMatchObject({ draft: "新草稿", error: null, historyError: null, retryable: false, remaining });
+  expect(result.current.localSaveRetry).toBeFalsy();
   expect(fetch).not.toHaveBeenCalled();
   unmount();
   const next = renderHook(() => useCaveChat(options));
@@ -187,6 +193,7 @@ test("local retry and stale callbacks cannot resend a failed network request", a
   await flush(localRetry);
   expect(fetch).not.toHaveBeenCalled();
   expect(result.current.error).not.toContain("重启");
+  expect(result.current.localSaveRetry).toBeFalsy();
   expect(result.current.retryable).toBe(true);
   await flush(result.current.onRetry);
   expect(fetch).toHaveBeenCalledTimes(1);
