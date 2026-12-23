@@ -102,7 +102,11 @@ describe("Maestro release selectors", () => {
       expect(stage).toContain('visible: "选择一段旅程"');
       expect(stage).toContain('assertNotVisible: "内界手记"');
     }
-    expect(read("apps/mobile/src/features/shell/ui/RetiredRoute.tsx")).toContain('<Redirect href="/(tabs)"');
+    const shell = "apps/mobile/src/features/shell/ui";
+    expect(read(`${shell}/RetiredRoute.tsx`)).toContain('export { HomeRedirect as default } from "./use-return-home"');
+    const home = read(`${shell}/use-return-home.ts`);
+    expect(home).toContain("useFocusEffect(returnHome)");
+    expect(home).toContain('if (!ref.current || !restoreMap(ref.current)) router.replace("/(tabs)")');
   });
 
   it("keeps the five-page completion flow and practice handoff without bottom tabs", () => {
