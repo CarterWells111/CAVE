@@ -32,6 +32,7 @@ type Snapshot = Pick<OverlayProps, "messages" | "draft" | "busy" | "error" | "re
   historyError: string | null;
 };
 export type CaveChat = Snapshot & Omit<OverlayProps, "panel" | "onPanelChange" | "onOpenRooms" | "onOpenMemory"> & {
+  localSaveRetry?: boolean;
   onOpen(): void;
   onNewConversation(): void;
   discussReport(report: ReadyReport): void;
@@ -44,7 +45,7 @@ const EMPTY: Snapshot = {
   suggestions: [], history: [], historyLoading: false, historyError: null,
 };
 const historyError = "本机对话记录暂时不可用，请稍后再试。";
-const restartWarning = "新会话尚未保存，重启后可能恢复旧对话。请稍后再次开启新会话。";
+const restartWarning = "新会话尚未保存，重启后可能恢复旧对话。";
 const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 const iso = (now: number) => new Date(now).toISOString();
 
@@ -543,9 +544,8 @@ export function useCaveChat(options: CaveChatOptions): CaveChat {
   // when the user is responding to a storage warning.
   if (unsavedStart) return {
     ...snapshot, ...runtime.actions, historyError: snapshot.historyError ?? restartWarning,
-    error: (snapshot.error ? snapshot.error + "\n" : "") + restartWarning +
-      (snapshot.remaining === 0 ? "" : "下方重试仅保存本机记录，不会重发消息。"),
-    retryable: snapshot.remaining !== 0, onRetry: runtime.retrySave, suggestions: [],
+    error: (snapshot.error ? snapshot.error + "\n" : "") + restartWarning + "下方重试仅保存本机记录，不会重发消息。",
+    localSaveRetry: true, retryable: true, onRetry: runtime.retrySave, suggestions: [],
   };
   return { ...snapshot, ...runtime.actions };
 }
