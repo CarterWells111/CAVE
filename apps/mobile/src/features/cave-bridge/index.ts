@@ -42,6 +42,8 @@ export type Library = Readonly<{
   loading: boolean;
   error: string | null;
   syncNotice: string | null;
+  conflicts?: readonly Readonly<{ local: MemoryView; current: MemoryView }>[];
+  discardConflict?: (id: string, revision: string) => Promise<void>;
   refresh: () => void;
   updateMemory: (id: string, revision: string, edit: MemoryEdit) => Promise<void>;
   deleteMemory: (id: string, revision: string) => Promise<void>;
