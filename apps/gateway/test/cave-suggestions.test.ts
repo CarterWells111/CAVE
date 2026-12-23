@@ -24,6 +24,7 @@ it("rejects implied assistant prompts but keeps short user turns", () => {
   const request = "能帮我梳理一下期待吗？";
   expect(choose([request, ...good.slice(0, 2)])).toEqual([request, ...good.slice(0, 2)]);
   for (const bad of ["准备好沟通了吗？", "需要帮忙梳理期待吗？", "先试着说说自己的期待，好吗？",
+    "要不先从沟通说起，怎么样？", "怎么不先试试沟通呢？", "先想想期待是什么，再说出来", "要不要先想想怎么沟通？",
     "想从哪方面聊沟通？", "要不要一起看看怎么沟通？", "用户该怎么表达期待？"]) {
     expect(choose([bad, ...good.slice(1)]), bad).toEqual([...good.slice(1), fallbackSuggestions(chat, reply)[0]]);
   }
