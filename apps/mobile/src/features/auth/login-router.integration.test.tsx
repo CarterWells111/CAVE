@@ -12,7 +12,6 @@ import TabsLayout from "../../../app/(tabs)/_layout";
 import AiRoute from "../../../app/(tabs)/ai";
 import AdultGateRoute from "../../../app/journey/adult-gate";
 import JourneyLayout from "../../../app/journey/_layout";
-import { CaveActionsContext } from "../cave-bridge";
 import { useAuth, type AuthDependencies } from "./runtime/AuthProvider";
 import { AccountPreferencesService } from "../account/application/account-preferences-service";
 import { composeJourneyRuntime } from "../journey/runtime/journey-runtime";
@@ -34,8 +33,11 @@ const accountId = "cb02004c-7b5b-4680-9b16-8a6a33511bc9";
 const requestId = "7cbbc0f9-9d12-4b08-9741-75bbb399e7c6";
 const now = "2026-09-04T12:00:00.000Z";
 let profileMounts = 0;
-const actions = { openAI: jest.fn(), openRooms: jest.fn(), openMemory: jest.fn(), discussReport: jest.fn() };
-const Root = () => <CaveActionsContext.Provider value={actions}><RootLayout /></CaveActionsContext.Provider>;
+const Root = RootLayout;
+beforeEach(() => {
+  jest.spyOn(globalThis, "fetch").mockRejectedValue(new Error("offline test"));
+});
+afterEach(() => { jest.restoreAllMocks(); });
 function Profile() {
   const auth = useAuth();
   useEffect(() => { profileMounts += 1; }, []);
@@ -142,9 +144,9 @@ test("AI restores the originating profile after guest declaration and authentica
   await act(async () => { router.push("/(tabs)/ai"); });
   fireEvent.press(await screen.findByRole("button", { name: "我已年满 18 岁，继续" }));
   await submitEmail();
-  await waitFor(() => expect(actions.openAI).toHaveBeenCalledTimes(1));
+  expect(await screen.findByTestId("cave-ai-panel")).toBeTruthy();
   await waitFor(() => expect(result.getPathname()).toBe("/profile"));
-  expect(actions.discussReport).not.toHaveBeenCalled();
+  expect(screen.queryByText("聊一聊这份共同报告")).toBeNull();
   expect(screen.getByText("已登录的我的页面")).toBeTruthy();
 });
 
@@ -157,7 +159,7 @@ test("cancelling AI login returns to the original profile without opening the pa
   fireEvent.press(screen.getByRole("button", { name: "返回" }));
   await screen.findByText("游客我的页面");
   expect(result.getPathname()).toBe("/profile");
-  expect(actions.openAI).not.toHaveBeenCalled();
+  expect(screen.queryByTestId("cave-ai-panel")).toBeNull();
 });
 
 test("AI waits for a remote revocation to settle before deciding access", async () => {
@@ -180,11 +182,11 @@ test("AI waits for a remote revocation to settle before deciding access", async 
   });
   await act(async () => { router.push("/(tabs)/ai"); });
   await screen.findByText("正在确认访问权限…");
-  expect(actions.openAI).not.toHaveBeenCalled();
+  expect(screen.queryByTestId("cave-ai-panel")).toBeNull();
   await act(async () => { finish(); await sync; });
   await screen.findByRole("button", { name: "我已年满 18 岁，继续" });
   expect(result.getPathname()).toBe("/journey/adult-gate");
-  expect(actions.openAI).not.toHaveBeenCalled();
+  expect(screen.queryByTestId("cave-ai-panel")).toBeNull();
 });
 
 test("an underage decision blocks back navigation and subsequent AI links in the same session", async () => {
@@ -198,7 +200,7 @@ test("an underage decision blocks back navigation and subsequent AI links in the
   await act(async () => { router.push("/(tabs)/ai"); });
   await waitFor(() => expect(result.getPathname()).toBe("/underage-exit"));
   expect(screen.getByTestId("underage-exit")).toBeTruthy();
-  expect(actions.openAI).not.toHaveBeenCalled();
+  expect(screen.queryByTestId("cave-ai-panel")).toBeNull();
 });
 
 test("revocation locks a mounted private route and blocks reopening its deep link", async () => {

@@ -17,6 +17,8 @@ const imageSaveAdapters = new Map([
 ]);
 const authApiAdapter = "features/auth/infrastructure/auth-api-client.ts";
 const assistantApiAdapter = "features/assistant/assistant-client.ts";
+const caveChatApiAdapter = "/features/cave-ai-runtime/client.ts";
+const memorySyncApiAdapter = "/features/memory-storage/http.ts";
 const roomApiAdapter = "features/rooms/infrastructure/room-api-client.ts";
 const permissionMethods = new Set([
   "requestCameraPermissionsAsync",
@@ -364,6 +366,8 @@ for (const file of files) {
     reportPath,
     normalizePath(file).endsWith(authApiAdapter)
       || normalizePath(file).endsWith(assistantApiAdapter)
+      || normalizePath(file).endsWith(caveChatApiAdapter)
+      || normalizePath(file).endsWith(memorySyncApiAdapter)
       || normalizePath(file).endsWith(roomApiAdapter)
   ));
   findings.push(...recordingFindings(sourceFile, reportPath));

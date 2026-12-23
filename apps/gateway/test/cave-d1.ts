@@ -7,6 +7,7 @@ export function caveD1(db: DatabaseSync): D1Database {
       bind(...params: SQLInputValue[]) {
         return {
           first: async () => db.prepare(sql).get(...params) ?? null,
+          all: async () => ({ success: true, results: db.prepare(sql).all(...params), meta: { changes: 0 } }),
           run() {
             const statement = db.prepare(sql);
             if (statement.columns().length > 0) {

@@ -1,0 +1,138 @@
+import { randomUUID } from "expo-crypto";
+import { usePathname } from "expo-router";
+import { type PropsWithChildren, useLayoutEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { AppState } from "react-native";
+import { getGatewayUrl } from "../../config/gateway";
+import { DEFAULT_ACCOUNT_DISPLAY_NAME } from "../account/domain/account-profile";
+import { useOptionalAccountPreferences } from "../account/runtime/AccountPreferencesProvider";
+import { useAccountProfile } from "../account/runtime/AccountProfileProvider";
+import { useAuth } from "../auth/runtime/AuthProvider";
+import { useCaveChat } from "../cave-ai-runtime";
+import { CaveAiOverlay } from "../cave-ai-ui";
+import { useAdultDeclaration, useOptionalJourneyRuntime } from "../journey/runtime/JourneyRuntimeProvider";
+import { createMemoryStore, type MemoryStoreOptions } from "../memory-storage";
+import { CaveActionsContext, CaveLibraryContext, type Library } from "./index";
+import { createMemoryLibrary } from "./memory-library";
+import { useOverlayNavigation } from "./use-overlay-navigation";
+
+type Handle = ReturnType<typeof createMemoryLibrary>;
+const noSubscription = () => () => {};
+const noSnapshot = () => null;
+
+// Personalize locally without ever putting names or memory text on the public bubble.
+function greetingFor(path: string, memories: Library["memories"], fallback: string) {
+  if (path.startsWith("/explore/") || path.startsWith("/journey/")) {
+    return "刚才读到的内容里，有什么想聊聊的吗？";
+  }
+  const hour = new Date().getHours();
+  const hello = hour < 6 ? "还醒着呀。" : hour < 12 ? "早上好。" : hour < 18 ? "下午好。" : "晚上好。";
+  if (memories.some(item => item.aiEnabled)) return hello + "想接着聊，还是从今天的事说起？";
+  return hour < 6 ? fallback : hello + "今天想从哪件事聊起？";
+}
+
+function useAccountLibrary(options: MemoryStoreOptions | null) {
+  const [binding, setBinding] = useState<{ scope: MemoryStoreOptions; handle: Handle }>();
+  useLayoutEffect(() => {
+    if (!options) {
+      setBinding(undefined);
+      return;
+    }
+    const handle = createMemoryLibrary(options.accountId, createMemoryStore(options), randomUUID);
+    setBinding({ scope: options, handle });
+    handle.refresh();
+    const sub = AppState.addEventListener("change", state => {
+      if (state === "active") handle.refresh();
+    });
+    return () => {
+      sub.remove();
+      handle.dispose();
+    };
+  }, [options]);
+  const handle = options && options === binding?.scope ? binding.handle : null;
+  const snapshot = useSyncExternalStore(handle?.subscribe ?? noSubscription, handle?.read ?? noSnapshot, noSnapshot);
+  return { handle, snapshot };
+}
+
+// The router remains mounted across auth changes. Provider values are scoped
+// independently so a newly selected account never sees the preceding snapshot.
+export function CaveHost({ children, blocked }: PropsWithChildren<{ blocked: boolean }>) {
+  const { accountId, getAssistantAccessToken, status } = useAuth();
+  const adult = useAdultDeclaration();
+  const runtime = useOptionalJourneyRuntime();
+  const profile = useAccountProfile();
+  const path = usePathname();
+  const preferences = useOptionalAccountPreferences();
+  const candidate = !blocked && accountId && adult.status === "authorized" && runtime &&
+    (status === "signedIn" || status === "offline") ? accountId : null;
+  // Wait for the initial age decision, without losing a draft on routine foreground refresh.
+  const [confirmed, setConfirmed] = useState<string | null>(null);
+  const pending = preferences && (!preferences.ready || preferences.syncStatus === "pending"
+    || preferences.syncStatus === "syncing");
+  const owner = pending && confirmed !== candidate ? null : candidate;
+  useLayoutEffect(() => setConfirmed(owner), [owner]);
+  const baseUrl = getGatewayUrl();
+  const persistence = runtime?.memoryPersistence;
+  const options = useMemo(() => owner && persistence ? {
+    accountId: owner, persistence, baseUrl, getAccessToken: getAssistantAccessToken,
+  } : null, [baseUrl, getAssistantAccessToken, owner, persistence]);
+  const { handle, snapshot } = useAccountLibrary(options);
+  const name = profile.accountId === owner ? profile.profile?.displayName.trim() : undefined;
+  const chat = useCaveChat({
+    enabled: !!owner, accountId: owner, historyRepository: runtime?.assistantHistory,
+    displayName: name === DEFAULT_ACCOUNT_DISPLAY_NAME ? undefined : name,
+    baseUrl,
+    getAccessToken: async () => {
+      if (!owner) throw new Error("signed-out");
+      return getAssistantAccessToken(owner);
+    },
+    ...(handle ? {
+      subscribeMemories: handle.subscribeMemories,
+      selectMemories: handle.selectMemories,
+      applyProposal: handle.applyProposal,
+    } : {}),
+  });
+  const [awaitingName, setAwaitingName] = useState<string | null>(null);
+  const { actions, navigation, hidden } = useOverlayNavigation(owner, () => {
+    if (profile.status === "loading") setAwaitingName(owner);
+    else chat.onOpen();
+  }, chat.discussReport);
+  useLayoutEffect(() => {
+    if (!awaitingName) return;
+    if (owner !== awaitingName || navigation.panel === "closed") setAwaitingName(null);
+    else if (profile.status !== "loading") {
+      setAwaitingName(null);
+      chat.onOpen();
+    }
+  }, [awaitingName, owner, navigation.panel, profile.status, chat.onOpen]);
+  const { history, historyError, historyLoading, deleteHistory } = chat;
+  const library = useMemo<Library | null>(() => handle && snapshot ? {
+    ...snapshot, history, deleteHistory,
+    refresh: handle.refresh,
+    deleteMemory: handle.deleteMemory,
+    updateMemory: handle.updateMemory,
+    discardConflict: handle.discardConflict,
+    loading: snapshot.loading || historyLoading,
+    error: snapshot.error ?? historyError,
+    syncNotice: snapshot.conflicts?.length ? "有不同版本的记忆，请打开详情核对。" : snapshot.syncNotice,
+  } : null, [handle, snapshot, history, deleteHistory, historyLoading, historyError]);
+
+  return <CaveActionsContext.Provider value={actions}>
+    <CaveLibraryContext.Provider value={library}>
+      {children}
+      {!hidden && !blocked && <CaveAiOverlay
+        {...navigation}
+        messages={chat.messages}
+        draft={chat.draft}
+        onDraftChange={chat.onDraftChange}
+        onSend={chat.onSend}
+        onRetry={chat.onRetry}
+        busy={chat.busy}
+        error={chat.error}
+        suggestions={chat.suggestions}
+        greeting={chat.greeting && greetingFor(path, library?.memories ?? [], chat.greeting)}
+        onDismissGreeting={chat.onDismissGreeting}
+        remaining={chat.remaining}
+      />}
+    </CaveLibraryContext.Provider>
+  </CaveActionsContext.Provider>;
+}

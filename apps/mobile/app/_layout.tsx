@@ -8,10 +8,10 @@ import { AccountProfileProvider } from "../src/features/account/runtime/AccountP
 import { AccountPreferencesProvider } from "../src/features/account/runtime/AccountPreferencesProvider";
 import { AuthProvider } from "../src/features/auth/runtime/AuthProvider";
 import { createExpoAuthDependencies } from "../src/features/auth/runtime/expo-auth-dependencies";
+import { CaveHost } from "../src/features/cave-bridge/CaveHost";
 import { createExpoJourneyRuntime } from "../src/features/journey/runtime/default-journey-runtime";
 import { JourneyRuntimeProvider } from "../src/features/journey/runtime/JourneyRuntimeProvider";
 import { JournalAccessProvider } from "../src/features/journal/runtime/JournalAccessProvider";
-import { AssistantHistoryProvider } from "../src/features/assistant/AssistantHistoryProvider";
 
 function AcceptanceBoundary({ children }: PropsWithChildren) {
   if (__DEV__ && Constants.expoConfig?.extra?.environment === "acceptance" && Constants.expoConfig?.extra?.acceptanceTools === true) {
@@ -29,7 +29,7 @@ function AuthBoundary({ children }: PropsWithChildren) {
       <AccountPreferencesProvider>
         <JourneyRuntimeProvider createRuntime={createExpoJourneyRuntime}>
           <AccountProfileProvider>
-            <JournalAccessProvider><AssistantHistoryProvider>{children}</AssistantHistoryProvider></JournalAccessProvider>
+            <JournalAccessProvider>{children}</JournalAccessProvider>
           </AccountProfileProvider>
         </JourneyRuntimeProvider>
       </AccountPreferencesProvider>
@@ -55,12 +55,14 @@ function AppNavigator() {
   }, [color, name]);
   return (
     <NavigationThemeProvider value={navigationTheme}>
-      <Stack
-        screenOptions={{ headerShown: false }}
-        screenLayout={({ route, children }) => underage && route.name !== "underage-exit"
-          ? <Redirect href="/underage-exit" />
-          : children}
-      />
+      <CaveHost blocked={underage}>
+        <Stack
+          screenOptions={{ headerShown: false }}
+          screenLayout={({ route, children }) => underage && route.name !== "underage-exit"
+            ? <Redirect href="/underage-exit" />
+            : children}
+        />
+      </CaveHost>
     </NavigationThemeProvider>
   );
 }

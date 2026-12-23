@@ -81,6 +81,15 @@ afterEach(() => {
 });
 
 describe("mobile Demo source policy", () => {
+  it("limits chat and memory network access to their dedicated transports", () => {
+    const request = "export const call = () => fetch('/v2/assistant');";
+    expect(scan({
+      "features/cave-ai-runtime/client.ts": request,
+      "features/memory-storage/http.ts": request,
+    }).status).toBe(0);
+    expect(scan({ "features/cave-ai-ui/client.ts": request }).status).toBe(1);
+    expect(scan({ "features/memory-storage/store.ts": request }).status).toBe(1);
+  });
   it("allows only the explicit assistant HTTP adapter, keeping screen fetch forbidden", () => {
     const allowed = scan({ "features/assistant/assistant-client.ts": "export const call = () => fetch('https://gateway.example/v1/assistant');" });
     expect(allowed.status).toBe(0);

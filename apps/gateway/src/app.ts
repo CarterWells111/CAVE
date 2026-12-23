@@ -17,6 +17,9 @@ import type { ModelProvider } from "./providers/types";
 import { createHealthRoutes } from "./routes/health";
 import { createAssistantRoutes, legacyUsage } from "./routes/assistant";
 import { createCaveRoutes, type CaveMemoryService } from "./routes/cave";
+import { buildCavePersona } from "./cave-persona";
+import { memoryExtractionPrompt, validateMemoryProposal } from "./memory-intelligence";
+import { createMemoryService as createStoredMemories } from "./memory-storage";
 import { createCaveChatService } from "./services/cave-chat";
 import { D1CaveUsageStore } from "./services/cave-usage";
 import { createAssistantService } from "./services/assistant";
@@ -332,7 +335,10 @@ export function createApp(
   const { AUTH_DB: assistantDb, MEMORY_ENCRYPTION_KEY_V1: memoryKey } = rawEnv as Partial<WorkerBindings>;
   const repository = assistantDb ? new D1AuthRepository(assistantDb) : undefined;
   const usage = assistantDb ? new D1CaveUsageStore(assistantDb) : undefined;
-  const { createMemoryService, ...chatPorts } = options.cave ?? {};
+  const { createMemoryService, ...chatPorts } = {
+    createMemoryService: createStoredMemories, buildCavePersona,
+    memoryExtractionPrompt, validateMemoryProposal, ...options.cave,
+  };
   const memory = assistantDb && memoryKey && /^[a-f0-9]{64}$/iu.test(memoryKey)
     ? createMemoryService?.(assistantDb, memoryKey) : undefined;
   app.route("/", createCaveRoutes({
