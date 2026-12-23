@@ -1,6 +1,6 @@
 import {
   CHAT_SESSION_IDLE_MS, GREETING_DAILY_LIMIT, GREETING_INTERVAL_MS, ReportContextSchema,
-  type ChatMessage, type ChatUsage,
+  type ChatMessage, type ChatUsage, type ReportContext,
 } from "@cave/contracts/v2";
 import type { ReadyReport } from "../cave-bridge";
 import type { LocalSession } from "./history";
@@ -33,6 +33,33 @@ export function publicReport(report: ReadyReport) {
       },
     },
   });
+}
+
+// Strip echoed public sections before either local persistence or later chat.
+// Keep the surrounding analysis and question, even if punctuation was changed.
+export function reportAnalysis(reply: string, report: ReportContext): string {
+  const compact = (text: string) => text.replace(/[\s\p{P}]/gu, "");
+  let text = reply;
+  for (const section of Object.values(report.report.sections)) {
+    const original = compact(section.text);
+    if (!original) continue;
+    const positions = Array.from(text.matchAll(/[^\s\p{P}]/gu), match => match.index);
+    const content = compact(text);
+    const ranges: Array<[number, number]> = [];
+    for (let at = content.indexOf(original); at !== -1; at = content.indexOf(original, at + original.length)) {
+      const start = Array.from(content.slice(0, at)).length;
+      ranges.push([positions[start]!, positions[start + Array.from(original).length] ?? text.length]);
+    }
+    for (const [start, end] of ranges.reverse()) text = text.slice(0, start) + text.slice(end);
+  }
+  return compact(text) ? text.trim() : "关于这份共同报告，你更想先聊哪一点？";
+}
+
+// A choice alone refers to the assistant's suggestions. It does not establish
+// a fact about the user. Longer disclosures still go through userText evidence checks.
+export function isChoiceOnly(text: string) {
+  return /^(?:我选|我想聊|就|选|先聊|聊聊)?第?[一二三四五六七八九十两\d]+(?:点|个|项|条|种|部分|个问题)?(?:吧|呢)?$/u
+    .test(text.normalize("NFKC").replace(/[\s\p{P}]/gu, ""));
 }
 
 // Only a contiguous, untainted suffix may be replayed. An assistant can draw on
