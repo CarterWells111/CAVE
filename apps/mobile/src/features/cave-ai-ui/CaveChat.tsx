@@ -1,6 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import { memo, type RefObject, useCallback, useLayoutEffect, useRef, useState } from "react";
-import { FlatList, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
+import { Alert, FlatList, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
 
 import { useTheme } from "../../core/design/theme-provider";
 import type { ChatLine, OverlayProps } from "../cave-bridge";
@@ -117,7 +117,7 @@ const Feed = memo(function Feed({
                 key={text}
                 accessibilityRole="button"
                 accessibilityLabel={text}
-                accessibilityHint="填入输入框，可继续编辑"
+                accessibilityHint="填入后可编辑，替换已有草稿前会请你确认"
                 onPress={() => onSuggest(text)}
                 style={({ pressed }) => [
                   styles.action, styles.suggestion, { borderColor: color.borderSoft, backgroundColor: color.background },
@@ -146,9 +146,37 @@ export function CaveChat({
   const [compact, setCompact] = useState(false);
   const exhausted = remaining !== null && remaining <= 0;
   const disabled = busy || exhausted || !draft.trim();
+  // Keep the feed callback stable while typing. A native alert may outlive
+  // the draft, recommendation, or account-scoped onDraftChange that opened it.
+  const currentDraft = useRef(draft);
+  const confirmation = useRef(0);
+  useLayoutEffect(() => {
+    currentDraft.current = draft;
+    return () => {
+      confirmation.current++;
+      currentDraft.current = "";
+    };
+  }, [draft, onDraftChange, suggestions, messages, busy, error, exhausted, conversationRevision, panel]);
   const suggest = useCallback((text: string) => {
-    onDraftChange(text);
-    input.current?.focus();
+    const ticket = ++confirmation.current;
+    if (currentDraft.current === text) {
+      input.current?.focus();
+      return;
+    }
+    const cancel = () => {
+      if (confirmation.current === ticket) confirmation.current++;
+    };
+    const replace = () => {
+      if (confirmation.current !== ticket) return;
+      confirmation.current++;
+      onDraftChange(text);
+      input.current?.focus();
+    };
+    if (!currentDraft.current.trim()) return replace();
+    Alert.alert("替换草稿？", "推荐内容将替换尚未发送的草稿。替换后仍可编辑。", [
+      { text: "取消", style: "cancel", onPress: cancel },
+      { text: "替换草稿", style: "destructive", onPress: replace },
+    ], { cancelable: true, onDismiss: cancel });
   }, [onDraftChange]);
   // Send and retry share the same window while the host updates its busy state.
   const lastSubmission = useRef(-Infinity);
@@ -188,7 +216,11 @@ export function CaveChat({
             submitBehavior="newline"
             accessibilityLabel="发给内界 AI 的消息"
             value={draft}
-            onChangeText={onDraftChange}
+            onChangeText={text => {
+              confirmation.current++;
+              currentDraft.current = text;
+              onDraftChange(text);
+            }}
             placeholder={exhausted ? "今日额度已用完" : "和内界聊聊…"}
             placeholderTextColor={color.textSecondary}
             onFocus={() => {
