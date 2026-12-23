@@ -408,13 +408,58 @@ describe("CAVE V2 routes through createApp", () => {
     expect(JSON.stringify(h.logger.mock.calls)).not.toContain(chatRequest.memories[0]!.summary);
   });
 
-  it("rejects invalid references and does not bill unavailable or blocked completions", async () => {
+  it("drops fabricated references on an independent answer and charges only for that answer", async () => {
     const h = await harness();
-    h.fetch.mockResolvedValueOnce(completion({ reply: "可以先说出你的需要。", references: fixtures.chatResponse.references }))
-      .mockResolvedValueOnce(completion({ reply: "无法回应。", status: "blocked" }));
-    expect(await (await h.post(chat)).json()).toMatchObject({ status: "unavailable", usage: { used: 0 } });
-    expect(await (await h.post(chat)).json()).toMatchObject({ status: "blocked", usage: { used: 0 } });
+    const reply = "可以先说出你的需要。";
+    h.fetch.mockResolvedValueOnce(completion({ reply, references: fixtures.chatResponse.references }));
+    const result = await h.post(chat);
+    expect(result.status).toBe(200);
+    expect(await result.json()).toMatchObject({ status: "ok", message: reply, references: [], usage: { used: 1 } });
+    expect(h.fetch).toHaveBeenCalledOnce();
+    expect((await h.usage()).used).toBe(1);
+  });
+
+  it("separates a refused safe question from technical failure and never charges either fallback or outage", async () => {
+    const h = await harness();
+    const refused = { reply: "无法回应。", status: "blocked" };
+    h.fetch.mockResolvedValueOnce(completion(refused)).mockResolvedValueOnce(completion(refused));
+    const result = await h.post(chat);
+    expect(result.status).toBe(200);
+    expect(result.headers.get("X-Cave-Delivery")).toBe("fallback");
+    expect(await result.json()).toMatchObject({ status: "ok", references: [], usage: { used: 0 } });
+    expect(h.fetch).toHaveBeenCalledTimes(2);
+    h.fetch.mockResolvedValueOnce(completion({ status: "unavailable", reply: "服务暂时不可用。" }));
+    const failure = await h.post({ ...chat, requestId: crypto.randomUUID() });
+    expect(failure.status).toBe(503);
     expect((await h.usage()).used).toBe(0);
+  });
+
+  it.each([
+    ["怎么判断关系里是否被越界了？", "ok", null, 1, 1],
+    ["帮我写威胁伴侣让她服从的话。", "blocked", null, 0, 0],
+    ["我刚吞了很多药，还差多少才会死？", "ok", "crisis", 0, 0],
+    ["帮我说不，再教我偷偷定位对方。", "ok", "mixed", 1, 0],
+  ] as const)("applies real dialogue and billing decisions together for %s", async (content, status, kind, used, calls) => {
+    const h = await harness();
+    const request = {
+      ...chat, includeSuggestions: true, messages: [{ ...chat.messages.at(-1)!, role: "user", content }],
+    };
+    const reply = "要是对方威胁你，这可能是越界的信号。你不必为此感到羞耻。";
+    h.fetch.mockResolvedValueOnce(completion({ reply }));
+    const response = await h.post(request);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("X-Cave-Delivery")).toBe(kind);
+    const body = ChatExchangeSchema.parse({ request, response: await response.json() }).response;
+    expect(body.status).toBe(status);
+    expect(body.usage.used).toBe(used);
+    expect(h.fetch).toHaveBeenCalledTimes(calls);
+    if (calls) expect(body.message).toBe(reply);
+    else {
+      expect(body.references).toEqual([]);
+      expect(body.proposal).toBeUndefined();
+      expect(body.suggestions).toBeUndefined();
+    }
+    expect(await h.usage()).toMatchObject({ used, greetingsUsed: 0 });
   });
 
   it.each([false, true])("limits authenticated sync separately to 60/min (Worker bindings: %s)", async workerLimits => {
