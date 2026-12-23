@@ -130,6 +130,34 @@ function withConflicts() {
   });
 }
 
+test("a failed sync lets the user retry once without writing to the library", () => {
+  const syncNotice = "暂时无法同步。仍可查看本机记忆，联网后重试。";
+  const source = library({ syncNotice, conflicts: [] });
+  const view = render(route(source));
+  expect(screen.getByText(syncNotice)).toBeVisible();
+  expect(source.refresh).not.toHaveBeenCalled();
+  press("重试同步");
+  expect(source.refresh).toHaveBeenCalledTimes(1);
+  expect(source.updateMemory).not.toHaveBeenCalled();
+  expect(source.deleteMemory).not.toHaveBeenCalled();
+  expect(source.deleteHistory).not.toHaveBeenCalled();
+  view.rerender(route({ ...source, loading: true }));
+  expect(screen.queryByRole("button", { name: "重试同步" })).toBeNull();
+  view.rerender(route({ ...source, syncNotice: null }));
+  expect(screen.queryByText(syncNotice)).toBeNull();
+  expect(screen.queryByRole("button", { name: "重试同步" })).toBeNull();
+});
+
+test("a conflict notice remains informational without retrying sync", () => {
+  const syncNotice = "有不同版本的记忆，请打开详情核对。";
+  const source = withConflicts();
+  render(route({ ...source, syncNotice }));
+  expect(screen.getByText(syncNotice)).toBeVisible();
+  expect(screen.queryByRole("button", { name: "重试同步" })).toBeNull();
+  expect(source.refresh).not.toHaveBeenCalled();
+  expect(source.discardConflict).not.toHaveBeenCalled();
+});
+
 test("a deep link compares only the matching card and confirms discard with its current revision", async () => {
   mockId = memory.id;
   const source = withConflicts();
