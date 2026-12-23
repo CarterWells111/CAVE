@@ -5,7 +5,7 @@ import { Pressable, Text, useWindowDimensions, View } from "react-native";
 import { useTheme } from "../../../../core/design/theme-provider";
 import { Button } from "../../../../core/ui/Button";
 import { IconTextAction } from "../../../../core/ui/icon-text-action";
-import { useScreenScroll } from "../../../../core/ui/Screen";
+import { contentHorizontalPadding, useScreenScroll } from "../../../../core/ui/Screen";
 import { TextAction } from "../../../../core/ui/text-action";
 import { useEffectiveAddressPreference } from "../../../account/runtime/AccountPreferencesProvider";
 import { CaveLogo } from "../../../cave-ai-ui/CaveLauncher";
@@ -61,7 +61,7 @@ function StepHeader({ step, onBack, onSkip, saving }: {
   );
 }
 
-function TopicDeck({ topic, select }: { topic: Topic; select(topic: Topic): void }) {
+function TopicDeck({ topic, select, compact }: { topic: Topic; select(topic: Topic): void; compact: boolean }) {
   const { color, name, space, typography, radius, border } = useTheme();
   const { width } = useWindowDimensions();
   const [focus, setFocus] = useState<Topic | null>(null);
@@ -91,7 +91,9 @@ function TopicDeck({ topic, select }: { topic: Topic; select(topic: Topic): void
             <View style={{ backgroundColor: badge, minWidth: width <= 330 ? 32 : 39, minHeight: 44, borderRadius: 24, justifyContent: "center", alignItems: "center" }}>
               <Text style={{ ...heading, fontStyle: "italic", fontSize: 21, lineHeight: 29, color: badgeColor }}>{item.number}</Text>
             </View>
-            <Text style={{ ...typography.cardTitle, fontSize: 16, color: color.text, flex: 1 }}>{item.title}</Text>
+            <Text style={{ ...typography.cardTitle, fontSize: 16, color: color.text, flex: 1 }}>
+              {compact ? item.title.replace("，", "，\n") : item.title}
+            </Text>
             <Ionicons accessible={false} color={color.primary} size={20} name={selected ? "checkmark" : "chevron-forward"} />
           </Pressable>
         );
@@ -148,7 +150,15 @@ export function PrefacePage({
   onSignIn?: (() => void) | undefined;
 }) {
   const address = useEffectiveAddressPreference(legacyAddress);
-  const { color, space, typography } = useTheme();
+  const { color, size, space, typography } = useTheme();
+  const { width, fontScale } = useWindowDimensions();
+  const textWidth = (Math.min(width, size.readableContentMax) - 2 * contentHorizontalPadding(width)) / fontScale;
+  // Keep whole phrases together when enlarged text leaves fewer than nine title characters per line.
+  const compact = textWidth < 9 * (heading.fontSize + heading.letterSpacing);
+  const topicTitle = compact ? `${address}在意什么？` : `从${address}在意的事开始`;
+  const exampleTitle = textWidth < 10 * (heading.fontSize + heading.letterSpacing)
+    ? "有些话，\n先在这里试试"
+    : "有些话，先在这里试试";
   const { scrollToTop } = useScreenScroll();
   const [step, setStep] = useState<Step>(1);
   const [previous, setPrevious] = useState<1 | 2>(1);
@@ -178,11 +188,15 @@ export function PrefacePage({
           <View style={{ gap: space.sm }}>
             <Text style={{ ...typography.label, letterSpacing: 1.6, color: color.primary }}>{step === 1 ? "旅程" : "内界 AI"}</Text>
             <Text accessibilityRole="header" style={{ ...heading, color: color.text }}>
-              {step === 1 ? `从${address}在意的事开始` : "有些话，先在这里试试"}
+              {step === 1 ? topicTitle : exampleTitle}
             </Text>
-            {step === 1 ? <Text style={{ ...typography.caption, color: color.textSecondary }}>六段旅程，任选一个话题试试。</Text> : null}
+            {step === 1 ? (
+              <Text style={{ ...typography.caption, color: color.textSecondary }}>
+                {compact ? "六段旅程，任选一个话题。" : "六段旅程，任选一个话题试试。"}
+              </Text>
+            ) : null}
           </View>
-          {step === 1 ? <TopicDeck topic={topic} select={setTopic} /> : <ChatPreview topic={topic} address={address} />}
+          {step === 1 ? <TopicDeck topic={topic} select={setTopic} compact={compact} /> : <ChatPreview topic={topic} address={address} />}
           <Button label={step === 1 ? "看看怎么聊" : "下一步"} onPress={() => go(step === 1 ? 2 : 3)} />
         </>
       )}
