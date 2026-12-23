@@ -468,7 +468,7 @@ test("intro and draft survive navigation, expire at exactly an idle hour, archiv
   expect(result.current.messages[0]!.text).toContain("记忆卡片");
   expect(result.current.messages[0]!.text).not.toContain("怎么称呼");
   await flush(() => result.current.onSend("以前说过的"));
-  expect(requests[0]).toMatchObject({ kind: "chat", nickname: "小云", addressPreference: "妳" });
+  expect(requests[0]).toMatchObject({ kind: "chat", nickname: "小云", addressPreference: "你" });
   expect(result.current.remaining).toBe(49);
   await flush(() => {
     jest.advanceTimersByTime(hour - 1);
@@ -494,18 +494,18 @@ test("intro and draft survive navigation, expire at exactly an idle hour, archiv
   expect(next.result.current.history).toHaveLength(1);
 });
 
-test("defaults to 妳 without asking for a name, and follows address changes within the same chat", async () => {
+test("uses 你 across chat and report even after loading legacy preferences", async () => {
   const { options, requests } = fixture();
   const { result, rerender } = renderHook((preferences: Pick<CaveChatOptions, "addressPreference" | "displayName">) =>
     useCaveChat({ ...options, ...preferences }), { initialProps: { displayName: "   " } });
   await flush(result.current.onOpen);
   const intro = result.current.messages[0]!.text;
-  expect(intro).toMatch(/^妳好/);
-  expect(intro).not.toMatch(/你|称呼/);
+  expect(intro).toMatch(/^你好/);
+  expect(intro).not.toMatch(/妳|称呼/);
   expect(intro).not.toMatch(/左上角|右上角/);
   await flush(() => result.current.onSend("我有点紧张"));
-  expect(requests[0]).toMatchObject({ kind: "chat", nickname: "妳", addressPreference: "妳" });
-  rerender({ addressPreference: "你" });
+  expect(requests[0]).toMatchObject({ kind: "chat", nickname: "你", addressPreference: "你" });
+  rerender({ addressPreference: "妳" });
   await flush(() => result.current.discussReport(ready));
   expect(requests[1]).toMatchObject({
     kind: "report", nickname: "你", addressPreference: "你", sessionId: requests[0]!.sessionId,
@@ -517,23 +517,22 @@ test("defaults to 妳 without asking for a name, and follows address changes wit
   });
 });
 
-test("a changed pronoun cannot reuse a request key even when the nickname stays the same", async () => {
+test("a legacy preference change leaves the report retry unchanged", async () => {
   const { options, requests } = fixture(async () => { throw new Error("offline"); });
   const { result, rerender } = renderHook((addressPreference: "妳" | "你") =>
     useCaveChat({ ...options, displayName: "小禾", addressPreference }), { initialProps: "妳" });
   await flush(() => result.current.discussReport(ready));
-  expect(requests[0]).toMatchObject({ kind: "report", nickname: "小禾", addressPreference: "妳" });
+  expect(requests[0]).toMatchObject({ kind: "report", nickname: "小禾", addressPreference: "你" });
   expect(result.current.retryable).toBe(true);
   rerender("你");
   await flush(result.current.onRetry);
-  expect(requests).toHaveLength(1);
-  expect(result.current.error).toContain("重新发送");
-  expect(result.current.retryable).toBe(false);
+  expect(requests).toHaveLength(2);
+  expect(requests[1]).toEqual(requests[0]);
 });
 
-test("uses the selected pronoun locally without sending a nickname in public greetings", async () => {
+test("ignores legacy 妳 locally without sending a nickname in public greetings", async () => {
   const { options, requests } = fixture(undefined, () => usage());
-  const { result } = renderHook(() => useCaveChat({ ...options, displayName: "小禾", addressPreference: "你" }));
+  const { result } = renderHook(() => useCaveChat({ ...options, displayName: "小禾", addressPreference: "妳" }));
   await flush();
   expect(requests[0]).toMatchObject({ kind: "greeting" });
   expect(requests[0]).not.toHaveProperty("nickname");

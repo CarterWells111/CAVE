@@ -24,7 +24,7 @@ beforeEach(() => {
     change: mockChange,
   };
 });
-test("two rows open details and selection; closing performs no save", () => {
+test("adult settings hide the legacy address and closing performs no save", () => {
   render(<AccountPreferenceSettings onRevoke={jest.fn()} />);
   expect(screen.queryByRole("radio")).toBeNull();
   expect(screen.queryByText(/撤销后需重新确认/)).toBeNull();
@@ -34,18 +34,12 @@ test("two rows open details and selection; closing performs no save", () => {
   expect(screen.getByText(/已有内容会保留/)).toBeTruthy();
   fireEvent.press(screen.getByRole("button", { name: "取消" }));
   expect(mockChange).not.toHaveBeenCalled();
-  fireEvent.press(screen.getByRole("button", { name: "界面称呼，妳" }));
-  fireEvent.press(screen.getByRole("button", { name: "关闭界面称呼" }));
-  expect(mockChange).not.toHaveBeenCalled();
+  expect(screen.queryByRole("button", { name: /称呼/u })).toBeNull();
+  expect(screen.queryByText(/妳/u)).toBeNull();
 });
-test("revocation saves before navigating; address selection saves", async () => {
+test("revocation saves before navigating", async () => {
   const onRevoke = jest.fn();
   render(<AccountPreferenceSettings onRevoke={onRevoke} />);
-  fireEvent.press(screen.getByRole("button", { name: "界面称呼，妳" }));
-  fireEvent.press(screen.getByRole("radio", { name: "你" }));
-  await waitFor(() =>
-    expect(mockChange).toHaveBeenCalledWith({ addressPreference: "你" }),
-  );
   fireEvent.press(
     screen.getByRole("button", { name: "成年确认，已确认年满 18 岁" }),
   );

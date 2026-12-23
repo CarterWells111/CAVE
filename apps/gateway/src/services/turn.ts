@@ -1,3 +1,4 @@
+import { directAddress } from "./direct-address";
 import {
   PracticeTurnRequestSchema,
   PracticeTurnResponseSchema,
@@ -210,7 +211,7 @@ export function createTurnService(
       return PracticeTurnResponseSchema.parse({
         contractVersion: "1",
         requestId: request.requestId,
-        roleMessage: guarded.value.roleMessage,
+        roleMessage: directAddress(guarded.value.roleMessage),
         nextStage: guarded.value.nextStage,
         shouldEnd: next.terminal,
         safety,

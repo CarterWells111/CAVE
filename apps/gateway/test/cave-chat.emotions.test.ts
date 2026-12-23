@@ -41,7 +41,7 @@ it.each([
   "他对妳说“妳真是太沒用啦”，这句话很伤人。",
 ])("keeps supportive and literal uses of 没用: %s", async reply => {
   const { result, complete } = await deliver(reply);
-  expect(result.message).toBe(reply);
+  expect(result.message).toBe(reply.replace("他对妳说", "他对你说"));
   expect(complete).toHaveBeenCalledOnce();
 });
 

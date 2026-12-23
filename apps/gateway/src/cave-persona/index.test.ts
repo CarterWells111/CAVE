@@ -13,13 +13,11 @@ describe("CAVE persona boundaries", () => {
 
   it.each(["chat", "report"] as const)("uses pronouns without requesting a name in %s", kind => {
     const prompt = buildCavePersona(kind);
-    expect(prompt).toContain("默认用“妳”");
-    expect(prompt).toContain("代称优先采用 addressPreference");
-    expect(prompt).toContain("缺少该字段");
-    expect(prompt).toContain("“妳”或“你”");
+    expect(prompt).toContain("直接称呼用户统一用“你”");
+    expect(prompt).not.toMatch(/addressPreference|妳|您/u);
     expect(prompt).toContain("不能当作姓名");
     expect(prompt).toContain("不主动询问称呼");
-    expect(prompt).toContain("已有昵称就自然使用");
+    expect(prompt).toContain("不改写昵称、用户原文或引语");
     expect(prompt).not.toContain("轻问希望如何称呼");
   });
 

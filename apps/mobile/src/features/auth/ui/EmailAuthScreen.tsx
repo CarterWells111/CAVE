@@ -136,7 +136,7 @@ export function EmailAuthScreen(props: Props) {
       <IconTextAction icon="chevron-back" iconOnly label="返回" onPress={back} disabled={pending} />
       <View style={{ flexDirection: "row", flexShrink: 1, alignItems: "center", gap: theme.space.sm }}>
         <PageHelp title="邮箱账户">
-          <HelpText>邮箱仅用于登录和账户安全。成年确认与界面称呼会保存到账号。记忆卡片会随账号同步，对话历史只保存在本机。</HelpText>
+          <HelpText>邮箱仅用于登录和账户安全。成年确认会保存到账号。记忆卡片会随账号同步，对话历史只保存在本机。</HelpText>
           <HelpText>验证码在邮件注明的时间内有效。为保护隐私，无论邮箱是否已注册，发送提示都相同。</HelpText>
         </PageHelp>
         {signedOut && !registration && !challenge

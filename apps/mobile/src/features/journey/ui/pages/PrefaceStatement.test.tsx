@@ -6,21 +6,21 @@ import { PrefaceStatement } from "./preface-statement";
 
 const letter = [
   "想靠近，又想慢一点，这两种感受可以同时存在。",
-  "身体的反应不等于同意。无论走到哪一步，妳都可以停下、拒绝，或改变主意。",
-  "我们做内界，是想给妳一个先听听自己的地方。愿妳在这里找到自己的话，再决定要不要说给谁听。",
+  "身体的反应不等于同意。无论走到哪一步，你都可以停下、拒绝，或改变主意。",
+  "我们做内界，是想给你一个先听听自己的地方。愿你在这里找到自己的话，再决定要不要说给谁听。",
 ];
 
-test.each(["你", "妳"] as const)("shows a standalone letter with the saved %s and two disclosures", address => {
+test.each(["你", "妳"] as const)("shows a standalone letter using 你 for saved %s and two disclosures", address => {
   render(<PrefaceStatement actionLabel="我已了解" onConfirm={jest.fn()} address={address} />);
   expect(screen.getByRole("header", { name: "内界声明" })).toBeTruthy();
-  expect(screen.getByText(`写给${address}`)).toBeTruthy();
+  expect(screen.getByText(`写给你`)).toBeTruthy();
   for (const paragraph of letter) {
-    const text = screen.getByText(paragraph.replaceAll("妳", address));
+    const text = screen.getByText(paragraph);
     expect(text).toHaveProp("selectable", true);
     expect(text).toHaveStyle({ ...theme.typography.body, color: theme.color.text });
   }
   expect(screen.getByText(/不能替代专业医疗或紧急支持/u)).toBeTruthy();
-  expect(screen.getByText(`AI 会自动把值得记住的对话内容整理成卡片。${address}可以编辑、删除，或逐张关闭 AI 访问。`)).toBeTruthy();
+  expect(screen.getByText(`AI 会自动把值得记住的对话内容整理成卡片。你可以编辑、删除，或逐张关闭 AI 访问。`)).toBeTruthy();
   expect(screen.queryByTestId("bottom-sheet-modal")).toBeNull();
   expect(screen.getAllByRole("button")).toHaveLength(1);
   expect(screen.getByRole("button", { name: "我已了解" })).toBeTruthy();

@@ -32,8 +32,8 @@ test.each([
     expect(view.UNSAFE_getByType(FirstVisitBrand).props.withLogo).toBe(brandOnly);
     expect(view.UNSAFE_queryByType(LogoOrbit) === null).toBe(brandOnly);
     expect(screen.getByTestId("adult-gate")).toHaveStyle({ gap: brandOnly ? 8 : 16 });
-    expect(screen.getByRole("header", { name: "妳已年满 18 岁吗？" })).toHaveStyle({ fontSize: 25 });
-    expect(screen.getByText("由妳本人确认，无需提供生日或证件。")).toBeTruthy();
+    expect(screen.getByRole("header", { name: "你已年满 18 岁吗？" })).toHaveStyle({ fontSize: 25 });
+    expect(screen.getByText("由你本人确认，无需提供生日或证件。")).toBeTruthy();
     expect(screen.getByRole("button", { name: "我已年满 18 岁" })).toHaveStyle({ minHeight: 52 });
     expect(screen.getByRole("button", { name: "我未满 18 岁" })).toHaveStyle({ minHeight: 44 });
   } finally {
@@ -44,8 +44,8 @@ test.each([
 test("states the local adult self-declaration boundary without collecting identity data", () => {
   render(<AdultGatePage onConfirmAdult={jest.fn()} onUnderage={jest.fn()} />);
 
-  expect(screen.getByRole("header", { name: "妳已年满 18 岁吗？" })).toBeTruthy();
-  expect(screen.getByText("由妳本人确认，无需提供生日或证件。")).toBeTruthy();
+  expect(screen.getByRole("header", { name: "你已年满 18 岁吗？" })).toBeTruthy();
+  expect(screen.getByText("由你本人确认，无需提供生日或证件。")).toBeTruthy();
   expect(screen.queryByText(/先保存在本机/u)).toBeNull();
   fireEvent.press(screen.getByRole("button", { name: "成年确认，帮助" }));
   expect(screen.getByText(/在本机作出的自我声明/u)).toBeTruthy();

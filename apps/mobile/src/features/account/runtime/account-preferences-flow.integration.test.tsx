@@ -198,7 +198,7 @@ test.each([null, "你", "妳"] as const)("guest default does not overwrite serve
   fireEvent.press(screen.getByRole("button", { name: /^我已年满 18 岁/u }));
   await screen.findByTestId("journey-preface");
   expect(screen.queryByRole("radio")).toBeNull();
-  expect(screen.getByText("妳")).toBeTruthy();
+  expect(screen.getByText("你")).toBeTruthy();
   expect(h.preferences.getSnapshot().preferences.addressPreference).toBeNull();
   expect(h.route().pathname).toBe("/journey/preface");
   expect(h.runtime.service.getSnapshot()?.prefaceRead).toBe(false);
@@ -209,24 +209,21 @@ test.each([null, "你", "妳"] as const)("guest default does not overwrite serve
   expect(h.server()).toMatchObject({ ageConfirmed: true, addressPreference, revision: revision + 1 });
   expect(h.dependencies.api.updateAccountPreferences).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ changes: { ageConfirmed: true } }));
   expect(h.runtime.service.getSnapshot()).toMatchObject({ ageConfirmed: true, addressPreference, prefaceRead: false });
-  expect(screen.getByText(addressPreference ?? "妳")).toBeTruthy();
+  expect(screen.getByText("你")).toBeTruthy();
   expect(h.route().pathname).toBe("/journey/preface");
   expect(h.dependencies.api.loginEmailChallenge).toHaveBeenCalledWith(challengeId, expect.objectContaining({ code: "123456" }));
 });
 
-test("a guest can finish the notice with a null preference, then explicitly change it in settings", async () => {
+test("a guest can finish the notice with a null preference, without selecting an address in settings", async () => {
   const h = setup();
   fireEvent.press(await screen.findByRole("button", { name: /^我已年满 18 岁/u }));
   fireEvent.press(await screen.findByRole("button", { name: "我已了解" }));
   await screen.findByText("旅程地图");
   expect(h.runtime.service.getSnapshot()).toMatchObject({ ageConfirmed: true, addressPreference: null, prefaceRead: true });
   await act(async () => { mockNavigate("/settings"); });
-  fireEvent.press(await screen.findByRole("button", { name: "界面称呼，妳" }));
-  expect(screen.getByRole("radio", { name: "妳" })).toBeChecked();
+  await screen.findByTestId("account-preference-rows");
+  expect(screen.queryByRole("button", { name: /称呼/u })).toBeNull();
   expect(h.preferences.getSnapshot().preferences.addressPreference).toBeNull();
-  fireEvent.press(screen.getByRole("radio", { name: "你" }));
-  await waitFor(() => expect(h.runtimeContext()?.snapshot?.addressPreference).toBe("你"));
-  expect(h.preferences.getSnapshot().preferences.addressPreference).toBe("你");
   expect(h.dependencies.api.updateAccountPreferences).not.toHaveBeenCalled();
 });
 
@@ -253,7 +250,7 @@ test("login to an empty server account still requires an explicit adult declarat
   expect(screen.queryByRole("link", { name: "登录后保存现有选择" })).toBeNull();
 });
 
-test("settings update the active pronoun and revoke adult access while keeping the same draft and data", async () => {
+test("settings hide the legacy pronoun and revoke adult access while keeping the same draft and data", async () => {
   const h = setup({ ageConfirmed: true, addressPreference: "妳", updatedAt: now, revision: 2 });
   await screen.findByTestId("adult-gate");
   await signInWithReturn();
@@ -264,20 +261,19 @@ test("settings update the active pronoun and revoke adult access while keeping t
     mockNavigate("/settings");
   });
   const originalId = h.runtime.service.getSnapshot()!.id;
-  fireEvent.press(await screen.findByRole("button", { name: "界面称呼，妳" }));
-  fireEvent.press(await screen.findByRole("radio", { name: "你" }));
-  await waitFor(() => expect(h.runtimeContext()?.snapshot?.addressPreference).toBe("你"));
-  await waitFor(() => expect(h.server().addressPreference).toBe("你"));
+  await screen.findByTestId("account-preference-rows");
+  expect(screen.queryByRole("button", { name: /称呼/u })).toBeNull();
+  expect(h.server().addressPreference).toBe("妳");
   fireEvent.press(screen.getByRole("button", { name: "成年确认，已确认年满 18 岁" }));
   fireEvent.press(screen.getByRole("button", { name: "撤销成年确认" }));
   await screen.findByTestId("adult-gate");
   await waitFor(() => expect(h.runtimeContext()).toBeNull());
-  await waitFor(() => expect(h.runtime.service.getSnapshot()).toMatchObject({ id: originalId, ageConfirmed: false, motivationIds: ["retained-local-choice"], addressPreference: "你" }));
+  await waitFor(() => expect(h.runtime.service.getSnapshot()).toMatchObject({ id: originalId, ageConfirmed: false, motivationIds: ["retained-local-choice"], addressPreference: "妳" }));
   expect(h.route().pathname).toBe("/journey/adult-gate");
   expect(screen.queryByRole("link", { name: "登录后保存现有选择" })).toBeNull();
   fireEvent.press(screen.getByRole("button", { name: /^我已年满 18 岁/u }));
   await screen.findByText("旅程地图");
-  expect(h.runtimeContext()?.snapshot).toMatchObject({ id: originalId, ageConfirmed: true, prefaceRead: true, addressPreference: "你" });
+  expect(h.runtimeContext()?.snapshot).toMatchObject({ id: originalId, ageConfirmed: true, prefaceRead: true, addressPreference: "妳" });
 });
 
 test("restarting and replacing the active review keep a saved declaration", async () => {
@@ -302,7 +298,8 @@ test("logout restores empty guest choices and a second account does not inherit 
   await screen.findByTestId("journey-preface");
   await act(async () => { mockNavigate("/auth/email"); });
   fireEvent.press(await screen.findByRole("button", { name: "前往设置" }));
-  await screen.findByRole("button", { name: "界面称呼，妳" });
+  await screen.findByTestId("account-preference-rows");
+  expect(screen.queryByRole("button", { name: /称呼/u })).toBeNull();
   await act(async () => { await h.auth()!.logout(); });
   await waitFor(() => expect(h.auth()?.status).toBe("signedOut"));
   await waitFor(() => expect(h.preferences.getSnapshot()).toMatchObject({ ready: true, owner: null, preferences: { ageConfirmed: false, addressPreference: null } }));

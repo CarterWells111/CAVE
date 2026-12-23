@@ -50,7 +50,7 @@ it("uses one structured provider completion and keeps private inputs out of inst
     expect(messages[0].content).toContain("事件提炼规则");
     expect(messages[0].content).not.toContain(memory.summary);
     expect(JSON.parse(messages[1].content)).toEqual({
-      kind: "chat", nickname: chat.nickname, firstChat: true,
+      kind: "chat", nickname: chat.nickname, firstChat: true, addressPreference: "你",
       messages: [{ content: chat.messages[0]!.content, role: "user", date: "2026-05-02" }],
       memories: [memory],
     });
@@ -73,18 +73,40 @@ it("uses one structured provider completion and keeps private inputs out of inst
   }
 });
 
-it.each([chat, report])("sends the optional form of address alongside the nickname for $kind", async request => {
+it.each([chat, report])("uses 你 regardless of legacy preferences and preserves nicknames for $kind", async request => {
   const complete = vi.fn<NonNullable<CaveChatOptions["complete"]>>(async () => ({ reply }));
   const send = createCaveChatService({ ...options, complete });
   const named = { ...request, nickname: "阿云" };
   for (const addressPreference of ["你", "妳"] as const) {
     const result = await send({ ...named, addressPreference }, signal);
     expect(result.status).toBe("ok");
-    expect(JSON.parse(complete.mock.calls.at(-1)![1])).toMatchObject({ nickname: named.nickname, addressPreference });
+    expect(JSON.parse(complete.mock.calls.at(-1)![1])).toMatchObject({ nickname: named.nickname, addressPreference: "你" });
   }
   await send(named, signal);
-  expect(JSON.parse(complete.mock.calls.at(-1)![1])).not.toHaveProperty("addressPreference");
-  expect(complete).toHaveBeenCalledTimes(3);
+  expect(JSON.parse(complete.mock.calls.at(-1)![1])).toMatchObject({ addressPreference: "你" });
+  await send({ ...request, nickname: "妳" }, signal);
+  expect(JSON.parse(complete.mock.calls.at(-1)![1])).toMatchObject({ nickname: "你", addressPreference: "你" });
+  expect(complete).toHaveBeenCalledTimes(4);
+});
+
+it.each(["妳", "您"])("keeps an explicit single-character nickname %s and multiline quotes", async nickname => {
+  const quote = '> 妳听我说。\n"妳说\n您需要空间。"';
+  const complete = vi.fn<NonNullable<CaveChatOptions["complete"]>>(async () => ({ reply: nickname + "，" + nickname + "提到：\n" + quote }));
+  const send = createCaveChatService({ ...options, complete });
+  const result = await send({ ...chat, nickname, addressPreference: "你" }, signal);
+  expect(result.message).toBe(nickname + "，你提到：\n" + quote);
+  expect(JSON.parse(complete.mock.calls[0]![1])).toMatchObject({ nickname, addressPreference: "你" });
+});
+
+it("normalizes only direct address in generated prose, keeping the nickname, quotes and input intact", async () => {
+  const content = "她提醒我：妳可以休息。";
+  const complete = vi.fn<NonNullable<CaveChatOptions["complete"]>>(async () => ({
+    reply: "小妳，您说她提醒过妳「妳可以休息」。",
+  }));
+  const send = createCaveChatService({ ...options, complete });
+  const result = await send({ ...chat, nickname: "小妳", messages: [{ ...chat.messages[0]!, content }] }, signal);
+  expect(result.message).toBe("小妳，你说她提醒过你「妳可以休息」。");
+  expect(JSON.parse(complete.mock.calls[0]![1])).toMatchObject({ nickname: "小妳", messages: [{ content }] });
 });
 
 it("requests next messages only on opt-in and keeps them separate from memory extraction", async () => {
@@ -168,7 +190,7 @@ it("never extracts from a report or when opted out, even when a provider returns
   const [prompt, data] = complete.mock.calls[0]!;
   expect(prompt).toContain("角色规则 report");
   expect(prompt).not.toContain("事件提炼规则");
-  expect(JSON.parse(data)).toEqual({ kind: "report", messages: [], report: report.reportContext.report, memories: [] });
+  expect(JSON.parse(data)).toEqual({ kind: "report", addressPreference: "你", messages: [], report: report.reportContext.report, memories: [] });
   expect(validateMemoryProposal).not.toHaveBeenCalled();
 });
 

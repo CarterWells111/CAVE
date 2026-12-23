@@ -61,10 +61,5 @@ export function AccountPreferencesProvider({ children, service: supplied }: Prop
 
 export const useOptionalAccountPreferences = () => useContext(Context);
 
-// Only provider-less journey previews need the legacy draft. Never read a
-// previous owner's draft while the current account's settings are loading.
-export function useEffectiveAddressPreference(legacy?: PreferenceValues["addressPreference"]): "你" | "妳" {
-  const account = useOptionalAccountPreferences();
-  const value = account === null ? legacy : account.ready ? account.preferences.addressPreference : null;
-  return value ?? DEFAULT_ADDRESS_PREFERENCE;
-}
+// Keep legacy preferences readable without applying them to system copy.
+export const useEffectiveAddressPreference: (legacy?: PreferenceValues["addressPreference"]) => "你" = () => DEFAULT_ADDRESS_PREFERENCE;

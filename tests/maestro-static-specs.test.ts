@@ -45,6 +45,7 @@ describe("Maestro release selectors", () => {
     expect(blocked).toBeGreaterThan(notice);
     expect(accept).toBeGreaterThan(blocked);
     expect(flow.indexOf('assertVisible: "选择一段旅程"')).toBeGreaterThan(accept);
+    expect(flow.slice(notice, accept)).toContain('assertVisible: "写给你"');
     expect(flow.slice(gate, accept)).not.toMatch(/tapOn: "(?:这样称呼我|你｜|妳｜)/u);
     expect(read(".maestro/back-edit.yaml")).not.toContain("返回上一页");
     expect(read(".maestro/deep-links.yaml")).toContain("cave:///journey/body-knowledge");
