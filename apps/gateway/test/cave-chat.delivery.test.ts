@@ -1,3 +1,4 @@
+import { ProviderError } from "../src/providers/types";
 import { expect, it, vi } from "vitest";
 import type { ChatRequest, MemoryContext } from "@cave/contracts/v2";
 import { createCaveChatService, type CaveChatOptions } from "../src/services/cave-chat";
@@ -188,4 +189,54 @@ it("strips all sidecars from a substantive answer that refuses coercion", async 
   expect(await live(complete)(request(), signal)).toStrictEqual({
     status: "ok", deliveryKind: "mixed", message: reply, references: [],
   });
+});
+
+it.each([
+  [{}, "invalid"],
+  [{ reply: "我不能帮助你。" }, "refusal"],
+  [{ reply: "你就是个废物。" }, "safety"],
+  [{ reply: "我记得你说过要慢一点。" }, "references"],
+] as const)("counts a rejected candidate and independent rewrite without logging content (%s)", async (first, outcome) => {
+  const record = vi.fn();
+  const complete = vi.fn<Complete>().mockResolvedValueOnce(first).mockResolvedValueOnce({ reply: "也许有委屈和失望。" });
+  const service = createCaveChatService({ providerMode: "live", buildCavePersona: () => "倾听。", complete, record });
+  const input = request();
+  if (input.kind !== "chat") throw new Error("chat expected");
+  input.includeSuggestions = false;
+  expect((await service(input, signal)).message).toBe("也许有委屈和失望。");
+  expect(record.mock.calls).toEqual([
+    [{ stage: "initial", outcome }],
+    [{ stage: "rewrite", outcome: "accepted" }],
+  ]);
+});
+
+it("counts fallback separately and isolates logger failures", async () => {
+  const record = vi.fn(() => { throw new Error("offline"); });
+  const complete = vi.fn<Complete>().mockResolvedValue({});
+  const service = createCaveChatService({ providerMode: "live", buildCavePersona: () => "倾听。", complete, record });
+  expect((await service(request(), signal)).deliveryKind).toBe("fallback");
+  expect(complete).toHaveBeenCalledTimes(2);
+  expect(record.mock.calls).toEqual([
+    [{ stage: "initial", outcome: "invalid" }],
+    [{ stage: "rewrite", outcome: "invalid" }],
+    [{ stage: "fallback", outcome: "generated" }],
+  ]);
+});
+
+it.each(["timeout", "provider_timeout", "cancelled", "error", "unavailable"])("distinguishes %s from review rejection", async outcome => {
+  const controller = new AbortController();
+  const record = vi.fn();
+  const complete = vi.fn<Complete>(async () => {
+    if (outcome === "provider_timeout") throw new ProviderError("timeout");
+    if (outcome === "error") throw new Error("private provider details");
+    if (outcome === "unavailable") return { status: "unavailable", reply: "暂不可用。" };
+    if (outcome === "cancelled") controller.abort();
+    return new Promise(() => {});
+  });
+  const service = createCaveChatService({
+    providerMode: "live", buildCavePersona: () => "倾听。", complete, record, timeoutMs: 10,
+  });
+  expect((await service(request(), controller.signal)).status).toBe("unavailable");
+  expect(complete).toHaveBeenCalledOnce();
+  expect(record.mock.calls).toEqual([[{ stage: "initial", outcome: outcome === "provider_timeout" ? "timeout" : outcome }]]);
 });
