@@ -3,6 +3,7 @@ import { usePathname } from "expo-router";
 import { type PropsWithChildren, useLayoutEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { AppState } from "react-native";
 import { getGatewayUrl } from "../../config/gateway";
+import { ScreenBottomClearance } from "../../core/ui/Screen";
 import { DEFAULT_ACCOUNT_DISPLAY_NAME } from "../account/domain/account-profile";
 import { useOptionalAccountPreferences } from "../account/runtime/AccountPreferencesProvider";
 import { useAccountProfile } from "../account/runtime/AccountProfileProvider";
@@ -105,6 +106,7 @@ export function CaveHost({ children, blocked }: PropsWithChildren<{ blocked: boo
     }
   }, [awaitingName, owner, navigation.panel, profile.status, chat.onOpen]);
   const { history, historyError, historyLoading, deleteHistory } = chat;
+  const [launcherHeight, setLauncherHeight] = useState(56);
   const library = useMemo<Library | null>(() => handle && snapshot ? {
     ...snapshot, history, deleteHistory,
     refresh: handle.refresh,
@@ -118,8 +120,11 @@ export function CaveHost({ children, blocked }: PropsWithChildren<{ blocked: boo
 
   return <CaveActionsContext.Provider value={actions}>
     <CaveLibraryContext.Provider value={library}>
-      {children}
+      <ScreenBottomClearance.Provider value={hidden || blocked ? 0 : launcherHeight + 32}>
+        {children}
+      </ScreenBottomClearance.Provider>
       {!hidden && !blocked && <CaveAiOverlay
+        onLauncherHeight={setLauncherHeight}
         {...navigation}
         messages={chat.messages}
         draft={chat.draft}

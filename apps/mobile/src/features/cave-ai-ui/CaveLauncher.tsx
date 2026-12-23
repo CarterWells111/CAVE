@@ -24,7 +24,7 @@ export function CaveLogo({ size }: { size: number }) {
   );
 }
 
-export function CaveLauncher({ greeting, onDismissGreeting, onPanelChange }: OverlayProps) {
+export function CaveLauncher({ greeting, onDismissGreeting, onPanelChange, onLauncherHeight }: OverlayProps) {
   const { color, typography } = useTheme();
   const insets = useContext(SafeAreaInsetsContext);
   const { fontScale, height } = useWindowDimensions();
@@ -36,6 +36,7 @@ export function CaveLauncher({ greeting, onDismissGreeting, onPanelChange }: Ove
   return (
     <View
       testID="cave-launcher"
+      onLayout={event => onLauncherHeight?.(event.nativeEvent.layout.height)}
       pointerEvents="box-none"
       style={[styles.row, { bottom, left: (insets?.left ?? 0) + 13, right: (insets?.right ?? 0) + 15 }]}
     >

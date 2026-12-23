@@ -14,6 +14,7 @@ export type OverlayProps = Readonly<{
   onPanelChange: (size: PanelSize) => void;
   greeting: string | null;
   onDismissGreeting: () => void;
+  onLauncherHeight?: (height: number) => void;
   messages: readonly ChatLine[];
   suggestions: readonly string[];
   draft: string;
