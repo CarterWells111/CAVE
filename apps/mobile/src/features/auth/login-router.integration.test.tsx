@@ -12,6 +12,7 @@ import TabsLayout from "../../../app/(tabs)/_layout";
 import AiRoute from "../../../app/(tabs)/ai";
 import AdultGateRoute from "../../../app/journey/adult-gate";
 import JourneyLayout from "../../../app/journey/_layout";
+import MemoryRoute from "../../../app/memory/index";
 import { useAuth, type AuthDependencies } from "./runtime/AuthProvider";
 import { AccountPreferencesService } from "../account/application/account-preferences-service";
 import { composeJourneyRuntime } from "../journey/runtime/journey-runtime";
@@ -80,6 +81,7 @@ function setup(ageConfirmed = true) {
   };
   const result = renderRouter({
     _layout: Root, "auth/_layout": AuthLayout, "auth/email": EmailAuthRoute, "(tabs)/_layout": TabsLayout,
+    "memory/index": MemoryRoute,
     "(tabs)/index": Home, "(tabs)/ai": AiRoute, "(tabs)/journey": Home, "(tabs)/profile": Profile, "underage-exit": UnderageExitRoute,
     "journey/_layout": JourneyLayout, "journey/welcome": Home, "journey/body-knowledge": PrivatePage,
     "journey/adult-gate": AdultGateRoute, "journey/preface": PrivatePage, "journey/overnight": PrivatePage,
@@ -148,6 +150,26 @@ test("AI restores the originating profile after guest declaration and authentica
   await waitFor(() => expect(result.getPathname()).toBe("/profile"));
   expect(screen.queryByText("聊一聊这份共同报告")).toBeNull();
   expect(screen.getByText("已登录的我的页面")).toBeTruthy();
+});
+
+test("the real memory page returns to a full-height conversation with the unsent draft intact", async () => {
+  const { result } = setup();
+  await screen.findByText("游客我的页面");
+  await login();
+  await waitFor(() => expect(mockPreferences.getSnapshot().syncStatus).toBe("saved"));
+  await waitFor(() => expect(mockRuntime.service.getSnapshot()?.ageConfirmed).toBe(true));
+  fireEvent.press(screen.getByRole("button", { name: "内界 AI" }));
+  const input = await screen.findByLabelText("发给内界 AI 的消息");
+  fireEvent(input, "focus");
+  fireEvent.changeText(input, "这句话还没有发出");
+  fireEvent.press(screen.getByLabelText("记忆卡片"));
+  await screen.findByText("完整对话");
+  expect(result.getPathname()).toBe("/memory");
+  expect(screen.queryByTestId("cave-ai-panel")).toBeNull();
+  fireEvent.press(screen.getByRole("button", { name: "返回" }));
+  expect(await screen.findByLabelText("返回半屏")).toBeTruthy();
+  expect(result.getPathname()).toBe("/profile");
+  expect(screen.getByLabelText("发给内界 AI 的消息")).toHaveProp("value", "这句话还没有发出");
 });
 
 test("cancelling AI login returns to the original profile without opening the panel", async () => {

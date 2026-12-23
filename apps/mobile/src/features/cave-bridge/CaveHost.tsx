@@ -116,21 +116,24 @@ export function CaveHost({ children, blocked }: PropsWithChildren<{ blocked: boo
       chat.onOpen();
     }
   }, [awaitingName, owner, navigation.panel, profile.status, chat.onOpen]);
-  const { history, historyError, historyLoading, deleteHistory } = chat;
+  const { history, historyError, historyLoading, deleteHistory, refreshHistory } = chat;
   const [launcherHeight, setLauncherHeight] = useState(56);
   const library = useMemo<Library | null>(() => handle && snapshot ? {
     ...snapshot, history, deleteHistory,
-    refresh: handle.refresh,
+    refresh: () => {
+      handle.refresh();
+      if (historyError) refreshHistory();
+    },
     deleteMemory: handle.deleteMemory,
     updateMemory: handle.updateMemory,
     discardConflict: handle.discardConflict,
     loading: snapshot.loading || historyLoading,
     error: snapshot.error ?? historyError,
     syncNotice: snapshot.conflicts?.length ? "有不同版本的记忆，请打开详情核对。" : snapshot.syncNotice,
-  } : null, [handle, snapshot, history, deleteHistory, historyLoading, historyError]);
+  } : null, [handle, snapshot, history, deleteHistory, historyLoading, historyError, refreshHistory]);
 
   return <CaveActionsContext.Provider value={actions}>
-    <CaveLibraryContext.Provider value={pending ? null : library}>
+    <CaveLibraryContext.Provider value={library}>
       <ScreenBottomClearance.Provider value={hidden || blocked ? 0 : launcherHeight + 32}>
         {children}
       </ScreenBottomClearance.Provider>
@@ -142,6 +145,7 @@ export function CaveHost({ children, blocked }: PropsWithChildren<{ blocked: boo
         onDraftChange={chat.onDraftChange}
         onSend={text => { if (owner && permitted.current === owner) chat.onSend(text); }}
         onRetry={() => { if (owner && permitted.current === owner) chat.onRetry(); }}
+        retryable={chat.retryable}
         busy={chat.busy || profile.status === "loading"}
         error={chat.error}
         suggestions={chat.suggestions}

@@ -45,6 +45,25 @@ test("an expanded conversation resumes only after leaving and returning to the o
   expect(result.current.navigation.panel).toBe("closed");
 });
 
+test("waiting for age or profile confirmation disables discussion until both decisions settle", () => {
+  const discuss = jest.fn();
+  const report = { status: "ready" as const, sections: { commonAndDifferences: "共同点", adviceForBoth: "建议", nextSteps: "下一步" } };
+  const { result, rerender } = renderHook(({ checking, loading }: { checking: boolean; loading: boolean }) =>
+    useOverlayNavigation("first", jest.fn(), discuss, checking, loading), {
+    initialProps: { checking: true, loading: false },
+  });
+  expect(result.current.actions.canDiscuss).toBe(false);
+  act(() => result.current.actions.discussReport(report));
+  rerender({ checking: false, loading: true });
+  expect(result.current.actions.canDiscuss).toBe(false);
+  act(() => result.current.actions.discussReport(report));
+  expect(discuss).not.toHaveBeenCalled();
+  rerender({ checking: false, loading: false });
+  expect(result.current.actions.canDiscuss).toBe(true);
+  act(() => result.current.actions.discussReport(report));
+  expect(discuss).toHaveBeenCalledTimes(1);
+});
+
 test("only an explicit discussion projects the three public sections into AI", () => {
   mockPath = "/rooms/sample";
   const { result, open, discuss } = setup();
