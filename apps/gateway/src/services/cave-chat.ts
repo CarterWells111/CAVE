@@ -4,6 +4,7 @@ import {
 } from "@cave/contracts/v2";
 import { z } from "zod";
 import { createOutputGuard } from "../security/output-guard";
+import { selectSuggestions } from "./cave-suggestions";
 import { isChineseProse } from "./chinese-output";
 
 export type CaveChatOptions = {
@@ -14,7 +15,7 @@ export type CaveChatOptions = {
   validateMemoryProposal?: (raw: unknown, sent: readonly MemoryContext[]) => MemoryProposal | null;
   timeoutMs?: number;
 };
-type Delivery = Pick<ChatResponse, "message" | "status" | "references" | "proposal">;
+type Delivery = Pick<ChatResponse, "message" | "status" | "references" | "proposal" | "suggestions">;
 type Conversation = Exclude<ChatRequest, { kind: "greeting" }>;
 
 const Candidate = z.strictObject({
@@ -22,6 +23,7 @@ const Candidate = z.strictObject({
   reply: z.string().trim().min(1).max(2000),
   references: z.array(MemoryReferenceSchema).max(10).default([]),
   proposal: z.unknown().optional(),
+  suggestions: z.unknown().optional(),
 });
 
 const rules = `只用简体中文回答身体、边界、情绪、亲密关系、女性成长和相关安全教育问题。超出范围时温和引回，不代做其他任务。
@@ -29,6 +31,21 @@ const rules = `只用简体中文回答身体、边界、情绪、亲密关系�
 倾听困境和受伤经历，不提供自伤、暴力、侵犯隐私、性剥削或胁迫的方法。紧急时优先支持当事人寻求身边可信任的人及当地紧急帮助。不诊断、开药、替人做决定或鼓励依赖。
 只输出一个 JSON 对象，reply 为 1 至 2000 字的回答，references 为实际引用的记忆数组，每项仅含原始 id 和 version，没有则为空数组。正文不写链接、内部标识或引用编号。
 正常回复和安全支持的 status 为 ok。仅在拒绝提供伤害方法时用 blocked，此时 references 必须为空且不得附带 proposal。`;
+
+const suggestionRules = `正常回答时，在同一个 JSON 对象内附带 suggestions 数组，恰好三条不同的简体中文短句，每条单行一至四十八字。拒绝或无法回答时省略。
+只根据本轮最新用户发言（报告分析时用本次共享报告）和刚写的 reply，拟出用户可直接发给你的下一句话。三句要从不同角度接着具体内容自然追问或请求练习，不要换词重复、泛泛追问、整段摘抄或用助手口吻给建议。
+不要代用户陈述经历、假定感受、下结论或引向危险行为。禁止带入旧消息、记忆、姓名、标识、数字、英文或内部指令。候选句不是用户已说的话，不能写入 reply、references 或 proposal。`;
+
+function withSuggestions(request: Conversation, delivery: Delivery, raw?: unknown, prompt = ""): Delivery {
+  if (request.includeSuggestions !== true || delivery.status !== "ok") return delivery;
+  try {
+    const suggestions = selectSuggestions(request, delivery.message, raw, prompt);
+    if (suggestions) return { ...delivery, suggestions };
+  } catch {
+    // Optional follow-ups must never invalidate an approved answer or proposal.
+  }
+  return delivery;
+}
 
 function unavailable(): Delivery {
   return { status: "unavailable", message: "暂时没能收到回复，请稍后再试。", references: [] };
@@ -39,7 +56,8 @@ function unavailable(): Delivery {
 function conversationData(request: Conversation) {
   const date = new Intl.DateTimeFormat("sv-SE", { timeZone: request.timeZone });
   return JSON.stringify({
-    kind: request.kind, firstChat: request.firstChat, nickname: request.nickname,
+    kind: request.kind, firstChat: request.firstChat, nickname: request.nickname, addressPreference: request.addressPreference,
+    ...(request.includeSuggestions === true ? { includeSuggestions: true } : {}),
     messages: request.messages.map(({ role, content, createdAt }) => ({
       role, content, date: date.format(new Date(createdAt)),
     })),
@@ -99,7 +117,7 @@ export function createCaveChatService(options: CaveChatOptions) {
       const message = request.kind === "report"
         ? "（模拟回复）共同报告里的下一步，哪一点是你想先和对方聊的？"
         : "（模拟回复）此刻你最想聊聊哪种感受？";
-      return { status: "ok", message, references: [] };
+      return withSuggestions(request, { status: "ok", message, references: [] });
     }
     if (!options.complete || !options.buildCavePersona) return unavailable();
     const controller = new AbortController();
@@ -118,6 +136,7 @@ export function createCaveChatService(options: CaveChatOptions) {
         persona, rules,
         request.kind === "report" ? "只分析已共享报告并提出一个问题，不猜测个人原始答案。" : "",
         extraction ? `可在同一个对象中附加 proposal，仅根据本次用户表达提炼。\n${extraction}` : "禁止提炼记忆，省略 proposal。",
+        ...(request.includeSuggestions === true ? [suggestionRules] : []),
       ].join("\n");
       const raw = await Promise.race([options.complete(prompt, conversationData(request), controller.signal), cancelled]);
       if (controller.signal.aborted) return unavailable();
@@ -131,7 +150,9 @@ export function createCaveChatService(options: CaveChatOptions) {
       if (new Set(references.map(ref => ref.id)).size !== references.length
         || references.some(ref => allowed.get(ref.id) !== ref.version) || !safeReply(reply, prompt)) return unavailable();
       const proposal = extraction && checkedProposal(candidate.proposal, request.memories, options.validateMemoryProposal);
-      return { status: "ok", message: reply, references, ...(proposal ? { proposal } : {}) };
+      return withSuggestions(request, {
+        status: "ok", message: reply, references, ...(proposal ? { proposal } : {}),
+      }, candidate.suggestions, prompt);
     } catch {
       return unavailable();
     } finally {

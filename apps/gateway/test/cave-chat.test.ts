@@ -31,6 +31,7 @@ const proposal: MemoryProposal = {
   entry: { id: crypto.randomUUID(), date: "2026-05-02", content: "表达了沟通偏好。" },
 };
 const reply = "你希望提前沟通，想先谈哪一件事？";
+const suggestions = ["提前沟通时怎么开口比较自然？", "哪些事情适合提前沟通？", "如果沟通时意见不同怎么办？"];
 const signal = new AbortController().signal;
 const options: CaveChatOptions = {
   providerMode: "live",
@@ -69,6 +70,71 @@ it("uses one structured provider completion and keeps private inputs out of inst
   expect(validateMemoryProposal).toHaveBeenCalledWith(proposal, [memory]);
   for (const text of [memory.summary, chat.messages[0]!.content, reply, ref.id, base.sessionId]) {
     expect(JSON.stringify(logger.mock.calls)).not.toContain(text);
+  }
+});
+
+it.each([chat, report])("sends the optional form of address alongside the nickname for $kind", async request => {
+  const complete = vi.fn<NonNullable<CaveChatOptions["complete"]>>(async () => ({ reply }));
+  const send = createCaveChatService({ ...options, complete });
+  const named = { ...request, nickname: "阿云" };
+  for (const addressPreference of ["你", "妳"] as const) {
+    const result = await send({ ...named, addressPreference }, signal);
+    expect(result.status).toBe("ok");
+    expect(JSON.parse(complete.mock.calls.at(-1)![1])).toMatchObject({ nickname: named.nickname, addressPreference });
+  }
+  await send(named, signal);
+  expect(JSON.parse(complete.mock.calls.at(-1)![1])).not.toHaveProperty("addressPreference");
+  expect(complete).toHaveBeenCalledTimes(3);
+});
+
+it("requests next messages only on opt-in and keeps them separate from memory extraction", async () => {
+  const complete = vi.fn<NonNullable<CaveChatOptions["complete"]>>(async () => ({
+    reply, references: [ref], proposal, suggestions,
+  }));
+  const validateMemoryProposal = vi.fn(() => proposal);
+  const send = createCaveChatService({ ...options, complete, validateMemoryProposal });
+  const result = await send({ ...chat, includeSuggestions: true }, signal);
+  expect(result).toMatchObject({ status: "ok", message: reply, references: [ref], suggestions });
+  expect(complete).toHaveBeenCalledOnce();
+  expect(complete.mock.calls[0]![0]).toContain("suggestions");
+  expect(JSON.parse(complete.mock.calls[0]![1]).includeSuggestions).toBe(true);
+  expect(validateMemoryProposal).toHaveBeenCalledWith(proposal, [memory]);
+  expect(JSON.stringify(result.proposal)).not.toContain(suggestions[0]);
+  for (const request of [chat, { ...chat, includeSuggestions: false }]) {
+    const legacy = await send(request, signal);
+    expect(legacy.status).toBe("ok");
+    expect(legacy).not.toHaveProperty("suggestions");
+    expect(complete.mock.calls.at(-1)![0]).not.toContain("suggestions");
+    expect(JSON.parse(complete.mock.calls.at(-1)![1])).not.toHaveProperty("includeSuggestions");
+  }
+});
+
+it("recovers malformed or missing suggestions without losing a valid answer, references or proposal", async () => {
+  for (const raw of [undefined, null, {}, "继续", [null, 1, {}], [reply], [...suggestions, reply], Array(3).fill(reply)]) {
+    const complete = vi.fn(async () => ({ reply, references: [ref], proposal, suggestions: raw }));
+    const send = createCaveChatService({ ...options, complete });
+    const result = await send({ ...chat, includeSuggestions: true }, signal);
+    expect(result).toMatchObject({ status: "ok", message: reply, references: [ref], proposal: { kind: "update", id: ref.id } });
+    expect(result.suggestions).toHaveLength(3);
+    expect(new Set(result.suggestions).size).toBe(3);
+    expect(complete).toHaveBeenCalledOnce();
+  }
+});
+
+it("suggests locally on mock chat and report only, never on greetings or rejected responses", async () => {
+  const complete = vi.fn();
+  const mock = createCaveChatService({ providerMode: "mock", complete });
+  for (const request of [chat, report]) {
+    expect((await mock({ ...request, includeSuggestions: true }, signal)).suggestions).toHaveLength(3);
+    expect(await mock(request, signal)).not.toHaveProperty("suggestions");
+  }
+  expect(await mock(greeting, signal)).not.toHaveProperty("suggestions");
+  expect(complete).not.toHaveBeenCalled();
+  for (const raw of [{ status: "blocked" }, { status: "unavailable" }, { references: [{ ...ref, version: 2 }] }]) {
+    const send = createCaveChatService({ ...options, complete: async () => ({ reply, suggestions, ...raw }) });
+    const result = await send({ ...chat, includeSuggestions: true }, signal);
+    expect(result.status).not.toBe("ok");
+    expect(result).not.toHaveProperty("suggestions");
   }
 });
 
