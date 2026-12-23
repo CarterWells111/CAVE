@@ -9,7 +9,7 @@ import { AppState, type AppStateStatus } from "react-native";
 import type { AssistantHistoryRepository } from "../assistant/history/assistant-history-repository";
 import type { HistoryItem, MemoryLink, OverlayProps, ReadyReport } from "../cave-bridge";
 import { CaveClientError, createCaveClient, type CaveClientOptions } from "./client";
-import { canGreet, introduction, publicReport, requestMessages } from "./conversation";
+import { canGreet, introduction, isChoiceOnly, publicReport, reportAnalysis, requestMessages } from "./conversation";
 import { createCaveHistory, type LocalSession } from "./history";
 
 export type CaveChatOptions = CaveClientOptions & {
@@ -25,6 +25,7 @@ export type CaveChatOptions = CaveClientOptions & {
 };
 
 type Snapshot = Pick<OverlayProps, "messages" | "draft" | "busy" | "error" | "remaining" | "greeting"> & {
+  retryable: boolean;
   history: readonly HistoryItem[];
   historyLoading: boolean;
   historyError: string | null;
@@ -32,11 +33,12 @@ type Snapshot = Pick<OverlayProps, "messages" | "draft" | "busy" | "error" | "re
 export type CaveChat = Snapshot & Omit<OverlayProps, "panel" | "onPanelChange" | "onOpenRooms" | "onOpenMemory"> & {
   onOpen(): void;
   discussReport(report: ReadyReport): void;
+  refreshHistory(): void;
   deleteHistory(id: string): Promise<void>;
 };
 type Pending = { text: string; report?: ReportContext; requestId: string; payloadKey?: string };
 const EMPTY: Snapshot = {
-  messages: [], draft: "", busy: false, error: null, remaining: null, greeting: null,
+  messages: [], draft: "", busy: false, error: null, retryable: false, remaining: null, greeting: null,
   history: [], historyLoading: false, historyError: null,
 };
 const suggestions = ["我想聊聊最近的感受", "怎样表达自己的边界？", "亲密关系中怎么说不？"];
@@ -91,7 +93,9 @@ function createRuntime(
   }
 
   function publish(change: Partial<Snapshot>) {
-    snapshot = { ...snapshot, ...change };
+    // A retry applies only to the specific send error that enabled it.
+    const retryable = change.error === undefined ? snapshot.retryable : change.retryable === true;
+    snapshot = { ...snapshot, ...change, retryable };
     listeners.forEach(listener => listener());
   }
 
@@ -201,7 +205,7 @@ function createRuntime(
     if (!mounted) return;
     dismiss();
     checkExpiry();
-    if (!lastUsage || deviceZone !== timeZone() || Date.now() >= Date.parse(lastUsage.resetsAt)) {
+    if (!lastUsage || snapshot.remaining === null || deviceZone !== timeZone() || Date.now() >= Date.parse(lastUsage.resetsAt)) {
       void refreshUsage(false);
     }
     if (snapshot.historyLoading) { openQueued = true; return; }
@@ -226,7 +230,8 @@ function createRuntime(
     } as const;
     const request: ChatRequest = report
       ? { ...base, memories: [], kind: "report", messages: [], reportContext: report, extractMemory: false }
-      : { ...base, memories: [], kind: "chat", messages: requestMessages(session), extractMemory: Boolean(applyProposal) };
+      : { ...base, memories: [], kind: "chat", messages: requestMessages(session),
+          extractMemory: Boolean(applyProposal) && !isChoiceOnly(text) };
     retry = pending;
     publish({ busy: true, error: null });
     let sent: MemoryContext[] = [];
@@ -254,7 +259,8 @@ function createRuntime(
       if (!current()) return;
       recordUsage(reply.usage);
       if (reply.status === "unavailable" || reply.status === "quota-exceeded") {
-        publish({ error: reply.message });
+        if (reply.status === "quota-exceeded") retry = null;
+        publish({ error: reply.message, retryable: retry !== null });
         return;
       }
       const links: MemoryLink[] = [];
@@ -302,12 +308,15 @@ function createRuntime(
         }
         if (created?.kind === "created") links.push(created);
       }
-      const replay = !report && !sent.length && !reply.proposal && reply.status === "ok";
+      const replay = !sent.length && !reply.proposal && reply.status === "ok";
       const now = Date.now();
       const messages = session.messages.slice();
-      messages[messages.length - 1] = { ...messages[messages.length - 1]!, replay };
+      // The report button is not user testimony. Leave its placeholder as a
+      // boundary so only the assistant's analysis starts the follow-up window.
+      if (!report) messages[messages.length - 1] = { ...messages[messages.length - 1]!, replay };
       messages.push({
-        id: randomUUID(), role: "assistant", text: reply.message, createdAt: iso(now), replay,
+        id: randomUUID(), role: "assistant", text: report ? reportAnalysis(reply.message, report) : reply.message,
+        createdAt: iso(now), replay,
         ...(links.length ? { links } : {}),
       });
       save({ id: session.id, lastActivityAt: now, messages });
@@ -319,9 +328,26 @@ function createRuntime(
         return;
       }
       const code = error instanceof CaveClientError ? error.code : null;
-      publish({ error: code === "unauthorized" ? "请重新登录后再试。" :
-        code === "quota-exceeded" ? "今天的次数已用完，明天再聊吧。" :
-          code === "rate-limit" ? "请稍等一下再试。" : "暂时无法回复，请稍后重试。" });
+      if (code === "already-submitted") {
+        retry = null;
+        publish({ error: "这条请求已提交或正在处理，请勿重复发送。", remaining: null });
+        void refreshUsage(false);
+        return;
+      }
+      if (code === "unsafe-context") {
+        retry = null;
+        invalidateLinks();
+        publish({ error: "本次使用的记忆暂时不可用，请检查记忆权限和同步状态。" });
+        return;
+      }
+      if (code !== "network" && code !== "rate-limit" && code !== null) retry = null;
+      publish({
+        retryable: retry !== null,
+        error: code === "unauthorized" ? "请重新登录后再试。" :
+          code === "quota-exceeded" ? "今天的次数已用完，明天再聊吧。" :
+            code === "rate-limit" ? "请稍等一下再试。" :
+              retry ? "暂时无法回复，请稍后重试。" : "这次未能获取回复。",
+      });
     } finally {
       if (sending === operation) {
         sending = null;
@@ -351,24 +377,34 @@ function createRuntime(
     if (waiting) submit(waiting);
   }
 
-  function start() {
-    if (!store) return;
-    mounted = true;
-    const generation = ++epoch;
-    const unsubscribe = store.subscribeToClear(reset);
-    publish({ historyLoading: true });
+  function readHistory(restoreSession: boolean) {
+    if (!mounted || !store || (!restoreSession && snapshot.historyLoading)) return;
+    const generation = epoch;
+    publish({ historyLoading: true, historyError: null });
     void store.load(Date.now()).then(loaded => {
       if (generation !== epoch) return;
-      session = loaded.active;
-      opened = loaded.opened;
+      // Only startup can restore a session. An archive refresh may finish after
+      // a reply was received but before its queued save reached the repository.
+      if (restoreSession) session = loaded.active;
+      opened ||= loaded.opened;
+      const live = snapshot.history.find(row => row.id === session?.id);
+      const history = live ? [live, ...loaded.history.filter(row => row.id !== live.id)] : loaded.history;
       checkExpiry();
-      publish({ history: loaded.history, historyLoading: false, messages: session?.messages ?? [] });
+      publish({ history, historyLoading: false, messages: session?.messages ?? [] });
       flush();
     }).catch(() => {
       if (generation !== epoch) return;
       publish({ historyError, historyLoading: false });
       flush();
     });
+  }
+
+  function start() {
+    if (!store) return;
+    mounted = true;
+    epoch++;
+    const unsubscribe = store.subscribeToClear(reset);
+    readHistory(true);
 
     let backgroundAt: number | null = null;
     let activated = false;
@@ -413,6 +449,7 @@ function createRuntime(
     },
     actions: {
       suggestions, onOpen, deleteHistory, onDismissGreeting: dismiss,
+      refreshHistory() { readHistory(false); },
       onDraftChange(draft: string) { if (mounted) { checkExpiry(); publish({ draft }); } },
       onSend(value: string) {
         const text = value.trim();
@@ -423,7 +460,7 @@ function createRuntime(
       onRetry() {
         if (!mounted || sending) return;
         checkExpiry();
-        if (retry) void perform(retry);
+        if (snapshot.retryable && retry) void perform(retry);
       },
       discussReport(report: ReadyReport) {
         if (!mounted) return;

@@ -75,6 +75,73 @@ afterEach(() => {
 });
 const flush = async (change?: () => void) => { await act(async () => { change?.(); }); };
 
+test("history retry reads the signed-in owner's archive and does not replace a newer conversation", async () => {
+  const { options, requests } = fixture();
+  const repo = options.historyRepository!;
+  const previous = renderHook(() => useCaveChat(options));
+  await flush(() => previous.result.current.onSend("上次交流"));
+  const rows = await repo.list(accountId);
+  previous.unmount();
+  const list = jest.spyOn(repo, "list").mockRejectedValueOnce(new Error("temporary"));
+  const { result } = renderHook(() => useCaveChat(options));
+  await flush();
+  expect(result.current.historyError).toBeTruthy();
+  await flush(() => result.current.onSend("新的交流"));
+  await flush(() => result.current.onDraftChange("正在输入"));
+  const current = result.current.messages;
+  list.mockResolvedValueOnce(rows);
+  await flush(() => { result.current.refreshHistory(); result.current.refreshHistory(); });
+  expect(result.current.historyError).toBeNull();
+  expect(result.current.historyLoading).toBe(false);
+  expect(result.current.history.map(item => item.title)).toEqual(["新的交流", "上次交流"]);
+  expect(result.current.messages).toEqual(current);
+  expect(result.current.draft).toBe("正在输入");
+  await flush(() => result.current.onSend("接下来"));
+  expect(requests.at(-1)?.sessionId).toBe(requests[1]?.sessionId);
+  expect(JSON.stringify(requests.at(-1))).not.toContain("上次交流");
+});
+
+test("a reply that arrives during a history read remains visible in the current and archived conversation", async () => {
+  let reply!: () => void;
+  const { options } = fixture(() => new Promise(resolve => { reply = () => resolve({ message: "新的回复" }); }));
+  const { result } = renderHook(() => useCaveChat(options));
+  await flush(() => result.current.onSend("发出"));
+  const repo = options.historyRepository!;
+  const rows = await repo.list(accountId);
+  let finish!: () => void;
+  jest.spyOn(repo, "list").mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve(rows); }));
+  await flush(result.current.refreshHistory);
+  expect(result.current.historyLoading).toBe(true);
+  await flush(reply);
+  await flush(finish);
+  expect(result.current.messages.at(-1)?.text).toBe("新的回复");
+  expect(result.current.history[0]?.messages.at(-1)?.text).toBe("新的回复");
+  expect(result.current.history).toHaveLength(1);
+});
+
+test.each(["clear", "switch", "delete"])("a delayed history retry cannot restore rows after %s", async action => {
+  const { options } = fixture();
+  const { result, rerender } = renderHook((opts: CaveChatOptions) => useCaveChat(opts), { initialProps: options });
+  await flush(() => result.current.onSend("仅原账号可见"));
+  const repo = options.historyRepository!;
+  const rows = await repo.list(accountId);
+  let finish!: () => void;
+  const list = jest.spyOn(repo, "list").mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve(rows); }));
+  const refresh = result.current.refreshHistory;
+  await flush(refresh);
+  if (action === "switch") rerender({ ...options, accountId: "another" });
+  else if (action === "clear") await act(async () => repo.clearOwner(accountId));
+  else act(() => { void result.current.deleteHistory(result.current.history[0]!.id); });
+  await flush(finish);
+  if (action === "switch") {
+    await flush(refresh);
+    expect(list.mock.calls).toEqual([[accountId], ["another"]]);
+  }
+  expect(result.current.history).toEqual([]);
+  expect(result.current.messages).toEqual([]);
+  expect(result.current.historyLoading).toBe(false);
+});
+
 test("intro and draft survive navigation, expire at exactly an idle hour, archive never resumes", async () => {
   const { options, requests } = fixture();
   const mounted = renderHook(() => useCaveChat({ ...options, displayName: "小云" }));
@@ -113,7 +180,8 @@ test("intro and draft survive navigation, expire at exactly an idle hour, archiv
 });
 
 test("only explicit public ready reports with a scenario trigger one immediate isolated analysis", async () => {
-  const { options, requests } = fixture();
+  const analysis = "第一点是怎么开口，第二点是怎样暂停。你更想先聊哪一点？";
+  const { options, requests } = fixture(async req => req.kind === "report" ? { message: analysis } : {});
   const selectMemories = jest.fn(async () => [card]);
   const applyProposal = jest.fn(async () => null);
   const { result } = renderHook(() => useCaveChat({ ...options, selectMemories, applyProposal }));
@@ -138,9 +206,55 @@ test("only explicit public ready reports with a scenario trigger one immediate i
   expect(JSON.stringify(result.current.history)).not.toContain(ready.sections.nextSteps);
   await flush(() => result.current.discussReport({ status: "ready", sections: ready.sections }));
   expect(requests).toHaveLength(1);
-  await flush(() => result.current.onSend("接着说"));
+  await flush(() => result.current.onSend("第二点"));
   expect(JSON.stringify(requests[1])).not.toContain(ready.sections.nextSteps);
-  expect(requests[1]!.messages).toHaveLength(1);
+  expect(requests[1]).not.toHaveProperty("reportContext");
+  expect(requests[1]).toMatchObject({
+    kind: "chat", sessionId: requests[0]!.sessionId, extractMemory: false,
+    messages: [{ role: "assistant", content: analysis }, { role: "user", content: "第二点" }],
+  });
+  expect(applyProposal).not.toHaveBeenCalled();
+  // Memory-assisted answers remain a boundary, even after a report.
+  selectMemories.mockResolvedValue([]);
+  await flush(() => result.current.onSend("下一步呢？"));
+  expect(requests[2]!.messages.map(m => m.content)).toEqual(["下一步呢？"]);
+});
+
+test("only the public interpretation survives remount, and extraction receives the user's own follow-up", async () => {
+  const analysis = "第一点是节奏，第二点是边界。你更在意哪一点？";
+  const detail = "我希望以后每次靠近前都先问问我的意见";
+  const proposal = { kind: "create" as const, draft: {
+    category: "boundaries" as const, title: "靠近前先问", summary: detail, people: [],
+    timeline: [{ id: card.id, content: detail, date: "2026-02-17" }],
+  } };
+  const { options, requests } = fixture(async req => {
+    if (req.kind === "report") return { message: Object.values(ready.sections).join("\n") + analysis };
+    if (req.messages.at(-1)?.content === detail) return { proposal };
+    return {};
+  });
+  const applyProposal = jest.fn(async () => null);
+  const mounted = renderHook(() => useCaveChat({ ...options, applyProposal }));
+  await flush(() => mounted.result.current.onSend("之前的聊天"));
+  await flush(() => mounted.result.current.discussReport(ready));
+  mounted.unmount();
+  const { result } = renderHook(() => useCaveChat({ ...options, applyProposal }));
+  await flush(() => result.current.onSend("我选第二点。"));
+  expect(requests[2]).toMatchObject({ extractMemory: false, messages: [
+    { role: "assistant", content: expect.stringContaining(analysis) }, { role: "user", content: "我选第二点。" },
+  ] });
+  await flush(() => result.current.onSend(detail));
+  expect(requests[3]).toMatchObject({ extractMemory: true });
+  expect(requests[3]!.messages[0]?.content).toContain(analysis);
+  expect(applyProposal).toHaveBeenCalledTimes(1);
+  expect(applyProposal).toHaveBeenCalledWith(proposal, [], detail);
+  const stored = await options.historyRepository!.list(accountId);
+  for (const original of Object.values(ready.sections)) {
+    expect(JSON.stringify([stored, requests.slice(2)])).not.toContain(original);
+  }
+  await flush(() => jest.advanceTimersByTime(hour));
+  await flush(() => result.current.onSend("再聊聊"));
+  expect(requests[4]!.sessionId).not.toBe(requests[1]!.sessionId);
+  expect(requests[4]!.messages.map(m => m.content)).toEqual(["再聊聊"]);
 });
 
 test("an elapsed session stays archived after remount and device clock rollback", async () => {
@@ -359,4 +473,55 @@ test("greetings only on authorized opens, not brief background jitter, and use n
   await flush(result.current.onDismissGreeting);
   await resume(5 * hour);
   expect(requests).toHaveLength(2);
+});
+
+test("a lost response followed by 409 ends retries and refreshes the balance with GET only", async () => {
+  let used = 0;
+  const { options, fetch } = fixture(undefined, () => usage({ used }));
+  const { result } = renderHook(() => useCaveChat(options));
+  await flush(result.current.onOpen);
+  expect(result.current.remaining).toBe(50);
+  fetch.mockClear();
+  fetch.mockRejectedValueOnce(new Error("lost response")).mockImplementationOnce(async (_, init) => {
+    const { requestId } = JSON.parse(String(init?.body)) as ChatRequest;
+    used = 1;
+    return {
+      ok: false, status: 409, text: async () => JSON.stringify({
+        contractVersion: "1", requestId, code: "INVALID_REQUEST", messageKey: "gateway.invalid_request",
+      }),
+    } as Response;
+  });
+  await flush(() => result.current.onSend("想聊一聊"));
+  expect(result.current.retryable).toBe(true);
+  await flush(result.current.onRetry);
+  expect(result.current.error).toContain("已提交");
+  expect(result.current.retryable).toBe(false);
+  expect(result.current.busy).toBe(false);
+  expect(result.current.remaining).toBe(49);
+  await flush(result.current.onRetry);
+  expect(fetch.mock.calls.map(([, init]) => init?.method)).toEqual(["POST", "POST", "GET"]);
+  expect(fetch.mock.calls[1]?.[1]?.body).toBe(fetch.mock.calls[0]?.[1]?.body);
+  expect(String(fetch.mock.calls[2]?.[0])).toContain("/v2/assistant/usage?");
+  expect(result.current.messages.at(-1)?.role).toBe("user");
+});
+
+test("403 UNSAFE_CONTEXT stops retries and never resends revoked memories", async () => {
+  const { options, fetch } = fixture();
+  const { result } = renderHook(() => useCaveChat({ ...options, selectMemories: async () => [card] }));
+  await flush(result.current.onOpen);
+  fetch.mockClear();
+  fetch.mockImplementationOnce(async (_, init) => {
+    const { requestId } = JSON.parse(String(init?.body)) as ChatRequest;
+    return {
+      ok: false, status: 403, text: async () => JSON.stringify({
+        contractVersion: "1", requestId, code: "UNSAFE_CONTEXT", messageKey: "gateway.unsafe_context",
+      }),
+    } as Response;
+  });
+  await flush(() => result.current.onSend("继续聊上次提过的事"));
+  expect(result.current.error).toContain("记忆");
+  expect(result.current.retryable).toBe(false);
+  await flush(result.current.onRetry);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(result.current.remaining).toBe(50);
 });

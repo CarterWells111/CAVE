@@ -112,6 +112,20 @@ test("distinguishes a shared quota from throttling and never surfaces server det
   }
 });
 
+test("maps v2 duplicate and revoked-context errors without exposing the server envelope", async () => {
+  for (const [status, code, expected] of [
+    [409, "INVALID_REQUEST", "already-submitted"],
+    [403, "UNSAFE_CONTEXT", "unsafe-context"],
+    [403, "AUTH_UNAUTHORIZED", "unauthorized"],
+  ] as const) {
+    const body = {
+      contractVersion: "1", requestId: request.requestId, code,
+      messageKey: code === "AUTH_UNAUTHORIZED" ? "auth.unauthorized" : `gateway.${code.toLowerCase()}`,
+    };
+    await expect(fixture(body, status).send(request, signal())).rejects.toMatchObject({ code: expected, message: expected });
+  }
+});
+
 test("does not send after revocation interrupted the refresh, even if storage resolves later", async () => {
   const fetch = jest.fn(async () => reply(result));
   const client = createCaveClient({ ...settings, fetch });

@@ -18,6 +18,8 @@ describe("CAVE persona boundaries", () => {
     expect(chat).toContain("关闭 AI 查看或删除");
     expect(chat).toContain("工作、学习");
     expect(chat).toContain("不扩大可回答的主题");
+    expect(chat).toContain("结合之前助手的分析和问题继续聊");
+    expect(chat).toContain("共同报告、助手的分析和提问都不能作为记忆证据");
   });
 
   it("distinguishes shared report analysis from a bystander-safe greeting", () => {

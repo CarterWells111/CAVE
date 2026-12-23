@@ -1,3 +1,4 @@
+import { ApiErrorResponseSchema } from "@cave/contracts";
 import {
   CAVE_V2_ROUTES, ChatExchangeSchema, ChatRequestSchema, ChatUsageRequestSchema, ChatUsageResponseSchema,
   type ChatRequest, type ChatResponse, type ChatUsage, type MemoryContext,
@@ -7,7 +8,7 @@ import { isAllowedGatewayUrl } from "../../config/gateway";
 
 export class CaveClientError extends Error {
   constructor(readonly code: "configuration" | "invalid-input" | "unauthorized" | "cancelled" |
-    "network" | "rate-limit" | "quota-exceeded" | "invalid-response") {
+    "network" | "rate-limit" | "quota-exceeded" | "invalid-response" | "already-submitted" | "unsafe-context") {
     super(code);
     this.name = "CaveClientError";
   }
@@ -28,9 +29,12 @@ function validateRequest(input: ChatRequest) {
   return parsed.data;
 }
 
-async function readBody(response: Response, maxBytes: number): Promise<unknown> {
-  if (response.status === 401 || response.status === 403) throw new CaveClientError("unauthorized");
-  if (!response.ok && response.status !== 429) throw new CaveClientError("network");
+async function readBody(response: Response, maxBytes: number, requestId: string): Promise<unknown> {
+  // The gateway does not cache private replies. A duplicate can only refresh usage.
+  if (response.status === 409) throw new CaveClientError("already-submitted");
+  if (response.status === 401) throw new CaveClientError("unauthorized");
+  if (!response.ok && response.status !== 429 && response.status !== 403) throw new CaveClientError("network");
+  if (response.status === 403) maxBytes = 4_096;
   if (Number(response.headers?.get("content-length")) > maxBytes) throw new CaveClientError("invalid-response");
   const text = await response.text();
   if (text.length > maxBytes || (text.length * 3 > maxBytes && new TextEncoder().encode(text).length > maxBytes)) {
@@ -39,6 +43,11 @@ async function readBody(response: Response, maxBytes: number): Promise<unknown> 
   let body: unknown;
   try { body = JSON.parse(text); }
   catch { throw new CaveClientError(response.status === 429 ? "rate-limit" : "invalid-response"); }
+  if (response.status === 403) {
+    const error = ApiErrorResponseSchema.safeParse(body);
+    throw new CaveClientError(error.success && error.data.requestId === requestId && error.data.code === "UNSAFE_CONTEXT"
+      ? "unsafe-context" : "unauthorized");
+  }
   if (response.status === 429) {
     if (body && typeof body === "object" && "status" in body && body.status === "quota-exceeded") return body;
     throw new CaveClientError("rate-limit");
@@ -97,7 +106,7 @@ export function createCaveClient(options: CaveClientOptions) {
           ...init, method: "POST", body: JSON.stringify(sent),
         });
         // A full create proposal can contain 200 entries of 1,000 escaped characters each.
-        const parsed = ChatExchangeSchema.safeParse({ request: sent, response: await readBody(response, 1_500_000) });
+        const parsed = ChatExchangeSchema.safeParse({ request: sent, response: await readBody(response, 1_500_000, sent.requestId) });
         if (!parsed.success) throw new CaveClientError("invalid-response");
         return parsed.data.response;
       });
@@ -109,7 +118,7 @@ export function createCaveClient(options: CaveClientOptions) {
       return authenticated(signal, async (base, init) => {
         const { requestId, contractVersion } = query.data;
         const url = `${base}${CAVE_V2_ROUTES.usage}?timeZone=${encodeURIComponent(timeZone)}&contractVersion=${contractVersion}&requestId=${requestId}`;
-        const body = await readBody(await fetch(url, { ...init, method: "GET" }), 4_096);
+        const body = await readBody(await fetch(url, { ...init, method: "GET" }), 4_096, requestId);
         const envelope = ChatUsageResponseSchema.safeParse(body);
         if (!envelope.success || envelope.data.requestId !== requestId) throw new CaveClientError("invalid-response");
         return envelope.data.usage;
