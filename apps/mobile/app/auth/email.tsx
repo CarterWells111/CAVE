@@ -5,6 +5,7 @@ import { useOptionalAccountPreferences } from "../../src/features/account/runtim
 import { useAuth } from "../../src/features/auth/runtime/AuthProvider";
 import { EmailAuthScreen } from "../../src/features/auth/ui/EmailAuthScreen";
 import { useAdultDeclaration } from "../../src/features/journey/runtime/JourneyRuntimeProvider";
+import { PreferenceActivationError } from "../../src/features/shell/ui/PreferenceActivationError";
 import { backOrHome, loginReturnDestination } from "../../src/features/shell/ui/safe-navigation";
 import { onboardingHref, resolveJourneyEntry } from "../../src/features/shell/application/journey-entry";
 
@@ -19,6 +20,7 @@ export default function EmailAuthRoute() {
   const returned = useRef(false);
   const destination = loginReturnDestination(returnTo);
   const onboarding = returnTo === "/journey/adult-gate" || returnTo === "/journey/preface" || returnTo === "/journey/welcome";
+  const requiresPreferences = onboarding || (destination !== null && destination !== "/(tabs)/profile");
   const focused = useRef(false);
   useFocusEffect(useCallback(() => {
     focused.current = true;
@@ -28,7 +30,7 @@ export default function EmailAuthRoute() {
     if (returned.current || auth.status !== "signedIn") return;
     // A direct visit without a return request is also used for account management.
     if (returnTo === undefined) return;
-    if (onboarding || (destination && destination !== "/(tabs)/profile")) {
+    if (requiresPreferences) {
       // Do not start a second declaration during the switch from guest to account.
       if (!preferences?.ready || preferences.syncStatus === "pending" || preferences.syncStatus === "syncing") return;
       if (preferences.preferences.ageConfirmed && adult.status !== "authorized") return;
@@ -46,12 +48,15 @@ export default function EmailAuthRoute() {
       }
     }
     router.replace(onboarding ? onboardingHref("/journey/adult-gate", entry) : destination ?? "/(tabs)/profile");
-  }, [adult.status, auth.status, destination, entry, navigation, onboarding, preferences, returnTo, router]));
+  }, [adult.status, auth.status, destination, entry, navigation, onboarding, preferences, requiresPreferences, returnTo, router]));
   const completeLogin = () => {
     if (!focused.current || returned.current || onboarding || destination) return;
     returned.current = true;
     router.replace("/(tabs)/profile");
   };
+  if (auth.status === "signedIn" && requiresPreferences && preferences?.error && !preferences.ready) {
+    return <PreferenceActivationError onRetry={preferences.retry} />;
+  }
   return <EmailAuthScreen
     onBack={() => { returned.current = true; backOrHome(router); }}
     onSettings={() => router.replace("/settings")}
