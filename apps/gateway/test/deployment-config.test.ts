@@ -4,6 +4,20 @@ import { parseGatewayEnv } from "../src/env";
 import packageJson from "../package.json";
 const config = JSON.parse(readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8"));
 describe("shared deployed AI configuration", () => {
+  it("isolates memory sync from chat and practice in both environments", () => {
+    const namespaces = new Set<string>();
+    for (const env of [config, config.env.staging]) {
+      const limits = new Map<string, unknown>();
+      for (const binding of env.ratelimits) {
+        expect(namespaces.has(binding.namespace_id)).toBe(false);
+        namespaces.add(binding.namespace_id);
+        limits.set(binding.name, binding.simple);
+      }
+      expect(limits.get("MEMORY_SYNC_RATE_LIMITER")).toEqual({ limit: 60, period: 60 });
+      expect(limits.get("DEBRIEF_RATE_LIMITER")).toEqual({ limit: 5, period: 60 });
+      expect(limits.get("TURN_RATE_LIMITER")).toEqual({ limit: 10, period: 60 });
+    }
+  });
   it("pins the confirmed account and live model without embedding a key", () => {
     expect(config.account_id).toBe("3d3f8c9a0cd1392d912a00414155f7de");
     expect(config.vars).toMatchObject({ MODEL_MODE: "live", MODEL_BASE_URL: "https://api.deepseek.com", MODEL_NAME: "deepseek-v4-flash" });

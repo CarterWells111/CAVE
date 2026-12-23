@@ -185,16 +185,17 @@ function createProvider(
 }
 
 export function createWorkerRateLimitStore(
-  bindings: Pick<WorkerBindings, "TURN_RATE_LIMITER" | "DEBRIEF_RATE_LIMITER">
+  bindings: Pick<WorkerBindings, "TURN_RATE_LIMITER" | "DEBRIEF_RATE_LIMITER" | "MEMORY_SYNC_RATE_LIMITER">
 ): RateLimitStore {
   const turn = bindings.TURN_RATE_LIMITER;
   const debrief = bindings.DEBRIEF_RATE_LIMITER;
-  if (!turn || !debrief) {
+  const sync = bindings.MEMORY_SYNC_RATE_LIMITER;
+  if (!turn || !debrief || !sync) {
     throw new Error("Worker rate-limit bindings are required");
   }
   return {
     async consume(key) {
-      const binding = key.startsWith("turn:") ? turn : debrief;
+      const binding = key.startsWith("memory-sync:") ? sync : key.startsWith("turn:") ? turn : debrief;
       const outcome = await binding.limit({ key });
       return outcome.success
         ? { allowed: true }

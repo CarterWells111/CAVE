@@ -16,6 +16,9 @@ import { assistantAccount, boundedJson, errorBody, parse, requestIdFrom, statusO
 // and a ready report. Sync additionally permits 220k text units and entry IDs.
 const MAX_CHAT_BYTES = 384 * 1024;
 const MAX_SYNC_BYTES = 4 * 1024 * 1024;
+// Match the Worker bindings. A single chat may need several syncs for
+// permission checks, mutation receipts, and paginated pulls.
+const PER_MINUTE = { assistant: 5, "assistant-usage": 5, "memory-sync": 60 } as const;
 
 export interface CaveMemoryService {
   sync(accountId: string, request: MemorySyncRequest): Promise<MemorySyncResponse>;
@@ -45,7 +48,7 @@ export function createCaveRoutes({ repository, usage, memory, rateLimitStore, ch
   const app = new Hono();
   async function execute(
     context: Context,
-    bucket: "assistant" | "assistant-usage" | "memory-sync",
+    bucket: keyof typeof PER_MINUTE,
     action: (accountId: string, input: unknown) => Promise<Response>,
   ) {
     context.header("Cache-Control", "no-store");
@@ -59,7 +62,7 @@ export function createCaveRoutes({ repository, usage, memory, rateLimitStore, ch
       } else {
         input = await boundedJson(context.req.raw, bucket === "memory-sync" ? MAX_SYNC_BYTES : MAX_CHAT_BYTES);
       }
-      const limit = await rateLimitStore.consume(`${bucket}:${await digestOpaqueToken(accountId)}`, 5, 60_000, Date.now());
+      const limit = await rateLimitStore.consume(`${bucket}:${await digestOpaqueToken(accountId)}`, PER_MINUTE[bucket], 60_000, Date.now());
       if (!limit.allowed) {
         const retry = Math.max(1, Math.ceil(limit.retryAfterSeconds ?? 60));
         context.header("Retry-After", String(retry));

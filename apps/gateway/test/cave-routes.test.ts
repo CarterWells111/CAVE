@@ -6,7 +6,7 @@ import {
 } from "@cave/contracts/v2";
 import { caveV2Examples as fixtures } from "@cave/contracts/v2/examples";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createApp } from "../src/app";
+import { createApp, createWorkerRateLimitStore } from "../src/app";
 import { digestOpaqueToken } from "../src/auth/crypto";
 import { InMemoryRateLimitStore } from "../src/security/rate-limit";
 import { D1CaveUsageStore } from "../src/services/cave-usage";
@@ -31,24 +31,34 @@ function completion(value: unknown) {
     { headers: { "content-type": "application/json" } });
 }
 
-async function harness(options: { noKey?: boolean; mock?: boolean } = {}) {
+async function signIn(db: DatabaseSync, account: string, access: string) {
+  db.prepare("INSERT INTO auth_accounts VALUES (?, ?, 1, '2026-01-01')").run(account, crypto.randomUUID());
+  db.prepare(`INSERT INTO auth_sessions (id, account_id, access_digest, access_expires_at, refresh_digest,
+    refresh_expires_at, created_at, last_seen_at) VALUES (?, ?, ?, '2099-01-01', ?,
+    '2099-01-01', '2026-01-01', '2026-01-01')`).run(crypto.randomUUID(), account, await digestOpaqueToken(access), crypto.randomUUID());
+}
+
+async function harness(options: { noKey?: boolean; mock?: boolean; workerLimits?: boolean } = {}) {
   vi.spyOn(Date, "now").mockReturnValue(now);
   const db = new DatabaseSync(":memory:");
   databases.push(db);
   for (const migration of ["0001_auth", "0003_assistant_usage", "0109_cave_usage"]) {
     db.exec(readFileSync(new URL(`../migrations/${migration}.sql`, import.meta.url), "utf8"));
   }
-  db.prepare("INSERT INTO auth_accounts VALUES (?, 'local', 1, '2026-01-01')").run(owner);
-  db.prepare(`INSERT INTO auth_sessions (id, account_id, access_digest, access_expires_at, refresh_digest,
-    refresh_expires_at, created_at, last_seen_at) VALUES ('session', ?, ?, '2099-01-01', 'local',
-    '2099-01-01', '2026-01-01', '2026-01-01')`).run(owner, await digestOpaqueToken(token));
+  await signIn(db, owner, token);
   const binding = caveD1(db);
   const fetch = vi.fn(async () => completion({ reply: "我们可以一起想想怎样表达自己的界限。", references: [] }));
   const logger = vi.fn();
-  const sync = vi.fn(async () => syncResponse);
+  const sync = vi.fn(async (_accountId: string, request: { requestId: string }) => ({
+    ...syncResponse, requestId: request.requestId,
+  }));
   const validateMemoryContexts = vi.fn(async () => true);
   const createMemoryService = vi.fn(() => ({ sync, validateMemoryContexts }));
-  const rateLimitStore = new InMemoryRateLimitStore();
+  const rateLimitStore = options.workerLimits ? createWorkerRateLimitStore({
+    TURN_RATE_LIMITER: localBinding(10),
+    DEBRIEF_RATE_LIMITER: localBinding(5),
+    MEMORY_SYNC_RATE_LIMITER: localBinding(60),
+  }) : new InMemoryRateLimitStore();
   const createGateway = () => createApp({
     AUTH_DB: binding, MODEL_MODE: options.mock ? "mock" : "live", MODEL_NAME: "synthetic",
     MODEL_BASE_URL: "https://synthetic.invalid", MODEL_API_KEY: "synthetic",
@@ -66,6 +76,13 @@ async function harness(options: { noKey?: boolean; mock?: boolean } = {}) {
     return result.usage;
   };
   return { db, gateway, post, fetch, logger, sync, validateMemoryContexts, createMemoryService, usage, store: new D1CaveUsageStore(binding) };
+}
+
+function localBinding(limit: number) {
+  const store = new InMemoryRateLimitStore();
+  return { async limit({ key }: { key: string }) {
+    return { success: (await store.consume(key, limit, 60_000, Date.now())).allowed };
+  } };
 }
 
 async function expectError(response: Response, status: number, code: string, requestId?: string) {
@@ -219,6 +236,38 @@ describe("CAVE V2 routes through createApp", () => {
     expect(await (await h.post(chat)).json()).toMatchObject({ status: "unavailable", usage: { used: 0 } });
     expect(await (await h.post(chat)).json()).toMatchObject({ status: "blocked", usage: { used: 0 } });
     expect((await h.usage()).used).toBe(0);
+  });
+
+  it.each([false, true])("limits authenticated sync separately to 60/min (Worker bindings: %s)", async workerLimits => {
+    const h = await harness({ mock: true, workerLimits });
+    const pull = () => h.post({ ...syncRequest, mutations: [], requestId: crypto.randomUUID() }, routes.memorySync);
+    await expectError(await h.post(syncRequest, routes.memorySync, { authorization: "" }), 401, "AUTH_UNAUTHORIZED");
+    for (let n = 1; n <= 60; n++) {
+      expect((await pull()).status, `sync #${n}`).toBe(200);
+      if (n === 30) expect(h.sync).toHaveBeenCalledTimes(30);
+    }
+    const limited = await pull();
+    await expectError(limited, 429, "RATE_LIMITED");
+    expect(limited.headers.get("Retry-After")).toBe("60");
+    expect(h.sync).toHaveBeenCalledTimes(60);
+    const other = crypto.randomUUID();
+    const otherToken = "cave_at_" + "y".repeat(43);
+    await signIn(h.db, other, otherToken);
+    h.sync.mockResolvedValueOnce({ ...syncResponse, ownerAccountId: other, changes: [], conflicts: [] });
+    expect((await h.post({ ...syncRequest, mutations: [] }, routes.memorySync, {
+      authorization: `Bearer ${otherToken}`,
+    })).status).toBe(200);
+    expect(await h.usage()).toMatchObject({ used: 0, limit: 50 });
+    for (let n = 0; n < 5; n++) {
+      expect((await h.post({ ...chat, requestId: crypto.randomUUID() })).status).toBe(200);
+    }
+    await expectError(await h.post(legacy, "/v1/assistant"), 429, "RATE_LIMITED");
+    expect(await h.usage()).toMatchObject({ used: 5, limit: 50 });
+    for (let n = 2; n < 5; n++) await h.usage();
+    await expectError(await h.gateway.request(usagePath, { headers }), 429, "RATE_LIMITED");
+    vi.spyOn(Date, "now").mockReturnValue(now + 60_000);
+    expect((await pull()).status).toBe(200);
+    expect(h.sync).toHaveBeenCalledTimes(62);
   });
 
   it("binds sync to the authenticated owner and request, hides failures, and charges no chat quota", async () => {
