@@ -1,10 +1,13 @@
 import { Ionicons } from "@expo/vector-icons";
-import { Text, View } from "react-native";
+import { useState } from "react";
+import { AccessibilityInfo, Text, View } from "react-native";
 
 import { useTheme } from "../../../../core/design/theme-provider";
 import type { AddressPreference } from "../../domain/types";
 import { JourneyAction } from "../components/JourneyAction";
 import { FirstVisitBrand, heading } from "./first-visit";
+
+const retryLabel = "保存失败，点此重试";
 
 export function PrefaceStatement({ address, actionLabel, onConfirm }: {
   address: Exclude<AddressPreference, null>;
@@ -13,6 +16,17 @@ export function PrefaceStatement({ address, actionLabel, onConfirm }: {
 }) {
   const { color, space, typography } = useTheme();
   const body = { ...typography.body, color: color.text };
+  const [failed, setFailed] = useState(false);
+  const save = async () => {
+    setFailed(false);
+    try {
+      await onConfirm();
+    } catch {
+      // Keep retry within the existing button, even at the very end of the scroll view.
+      setFailed(true);
+      AccessibilityInfo.announceForAccessibility(retryLabel);
+    }
+  };
   return (
     <>
       <View style={{ gap: space.sm }}>
@@ -41,10 +55,9 @@ export function PrefaceStatement({ address, actionLabel, onConfirm }: {
         </View>
       </View>
       <JourneyAction
-        errorMessage="阅读状态暂时无法保存，请重试。"
-        label={actionLabel}
+        label={failed ? retryLabel : actionLabel}
         loadingLabel="正在进入旅程…"
-        onAction={onConfirm}
+        onAction={save}
       />
     </>
   );

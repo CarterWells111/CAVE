@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { AccessibilityInfo } from "react-native";
 
 import { darkTheme as theme } from "../../../../core/design/theme";
 import { PrefaceStatement } from "./preface-statement";
@@ -33,12 +34,21 @@ test("keeps the letter visible after failure, suppresses details and locks retry
     .mockRejectedValueOnce(new Error("private persistence detail"))
     .mockImplementationOnce(() => retry);
   render(<PrefaceStatement actionLabel="我已了解" onConfirm={onConfirm} address="你" />);
-  fireEvent.press(screen.getByRole("button", { name: "我已了解" }));
-  expect(await screen.findByText("阅读状态暂时无法保存，请重试。")).toBeTruthy();
+  const button = screen.getByRole("button", { name: "我已了解" });
+  const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibility").mockImplementation(() => undefined);
+  try {
+    fireEvent.press(button);
+    expect(await screen.findByRole("button", { name: "保存失败，点此重试" })).toBe(button);
+    expect(announce).toHaveBeenCalledWith("保存失败，点此重试");
+  } finally {
+    announce.mockRestore();
+  }
+  expect(screen.getAllByRole("button")).toHaveLength(1);
+  expect(screen.getByText("保存失败，点此重试")).toBeTruthy();
   expect(screen.queryByText("private persistence detail")).toBeNull();
   expect(screen.getByRole("header", { name: "内界声明" })).toBeTruthy();
 
-  fireEvent.press(screen.getByRole("button", { name: "我已了解" }));
+  fireEvent.press(screen.getByRole("button", { name: "保存失败，点此重试" }));
   const loading = screen.getByRole("button", { name: "正在进入旅程…" });
   expect(loading).toHaveProp("accessibilityState", expect.objectContaining({ busy: true, disabled: true }));
   fireEvent.press(loading);

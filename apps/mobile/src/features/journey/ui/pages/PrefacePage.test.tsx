@@ -44,9 +44,27 @@ test("the topic prompt and example heading stay concise on a 320 point screen at
   const dimensions = jest.spyOn(Dimensions, "get").mockReturnValue({ width: 320, height: 568, fontScale: 1, scale: 2 });
   try {
     render(<PrefacePage actionLabel="我已了解" onConfirm={jest.fn()} />);
+    expect(screen.getByRole("header", { name: "从妳在意的事开始" })).toBeTruthy();
     expect(screen.getByText("六段旅程，任选一个话题试试。")).toBeTruthy();
+    expect(screen.getByText("亲密之后，听听自己")).toHaveProp("children", "亲密之后，听听自己");
     press("看看怎么聊");
     expect(screen.getByRole("header", { name: "有些话，先在这里试试" })).toBeTruthy();
+  } finally {
+    dimensions.mockRestore();
+  }
+});
+
+test.each(["妳", "你"] as const)("a narrow screen at 1.5× preserves %s and breaks only between phrases", address => {
+  const dimensions = jest.spyOn(Dimensions, "get").mockReturnValue({ width: 320, height: 568, fontScale: 1.5, scale: 2 });
+  try {
+    render(<PrefacePage legacyAddress={address} actionLabel="我已了解" onConfirm={jest.fn()} />);
+    expect(screen.getByRole("header", { name: `${address}在意什么？` })).toBeTruthy();
+    expect(screen.getByText("六段旅程，任选一个话题。")).toBeTruthy();
+    expect(screen.getByText(/亲密之后，\s*听听自己/u)).toHaveProp("children", "亲密之后，\n听听自己");
+    press("亲密之后，听听自己");
+    press("看看怎么聊");
+    expect(screen.getByRole("header")).toHaveProp("children", "有些话，\n先在这里试试");
+    expect(screen.getByText("给自己一点独处时间")).toBeTruthy();
   } finally {
     dimensions.mockRestore();
   }
@@ -127,4 +145,23 @@ test("navigation cannot race confirmation of the statement", async () => {
   expect(screen.getByText("内界声明")).toBeTruthy();
   expect(onConfirm).toHaveBeenCalledTimes(1);
   await act(async () => finish());
+});
+
+test("a retry keeps the current scroll position and still locks back navigation", async () => {
+  let finish!: () => void;
+  const retry = new Promise<void>(resolve => { finish = resolve; });
+  const onConfirm = jest.fn().mockRejectedValueOnce(new Error("private detail")).mockReturnValueOnce(retry);
+  render(<PrefacePage actionLabel="我已了解" onConfirm={onConfirm} />);
+  press("跳到声明");
+  mockScrollToTop.mockClear();
+  await act(async () => { press("我已了解"); });
+  expect(mockScrollToTop).not.toHaveBeenCalled();
+  expect(screen.getByRole("button", { name: "返回" })).not.toBeDisabled();
+  press("保存失败，点此重试");
+  expect(screen.getByRole("button", { name: "返回" })).toBeDisabled();
+  press("返回");
+  expect(screen.getByText("内界声明")).toBeTruthy();
+  await act(async () => finish());
+  expect(onConfirm).toHaveBeenCalledTimes(2);
+  expect(screen.getByRole("button", { name: "我已了解" })).not.toBeDisabled();
 });
