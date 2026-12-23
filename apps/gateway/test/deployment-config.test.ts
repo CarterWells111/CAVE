@@ -8,7 +8,11 @@ describe("shared deployed AI configuration", () => {
     expect(config.account_id).toBe("3d3f8c9a0cd1392d912a00414155f7de");
     expect(config.vars).toMatchObject({ MODEL_MODE: "live", MODEL_BASE_URL: "https://api.deepseek.com", MODEL_NAME: "deepseek-v4-flash" });
     expect(config.vars).not.toHaveProperty("MODEL_API_KEY");
-    expect(config.vars).toMatchObject({ ASSISTANT_HOURLY_LIMIT: "5", ASSISTANT_DAILY_LIMIT: "25" });
+    for (const vars of [config.vars, config.env.staging.vars]) {
+      expect(vars).toMatchObject({ ASSISTANT_DAILY_LIMIT: "50" });
+      expect(vars).not.toHaveProperty("ASSISTANT_HOURLY_LIMIT");
+      expect(vars).not.toHaveProperty("MEMORY_ENCRYPTION_KEY_V1");
+    }
     expect(() => parseGatewayEnv(config.vars)).toThrow();
     expect(parseGatewayEnv({ ...config.vars, MODEL_API_KEY: "synthetic-test-key" }).MODEL_MODE).toBe("live");
   });
