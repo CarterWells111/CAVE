@@ -5,7 +5,7 @@ import { EmailAuthScreen } from "./EmailAuthScreen";
 import { InMemoryAppearancePreferencesRepository } from "../../../core/design/appearance-preferences";
 import { ThemeProvider } from "../../../core/design/theme-provider";
 import { darkTheme, lightTheme } from "../../../core/design/theme";
-import { AppState, ScrollView, StyleSheet, type AppStateStatus } from "react-native";
+import { AppState, Keyboard, Platform, ScrollView, StyleSheet, type AppStateStatus } from "react-native";
 
 const challenge = {
   contractVersion: "1" as const,
@@ -16,6 +16,49 @@ const challenge = {
 };
 
 afterEach(() => { jest.restoreAllMocks(); });
+
+test("a 314pt viewport keeps compact spacing through the code step without losing account details", async () => {
+  render(<EmailAuthScreen onBack={jest.fn()} onSettings={jest.fn()} status="signedOut"
+    onRequestEmail={async () => challenge} onVerifyCode={jest.fn()} />);
+  const scroll = screen.UNSAFE_getByType(ScrollView);
+  const email = screen.getByLabelText("邮箱地址");
+  fireEvent.changeText(email, "person@example.com");
+  fireEvent(scroll, "layout", { nativeEvent: { layout: { height: 314, width: 320 } } });
+  expect(screen.queryByTestId("login-logo")).toBeNull();
+  expect(StyleSheet.flatten(scroll.props.contentContainerStyle)).toMatchObject({ paddingTop: 4, gap: 8 });
+  expect(screen.getByLabelText("邮箱地址")).toBe(email);
+  fireEvent.press(screen.getByRole("button", { name: "获取验证码" }));
+  await screen.findByLabelText("6 位验证码");
+  expect(screen.queryByTestId("login-logo")).toBeNull();
+  expect(screen.getByText("验证码已发送至 person@example.com")).toBeTruthy();
+  expect(screen.getByText("10 分钟内有效")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "登录" })).toBeTruthy();
+  expect(scroll.props.keyboardShouldPersistTaps).toBe("handled");
+});
+
+test("an overlay keyboard compacts the form without resizing or remounting the focused input", () => {
+  const listeners = jest.spyOn(Keyboard, "addListener");
+  const view = render(<EmailAuthScreen onBack={jest.fn()} onSettings={jest.fn()} status="signedOut"
+    onRequestEmail={jest.fn()} onVerifyCode={jest.fn()} />);
+  const input = screen.getByLabelText("邮箱地址");
+  expect(screen.getByTestId("login-logo")).toBeTruthy();
+  const show = listeners.mock.calls.findIndex(([event]) => event === (Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow"));
+  const hide = listeners.mock.calls.findIndex(([event]) => event === "keyboardDidHide");
+  const removeShow = jest.spyOn(listeners.mock.results[show]!.value, "remove");
+  const removeHide = jest.spyOn(listeners.mock.results[hide]!.value, "remove");
+  const coords = { screenX: 0, screenY: 314, width: 320, height: 254 };
+  const event = { endCoordinates: coords, startCoordinates: coords, duration: 250, easing: "keyboard" as const, isEventFromThisApp: true };
+  act(() => listeners.mock.calls[show]![1](event));
+  expect(screen.queryByTestId("login-logo")).toBeNull();
+  expect(screen.getByLabelText("邮箱地址")).toBe(input);
+  fireEvent.changeText(input, "person@example.com");
+  act(() => listeners.mock.calls[hide]![1](event));
+  expect(screen.getByTestId("login-logo")).toBeTruthy();
+  expect(screen.getByLabelText("邮箱地址")).toHaveProp("value", "person@example.com");
+  view.unmount();
+  expect(removeShow).toHaveBeenCalled();
+  expect(removeHide).toHaveBeenCalled();
+});
 
 test.each(["dark", "light"] as const)("paints the whole login page and inputs using the %s theme", async (mode) => {
   const repository = new InMemoryAppearancePreferencesRepository();

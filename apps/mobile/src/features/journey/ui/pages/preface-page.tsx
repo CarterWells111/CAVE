@@ -178,9 +178,9 @@ export function PrefacePage({
           <View style={{ gap: space.sm }}>
             <Text style={{ ...typography.label, letterSpacing: 1.6, color: color.primary }}>{step === 1 ? "旅程" : "内界 AI"}</Text>
             <Text accessibilityRole="header" style={{ ...heading, color: color.text }}>
-              {step === 1 ? `从${address}在意的事开始` : "有些话，可以先在这里试试"}
+              {step === 1 ? `从${address}在意的事开始` : "有些话，先在这里试试"}
             </Text>
-            {step === 1 ? <Text style={{ ...typography.caption, color: color.textSecondary }}>六段旅程，顺序由{address}决定。选一个话题，看看可以怎么聊。</Text> : null}
+            {step === 1 ? <Text style={{ ...typography.caption, color: color.textSecondary }}>六段旅程，任选一个话题试试。</Text> : null}
           </View>
           {step === 1 ? <TopicDeck topic={topic} select={setTopic} /> : <ChatPreview topic={topic} address={address} />}
           <Button label={step === 1 ? "看看怎么聊" : "下一步"} onPress={() => go(step === 1 ? 2 : 3)} />

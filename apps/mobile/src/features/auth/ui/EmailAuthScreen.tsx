@@ -1,6 +1,6 @@
 import { EmailChallengeRequestSchema, PasswordSchema, type EmailChallengeAccepted } from "@cave/contracts";
 import { useEffect, useRef, useState } from "react";
-import { AppState, Platform, Text, type TextInput, useWindowDimensions, View } from "react-native";
+import { AppState, Keyboard, Platform, Text, type TextInput, useWindowDimensions, View } from "react-native";
 
 import { useTheme } from "../../../core/design/theme-provider";
 import { Button } from "../../../core/ui/Button";
@@ -31,9 +31,21 @@ type AcceptedChallenge = {
 
 type Mode = "code" | "password" | "register";
 
+const compactHeight = 480;
+
 export function EmailAuthScreen(props: Props) {
   const theme = useTheme();
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
+  const [shortViewport, setShortViewport] = useState(false);
+  const [keyboardOpen, setKeyboardOpen] = useState(() => Keyboard.isVisible());
+  const compact = keyboardOpen || shortViewport || height < compactHeight;
+
+  // iOS overlays the window. Wait for a completed dismissal before restoring the logo.
+  useEffect(() => {
+    const show = Keyboard.addListener(Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow", () => setKeyboardOpen(true));
+    const hide = Keyboard.addListener("keyboardDidHide", () => setKeyboardOpen(false));
+    return () => { show.remove(); hide.remove(); };
+  }, []);
   const [email, setEmail] = useState("");
   const [checkedEmail, setCheckedEmail] = useState(false);
   const [mode, setMode] = useState<Mode>("code");
@@ -118,7 +130,8 @@ export function EmailAuthScreen(props: Props) {
     else props.onBack();
   };
   return <Screen contentSafeAreaTop keyboardDismissMode="interactive" scrollResetKey={challenge ? "verify" : mode}
-    contentContainerStyle={{ paddingTop: theme.space.md, gap: theme.space.lg + theme.space.xs }}>
+    onLayout={({ nativeEvent }) => setShortViewport(nativeEvent.layout.height < compactHeight)}
+    contentContainerStyle={{ paddingTop: compact ? theme.space.xs : theme.space.md, gap: compact ? theme.space.sm : theme.space.lg + theme.space.xs }}>
     <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: theme.space.sm }}>
       <IconTextAction icon="chevron-back" iconOnly label="返回" onPress={back} disabled={pending} />
       <View style={{ flexDirection: "row", flexShrink: 1, alignItems: "center", gap: theme.space.sm }}>
@@ -138,17 +151,17 @@ export function EmailAuthScreen(props: Props) {
         </Text>
         <Text style={caption}>可在设置中管理个人资料和账号安全。</Text>
         <Button label="前往设置" onPress={props.onSettings} />
-      </Card> : <View style={{ gap: theme.space.card, paddingHorizontal: width < 331 ? 0 : width < 375 ? theme.space.sm : theme.space.xs }}>
-        <View style={{ alignSelf: "flex-start", borderRadius: theme.radius.pill, shadowColor: theme.color.brandDeep,
+      </Card> : <View style={{ gap: compact ? theme.space.sm : theme.space.card, paddingHorizontal: width < 331 ? 0 : width < 375 ? theme.space.sm : theme.space.xs }}>
+        {!compact ? <View testID="login-logo" style={{ alignSelf: "flex-start", borderRadius: theme.radius.pill, shadowColor: theme.color.brandDeep,
           shadowOpacity: 0.12, shadowRadius: 12, shadowOffset: { width: 0, height: 3 } }}>
           <CaveLogo size={67} />
-        </View>
-        <Text accessibilityRole="header" style={{ ...theme.typography.title, color: theme.color.text, fontSize: 25,
-          lineHeight: 35, fontFamily: Platform.select({ ios: "Songti SC", android: "serif" }) }}>
+        </View> : null}
+        <Text accessibilityRole="header" style={{ ...theme.typography.title, color: theme.color.text, fontSize: compact ? 20 : 25,
+          lineHeight: compact ? 28 : 35, fontFamily: Platform.select({ ios: "Songti SC", android: "serif" }) }}>
           {heading}
         </Text>
-        {challenge ? <View key="verify" style={{ gap: theme.space.compact }}>
-          <Text selectable style={{ ...theme.typography.body, color: theme.color.textSecondary }}>验证码已发送至 {challenge.email}</Text>
+        {challenge ? <View key="verify" style={{ gap: compact ? theme.space.xs : theme.space.compact }}>
+          <Text selectable style={compact ? caption : { ...theme.typography.body, color: theme.color.textSecondary }}>验证码已发送至 {challenge.email}</Text>
           <AuthField label="6 位验证码" leadingIcon="mail-outline" autoFocus autoComplete="one-time-code" inputMode="numeric"
             returnKeyType="done" onSubmitEditing={submit} editable={!pending}
             onChangeText={value => { setCode(value.replace(/\D/gu, "").slice(0, 6)); setError(null); }}

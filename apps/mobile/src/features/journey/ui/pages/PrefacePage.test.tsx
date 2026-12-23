@@ -40,6 +40,18 @@ test("a small screen with enlarged text uses only the parent scroll view through
   }
 });
 
+test("the topic prompt and example heading stay concise on a 320 point screen at normal text size", () => {
+  const dimensions = jest.spyOn(Dimensions, "get").mockReturnValue({ width: 320, height: 568, fontScale: 1, scale: 2 });
+  try {
+    render(<PrefacePage actionLabel="我已了解" onConfirm={jest.fn()} />);
+    expect(screen.getByText("六段旅程，任选一个话题试试。")).toBeTruthy();
+    press("看看怎么聊");
+    expect(screen.getByRole("header", { name: "有些话，先在这里试试" })).toBeTruthy();
+  } finally {
+    dimensions.mockRestore();
+  }
+});
+
 test("a display-only default topic works without any input, login or persistence", async () => {
   mockScrollToTop.mockClear();
   const onConfirm = jest.fn();
