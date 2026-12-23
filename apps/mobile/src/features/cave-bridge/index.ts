@@ -1,9 +1,9 @@
 import { createContext, useContext } from "react";
-import type { RoomReport } from "../rooms/domain/room";
+import type { RoomReport, RoomScenarioId } from "../rooms/domain/room";
 
 // This is a presentation boundary. Neither private room answers nor archived
 // conversations are accepted as arguments to the chat entry points.
-export type ReadyReport = Extract<RoomReport, { status: "ready" }>;
+export type ReadyReport = Extract<RoomReport, { status: "ready" }> & { readonly scenarioId?: RoomScenarioId };
 export type PanelSize = "closed" | "half" | "full";
 export type MemoryLink = Readonly<{ id: string; title: string; kind: "created" | "reference" }>;
 export type ChatLine = Readonly<{
