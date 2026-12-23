@@ -5,7 +5,7 @@ import {
 } from "@cave/contracts";
 import * as ExpoCrypto from "expo-crypto";
 import type { Room, RoomApi, RoomQuestionId, RoomScenarioId, RoomReport } from "../domain/room";
-import { ROOM_QUESTION_IDS } from "../domain/room";
+import { isCreatableRoomScenarioId, ROOM_QUESTION_IDS } from "../domain/room";
 
 export class RoomApiError extends Error {
   constructor(readonly code: string, readonly status: number) {
@@ -110,6 +110,7 @@ export function createRoomApiClient({ baseUrl, getAccessToken, fetch = globalThi
       return result.rooms.map(({ room, ownAnswers }) => roomFromContract(room, ownAnswers));
     },
     create: async (scenarioId: RoomScenarioId) => {
+      if (!isCreatableRoomScenarioId(scenarioId)) throw new RoomApiError("INVALID_REQUEST", 400);
       const result = parse(CreateRoomResponseSchema, await request("/v1/rooms", "POST", { ...action(), scenario: scenarioId, adultConfirmed: true }));
       return roomFromContract(result.room, null);
     },

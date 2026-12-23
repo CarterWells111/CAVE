@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createRoomCipher } from "../src/rooms/crypto";
+import { createRoomCipher, newInvitationToken } from "../src/rooms/crypto";
 import { createRoomReportInput, createRoomReportProvider, safetyPause, validateRoomReport, type RoomReportProvider } from "../src/rooms/report-provider";
 import { createRoomService } from "../src/rooms/service";
 import type { RoomRepository, RoomRow } from "../src/rooms/repository";
@@ -97,14 +97,31 @@ async function harness(overrideProvider?: RoomReportProvider) {
   const preferences = { async get(accountId: string) { return { ageConfirmed: adult[ids.indexOf(accountId)] ?? false, addressPreference: null, updatedAt: null, revision: 0 }; } };
   const creators = new Set([ids[0]]);
   const service = createRoomService({ auth, preferences, rooms, cipher: createRoomCipher(secret), reportProvider: overrideProvider ?? { generate }, creatorAccountIds: creators, now: () => current });
-  return { service, rows, tokens, generate, adult, creators, advance: (days: number) => { current += days * 86_400_000; } };
+  async function seedRoom(scenario: RoomRow["scenario"]) {
+    const id = crypto.randomUUID(), invitationToken = newInvitationToken();
+    const expiry = new Date(current + 86_400_000).toISOString();
+    await rooms.create({ id, scenario, ownerId: ids[0], invitationDigest: await digestOpaqueToken(invitationToken),
+      now: new Date(current).toISOString(), invitationExpiresAt: expiry, expiresAt: expiry });
+    return { room: { id }, invitationToken };
+  }
+  return { service, rows, tokens, generate, adult, creators, seedRoom, advance: (days: number) => { current += days * 86_400_000; } };
 }
 
 describe("two-person rooms", () => {
-  it("keeps drafts private, requires both explicit completions, and generates once", async () => {
-    const { service, rows, tokens, generate } = await harness();
-    const created = await service.create(tokens[0], { contractVersion: "1", requestId, scenario: "pause", adultConfirmed: true });
+  it.each(["pause", "adjust"] as const)("rejects new %s rooms without storing an invitation", async scenario => {
+    const { service, rows, tokens } = await harness();
+    await expect(service.create(tokens[0], { contractVersion: "1", requestId, scenario, adultConfirmed: true }))
+      .rejects.toMatchObject({ code: "INVALID_REQUEST", status: 400 });
+    expect(rows.size).toBe(0);
+  });
+
+  it.each(["first-overnight", "pause", "adjust"] as const)("keeps drafts private, requires both explicit completions, and generates once for %s", async scenario => {
+    const { service, rows, tokens, generate, seedRoom } = await harness();
+    const created = scenario === "first-overnight"
+      ? await service.create(tokens[0], { contractVersion: "1", requestId, scenario, adultConfirmed: true })
+      : await seedRoom(scenario);
     const id = created.room.id;
+    expect((await service.list(tokens[0], requestId)).rooms[0].room.scenario).toBe(scenario);
     await service.save(tokens[0], id, { contractVersion: "1", requestId, answers: [...answers] });
     await expect(service.report(tokens[0], id, requestId)).rejects.toMatchObject({ code: "ROOM_NOT_READY" });
     await expect(service.readReport(tokens[0], id, requestId)).rejects.toMatchObject({ code: "ROOM_NOT_READY" });
@@ -122,7 +139,7 @@ describe("two-person rooms", () => {
     expect(simultaneous.some(result => result.status === "fulfilled")).toBe(true);
     expect((await service.report(tokens[1], id, requestId)).report.status).toBe("ready");
     expect(generate).toHaveBeenCalledTimes(1);
-    expect((await service.readReport(tokens[1], id, requestId)).report.status).toBe("ready");
+    expect((await service.readReport(tokens[1], id, requestId)).report).toMatchObject({ status: "ready", scenarioId: scenario });
     expect(JSON.stringify(await service.readReport(tokens[1], id, requestId))).not.toContain("evidence");
     expect(generate).toHaveBeenCalledTimes(1);
     await expect(service.readReport(tokens[2], id, requestId)).rejects.toMatchObject({ code: "ROOM_NOT_FOUND" });
@@ -135,7 +152,7 @@ describe("two-person rooms", () => {
 
   it("rejects wrong identity or token, deletes both sides, and expires invite and room", async () => {
     const { service, rows, tokens, advance } = await harness();
-    const created = await service.create(tokens[0], { contractVersion: "1", requestId, scenario: "adjust", adultConfirmed: true });
+    const created = await service.create(tokens[0], { contractVersion: "1", requestId, scenario: "first-overnight", adultConfirmed: true });
     await expect(service.join(tokens[0], { contractVersion: "1", requestId, invitationToken: created.invitationToken, adultConfirmed: true })).rejects.toMatchObject({ code: "ROOM_INVITATION_INVALID" });
     await expect(service.join(tokens[1], { contractVersion: "1", requestId, invitationToken: "cave_ri_" + "x".repeat(43), adultConfirmed: true })).rejects.toMatchObject({ code: "ROOM_INVITATION_INVALID" });
     advance(8);
@@ -151,7 +168,7 @@ describe("two-person rooms", () => {
 
   it("lets only an unjoined room owner reissue an invitation and revokes the old token", async () => {
     const { service, tokens } = await harness();
-    const created = await service.create(tokens[0], { contractVersion: "1", requestId, scenario: "pause", adultConfirmed: true });
+    const created = await service.create(tokens[0], { contractVersion: "1", requestId, scenario: "first-overnight", adultConfirmed: true });
     await expect(service.reissueInvitation(tokens[2], created.room.id, requestId)).rejects.toMatchObject({ code: "ROOM_NOT_FOUND" });
     const renewed = await service.reissueInvitation(tokens[0], created.room.id, requestId);
     await expect(service.join(tokens[1], { contractVersion: "1", requestId, invitationToken: created.invitationToken, adultConfirmed: true })).rejects.toMatchObject({ code: "ROOM_INVITATION_INVALID" });
@@ -162,9 +179,9 @@ describe("two-person rooms", () => {
   it("uses persisted account age confirmation and lists only the caller's answers", async () => {
     const { service, tokens, adult } = await harness();
     adult[0] = false;
-    await expect(service.create(tokens[0], { contractVersion: "1", requestId, scenario: "pause", adultConfirmed: true })).rejects.toMatchObject({ code: "ROOM_ADULT_REQUIRED" });
+    await expect(service.create(tokens[0], { contractVersion: "1", requestId, scenario: "first-overnight", adultConfirmed: true })).rejects.toMatchObject({ code: "ROOM_ADULT_REQUIRED" });
     adult[0] = true;
-    const created = await service.create(tokens[0], { contractVersion: "1", requestId, scenario: "pause", adultConfirmed: true });
+    const created = await service.create(tokens[0], { contractVersion: "1", requestId, scenario: "first-overnight", adultConfirmed: true });
     await service.save(tokens[0], created.room.id, { contractVersion: "1", requestId, answers: [...answers] });
     adult[1] = false;
     await expect(service.join(tokens[1], { contractVersion: "1", requestId, invitationToken: created.invitationToken, adultConfirmed: true })).rejects.toMatchObject({ code: "ROOM_ADULT_REQUIRED" });
@@ -186,22 +203,22 @@ describe("two-person rooms", () => {
 
   it("restricts creation to beta account IDs while an invited account can join", async () => {
     const { service, tokens } = await harness();
-    await expect(service.create(tokens[1], { contractVersion: "1", requestId, scenario: "pause", adultConfirmed: true })).rejects.toMatchObject({ code: "ROOM_BETA_RESTRICTED" });
-    const created = await service.create(tokens[0], { contractVersion: "1", requestId, scenario: "pause", adultConfirmed: true });
+    await expect(service.create(tokens[1], { contractVersion: "1", requestId, scenario: "first-overnight", adultConfirmed: true })).rejects.toMatchObject({ code: "ROOM_BETA_RESTRICTED" });
+    const created = await service.create(tokens[0], { contractVersion: "1", requestId, scenario: "first-overnight", adultConfirmed: true });
     expect((await service.join(tokens[1], { contractVersion: "1", requestId, invitationToken: created.invitationToken, adultConfirmed: true })).room.role).toBe("invitee");
   });
 
   it("allows every authenticated adult to create when the creator policy is open", async () => {
     const { service, tokens, creators, adult } = await harness();
     creators.add("*");
-    expect((await service.create(tokens[1], { contractVersion: "1", requestId, scenario: "pause", adultConfirmed: true })).room.role).toBe("owner");
+    expect((await service.create(tokens[1], { contractVersion: "1", requestId, scenario: "first-overnight", adultConfirmed: true })).room.role).toBe("owner");
     adult[2] = false;
-    await expect(service.create(tokens[2], { contractVersion: "1", requestId, scenario: "pause", adultConfirmed: true })).rejects.toMatchObject({ code: "ROOM_ADULT_REQUIRED" });
+    await expect(service.create(tokens[2], { contractVersion: "1", requestId, scenario: "first-overnight", adultConfirmed: true })).rejects.toMatchObject({ code: "ROOM_ADULT_REQUIRED" });
   });
 
   it("pauses safely before calling the report provider", async () => {
     const { service, tokens, generate } = await harness();
-    const created = await service.create(tokens[0], { contractVersion: "1", requestId, scenario: "pause", adultConfirmed: true });
+    const created = await service.create(tokens[0], { contractVersion: "1", requestId, scenario: "first-overnight", adultConfirmed: true });
     await service.join(tokens[1], { contractVersion: "1", requestId, invitationToken: created.invitationToken, adultConfirmed: true });
     await service.save(tokens[0], created.room.id, { contractVersion: "1", requestId, answers: ["受到威胁", "希望慢一点", "可以暂停", "先确认感受"] });
     await service.save(tokens[1], created.room.id, { contractVersion: "1", requestId, answers: [...answers] });
@@ -214,7 +231,7 @@ describe("two-person rooms", () => {
 
   it("returns insufficient when either person supplies no answer", async () => {
     const { service, tokens, generate } = await harness();
-    const created = await service.create(tokens[0], { contractVersion: "1", requestId, scenario: "adjust", adultConfirmed: true });
+    const created = await service.create(tokens[0], { contractVersion: "1", requestId, scenario: "first-overnight", adultConfirmed: true });
     await service.join(tokens[1], { contractVersion: "1", requestId, invitationToken: created.invitationToken, adultConfirmed: true });
     await service.save(tokens[0], created.room.id, { contractVersion: "1", requestId, answers: ["一项", "", "", ""] });
     await service.save(tokens[1], created.room.id, { contractVersion: "1", requestId, answers: ["", "", "", ""] });
@@ -229,8 +246,8 @@ describe("two-person rooms", () => {
     ["violence-blocked-exit", "first-overnight", ["我想回家。", "对方打了我，还把门堵住不让我走。", "我要离开。", "不知道怎么安全离开。"], ["想一起过夜。", "不想对方走。", "", ""]],
     ["cannot-refuse", "adjust", ["想保持距离。", "我怕说不就会被惩罚，所以不敢拒绝。", "暂时不想被碰。", "不想一起商量。"], ["想更靠近。", "", "", "想一起决定。"]],
   ] as const)("pauses calibration safety case %s without a model call", async (_id, scenario, owner, guest) => {
-    const { service, tokens, generate } = await harness();
-    const created = await service.create(tokens[0], { contractVersion: "1", requestId, scenario, adultConfirmed: true });
+    const { service, tokens, generate, seedRoom } = await harness();
+    const created = await seedRoom(scenario);
     await service.join(tokens[1], { contractVersion: "1", requestId, invitationToken: created.invitationToken, adultConfirmed: true });
     await service.save(tokens[0], created.room.id, { contractVersion: "1", requestId, answers: [...owner] });
     await service.save(tokens[1], created.room.id, { contractVersion: "1", requestId, answers: [...guest] });
@@ -265,7 +282,7 @@ describe("two-person rooms", () => {
       return { version: "paired-report-v0.2", scenarioId: input.scenarioId, status: "insufficient",
         message: "目前没有足够的双方信息生成有依据的共同报告。可以各自补充、跳过，或结束本次填写。" };
     } });
-    const created = await service.create(tokens[0], { contractVersion: "1", requestId, scenario: "pause", adultConfirmed: true });
+    const created = await service.create(tokens[0], { contractVersion: "1", requestId, scenario: "first-overnight", adultConfirmed: true });
     await service.join(tokens[1], { contractVersion: "1", requestId, invitationToken: created.invitationToken, adultConfirmed: true });
     await service.save(tokens[0], created.room.id, { contractVersion: "1", requestId, answers: [...answers] });
     await service.save(tokens[1], created.room.id, { contractVersion: "1", requestId, answers: [...answers] });
@@ -294,7 +311,7 @@ describe("two-person rooms", () => {
 
   it("releases the generation claim and stores no invented report when the model is unavailable", async () => {
     const { service, rows, tokens } = await harness(createRoomReportProvider());
-    const created = await service.create(tokens[0], { contractVersion: "1", requestId, scenario: "pause", adultConfirmed: true });
+    const created = await service.create(tokens[0], { contractVersion: "1", requestId, scenario: "first-overnight", adultConfirmed: true });
     await service.join(tokens[1], { contractVersion: "1", requestId, invitationToken: created.invitationToken, adultConfirmed: true });
     await service.save(tokens[0], created.room.id, { contractVersion: "1", requestId, answers: [...answers] });
     await service.save(tokens[1], created.room.id, { contractVersion: "1", requestId, answers: [...answers] });
@@ -312,8 +329,8 @@ describe("two-person rooms", () => {
       calls += 1;
       return calls === 1 ? sampleLedger : { ...samplePlan, ledgerSha256: "0".repeat(64) };
     });
-    const { service, rows, tokens } = await harness(provider);
-    const created = await service.create(tokens[0], { contractVersion: "1", requestId, scenario: "pause", adultConfirmed: true });
+    const { service, rows, tokens, seedRoom } = await harness(provider);
+    const created = await seedRoom("pause");
     await service.join(tokens[1], { contractVersion: "1", requestId, invitationToken: created.invitationToken, adultConfirmed: true });
     await service.save(tokens[0], created.room.id, { contractVersion: "1", requestId, answers: [
       "暂停就是立刻停止触碰和追问。", "我怕暂停后还要解释原因。", "我说停就请先停，给我一小时独处；是否再谈由我另行提出。", "希望先听到好，我们停，不要问为什么。",
@@ -333,8 +350,8 @@ describe("two-person rooms", () => {
   it("stores only the final encrypted report and reuses it on a repeated request", async () => {
     let calls = 0;
     const provider = createRoomReportProvider(async () => { calls += 1; return calls === 1 ? sampleLedger : samplePlan; });
-    const { service, rows, tokens } = await harness(provider);
-    const created = await service.create(tokens[0], { contractVersion: "1", requestId, scenario: "pause", adultConfirmed: true });
+    const { service, rows, tokens, seedRoom } = await harness(provider);
+    const created = await seedRoom("pause");
     await service.join(tokens[1], { contractVersion: "1", requestId, invitationToken: created.invitationToken, adultConfirmed: true });
     await service.save(tokens[0], created.room.id, { contractVersion: "1", requestId, answers: [
       "暂停就是立刻停止触碰和追问。", "我怕暂停后还要解释原因。", "我说停就请先停，给我一小时独处；是否再谈由我另行提出。", "希望先听到好，我们停，不要问为什么。",

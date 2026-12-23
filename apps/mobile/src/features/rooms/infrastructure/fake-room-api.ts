@@ -1,4 +1,4 @@
-import type { Room, RoomApi, RoomQuestionId, RoomReport, RoomScenarioId } from "../domain/room";
+import { isCreatableRoomScenarioId, type Room, type RoomApi, type RoomQuestionId, type RoomReport, type RoomScenarioId } from "../domain/room";
 
 type Participant = { answers: Partial<Record<RoomQuestionId, string>>; completed: boolean; consent: boolean };
 type StoredRoom = {
@@ -43,6 +43,7 @@ export function createFakeRoomServer() {
       return {
         list: async () => [...rooms.values()].filter((room) => !!room.participants[accountId]).map((room) => project(room, accountId)),
         create: async (scenarioId: RoomScenarioId) => {
+          if (!isCreatableRoomScenarioId(scenarioId)) throw new Error("INVALID_REQUEST");
           const room: StoredRoom = { id: String(nextId++), scenarioId, ownerId: accountId, ended: false, participants: { [accountId]: participant() } };
           rooms.set(room.id, room);
           return project(room, accountId);
