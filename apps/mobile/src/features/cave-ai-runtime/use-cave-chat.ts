@@ -275,15 +275,16 @@ function createRuntime(
     void store?.markOpened().catch(() => {
       if (epoch === generation) publish({ historyError });
     });
-    const { displayName, addressPreference } = options();
-    append("assistant", introduction(displayName?.trim().slice(0, 96), addressPreference));
+    const { displayName } = options();
+    append("assistant", introduction(displayName?.trim().slice(0, 96)));
   }
 
   async function perform(pending: Pending) {
     if (!session || sending) return;
     const operation = sending = new AbortController();
     const { text, report, requestId } = pending;
-    const { selectMemories, applyProposal, displayName, addressPreference = "妳" } = options();
+    const { selectMemories, applyProposal, displayName } = options();
+    const addressPreference = "你" as const;
     const nickname = displayName?.trim().slice(0, 96) || addressPreference;
     const base = {
       consent: true, contractVersion: "2", requestId, sessionId: session.id, includeSuggestions: true,

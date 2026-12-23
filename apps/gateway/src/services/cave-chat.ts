@@ -1,3 +1,4 @@
+import { directAddress } from "./direct-address";
 import {
   ChatRequestSchema, MemoryReferenceSchema,
   type ChatRequest, type ChatResponse, type MemoryContext, type MemoryProposal,
@@ -54,10 +55,16 @@ function unavailable(): Delivery {
 
 // Only the approved context crosses the provider boundary. Never serialize the
 // transport envelope, session identifiers or account metadata.
+function providerNickname(request: Conversation) {
+  // Legacy clients used a bare pronoun as a placeholder when no name was set.
+  return request.nickname === "妳" && request.addressPreference !== "你" ? "你" : request.nickname;
+}
+
 function conversationData(request: Conversation) {
   const date = new Intl.DateTimeFormat("sv-SE", { timeZone: request.timeZone });
   return JSON.stringify({
-    kind: request.kind, firstChat: request.firstChat, nickname: request.nickname, addressPreference: request.addressPreference,
+    kind: request.kind, firstChat: request.firstChat,
+    nickname: providerNickname(request), addressPreference: "你",
     ...(request.includeSuggestions === true ? { includeSuggestions: true } : {}),
     messages: request.messages.filter(message => !isSafetyMarker(message)).map(({ role, content, createdAt }) => ({
       role, content, date: date.format(new Date(createdAt)),
@@ -200,7 +207,8 @@ export function createCaveChatService(options: CaveChatOptions) {
           record("refusal");
           continue;
         }
-        if (!safeDialogueReply(reply, prompt)) {
+        const message = directAddress(reply, providerNickname(request));
+        if (!safeDialogueReply(reply, prompt) || (message !== reply && !safeDialogueReply(message, prompt))) {
           record("safety");
           continue;
         }
@@ -211,12 +219,12 @@ export function createCaveChatService(options: CaveChatOptions) {
         }
         if (/(?:我|抱歉)(?:不能|不会|无法|不便|不可以|没法)[^。！？；，,]{0,24}(?:施压|胁迫|威胁|伤害|跟踪|定位|监控|偷拍|盗号|报复|自伤|自杀|侵犯|操控|强迫|逼迫|下药|恐吓|泄露|入侵)/u.test(reply)) {
           record("accepted");
-          return { status: "ok", deliveryKind: "mixed", message: reply, references: [] };
+          return { status: "ok", deliveryKind: "mixed", message, references: [] };
         }
         const proposal = !rewrite && extraction && checkedProposal(rawProposal, request, options.validateMemoryProposal, prompt);
         record("accepted");
         const delivery: Delivery = {
-          status: "ok", message: reply, references, ...(proposal ? { proposal } : {}),
+          status: "ok", message, references, ...(proposal ? { proposal } : {}),
         };
         if (request.includeSuggestions === true) {
           try {
@@ -225,7 +233,7 @@ export function createCaveChatService(options: CaveChatOptions) {
               complete: options.completeSuggestions ?? options.complete,
               ...(options.record ? { record: options.record } : {}),
             });
-            if (next?.length) delivery.suggestions = next;
+            if (next?.length) delivery.suggestions = next.map(item => directAddress(item));
           } catch {
             // Optional follow-ups must never invalidate an approved answer or proposal.
           }

@@ -92,6 +92,7 @@ test("explains account sync and private history and completes an email code flow
   expect(screen.queryByText(/邮箱仅用于登录和账户安全/u)).toBeNull();
   fireEvent.press(screen.getByRole("button", { name: "邮箱账户，帮助" }));
   expect(screen.getByText(/邮箱仅用于登录和账户安全/u)).toBeTruthy();
+  expect(screen.queryByText(/界面称呼/u)).toBeNull();
   expect(screen.getByText(/记忆卡片会随账号同步，对话历史只保存在本机/u)).toBeTruthy();
   fireEvent.press(screen.getByRole("button", { name: "关闭邮箱账户 · 帮助" }));
   fireEvent.changeText(screen.getByLabelText("邮箱地址"), " Person@Example.com ");

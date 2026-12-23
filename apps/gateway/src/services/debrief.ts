@@ -1,3 +1,4 @@
+import { directAddress } from "./direct-address";
 import {
   DebriefRequestSchema,
   DebriefResponseSchema,
@@ -140,7 +141,7 @@ export function createDebriefService(
       return DebriefResponseSchema.parse({
         contractVersion: "1",
         requestId: request.requestId,
-        dimensions,
+        dimensions: dimensions.map(item => ({ ...item, explanation: directAddress(item.explanation) })),
         expressionCard: candidate.expressionCard,
         linkedLessonIds: structuredClone(scenario.linkedLessonIds),
         promptVersion: dependencies.promptVersion,

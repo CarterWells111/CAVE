@@ -1,3 +1,4 @@
+import { directAddress } from "./direct-address";
 import { AssistantRequestSchema, AssistantResponseSchema, type AssistantRequest, type AssistantResponse } from "@cave/contracts";
 import { CHAT_SAFETY_PROMPT, type ChatCompletion } from "./assistant-chat";
 import { CHINESE_RETRY_RULE, isChineseProse } from "./chinese-output";
@@ -84,7 +85,7 @@ export async function respondToJournalDraft(input: AssistantRequest, complete: C
   }
   if (!isChinese()) throw new Error("non-chinese-journal-draft-response");
   if (!voiceOk()) throw new Error("invalid-journal-writing-voice");
-  if (result.kind === "question") return collecting(result.message);
+  if (result.kind === "question") return collecting(directAddress(result.message));
   const draft = result.draft;
   if (!allowsVerbatim(request.question) && suppliedText.some(text => text.trim() && text.trim() === draft.body))
     throw new Error("journal-draft-unrequested-copy");

@@ -165,7 +165,7 @@ test("only the explicit report button analyzes a ready report, without a draft o
   expect(screen.queryByText(/希望我怎么称呼你/)).toBeNull();
   mockProfileLoading = false;
   root.rerender(<CaveHost blocked={false}><Report /></CaveHost>);
-  expect(await screen.findByText(/小禾，妳好/)).toBeTruthy();
+  expect(await screen.findByText(/小禾，你好/)).toBeTruthy();
   expect(requests).toHaveLength(0);
   fireEvent.press(screen.getByLabelText("收起"));
   fireEvent.press(screen.getByText("聊一聊"));
@@ -173,7 +173,7 @@ test("only the explicit report button analyzes a ready report, without a draft o
   expect(requests[0]).toMatchObject({ kind: "report", memories: [], messages: [],
     reportContext: examples.reportRequest.kind === "report" && examples.reportRequest.reportContext });
   expect(requests[0]?.extractMemory).not.toBe(true);
-  expect(requests[0]).toMatchObject({ includeSuggestions: true, nickname: "小禾", addressPreference: "妳" });
+  expect(requests[0]).toMatchObject({ includeSuggestions: true, nickname: "小禾", addressPreference: "你" });
   expect(await screen.findByText("你希望怎样安排回家的时间？")).toBeTruthy();
   mockAccount = "00000000-0000-4000-8000-000000000009";
   root.rerender(<CaveHost blocked={false}><Report /></CaveHost>);
@@ -196,7 +196,7 @@ test("a reply offers three editable next steps and a new chat keeps the quota an
   fireEvent.press(screen.getByLabelText("发送"));
   await screen.findByText(choices[0]!);
   for (const choice of choices) expect(screen.getByText(choice)).toBeVisible();
-  expect(requests[0]).toMatchObject({ kind: "chat", includeSuggestions: true, nickname: "妳", addressPreference: "妳" });
+  expect(requests[0]).toMatchObject({ kind: "chat", includeSuggestions: true, nickname: "你", addressPreference: "你" });
   expect(screen.getByText(/98%/)).toBeVisible();
   fireEvent.press(screen.getByText(choices[1]!));
   expect(input()).toHaveProp("value", choices[1]);
