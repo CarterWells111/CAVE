@@ -20,12 +20,28 @@ const readyReport = {
   },
 };
 
+test("only first overnight can request a new room, with no token lookup for retired scenarios", async () => {
+  const getAccessToken = jest.fn(async () => "access");
+  const fetch = jest.fn().mockResolvedValueOnce(ok({
+    room: room({ scenario: "first-overnight", partnerJoined: false }),
+    invitationToken: "synthetic", invitationExpiresAt: expiresAt,
+  }));
+  const api = createRoomApiClient({ baseUrl: "https://api.example.test", getAccessToken, fetch });
+  for (const scenario of ["pause", "adjust"] as const) {
+    await expect(api.create(scenario)).rejects.toMatchObject({ code: "INVALID_REQUEST", status: 400 });
+  }
+  expect(getAccessToken).not.toHaveBeenCalled();
+  expect(fetch).not.toHaveBeenCalled();
+  await expect(api.create("first-overnight")).resolves.toMatchObject({ scenarioId: "first-overnight", status: "waiting" });
+  expect(JSON.parse(fetch.mock.calls[0][1].body)).toMatchObject({ scenario: "first-overnight", adultConfirmed: true });
+});
+
 test("list and read use the backend envelope; only own answers enter the app model", async () => {
   const fetch = jest.fn().mockResolvedValueOnce(ok({ rooms: [{ room: room(), ownAnswers: ["mine", "", "", ""] }] }))
     .mockResolvedValueOnce(ok({ room: room({ reportStatus: "ready", ownCompleted: true, partnerCompleted: true }), ownAnswers: ["mine", "", "", ""] }))
     .mockResolvedValueOnce(ok({ roomId: id, report: readyReport })) as typeof globalThis.fetch;
   const api = createRoomApiClient({ baseUrl: "https://api.example.test/", getAccessToken: async () => "access", fetch });
-  expect((await api.list())[0]).toMatchObject({ myAnswers: { expectation: "mine" }, status: "active" });
+  expect((await api.list())[0]).toMatchObject({ scenarioId: "pause", myAnswers: { expectation: "mine" }, status: "active" });
   const detail = await api.get(id);
   expect(detail.report).toMatchObject({ status: "ready", sections: { commonAndDifferences: readyReport.sections.commonAndDifferences.text } });
   expect(JSON.stringify(detail)).not.toContain("partnerAnswers");

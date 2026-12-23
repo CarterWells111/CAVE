@@ -1,4 +1,4 @@
-import { isRoomScenarioId, normalizeInviteToken } from "../domain/room";
+import { isCreatableRoomScenarioId, normalizeInviteToken } from "../domain/room";
 
 export function roomReturnPath(value: unknown): string | null {
   if (value === "/(tabs)/rooms" || value === "/join") return value;
@@ -11,7 +11,8 @@ export function roomReturnPath(value: unknown): string | null {
     } catch { return null; }
   }
   const start = /^\/rooms\/start\?scenario=([^&]+)$/u.exec(value);
-  if (start && isRoomScenarioId(start[1])) return value;
+  if (start && isCreatableRoomScenarioId(start[1])) return value;
+  if (value === "/rooms/start" || value === "/rooms/choose") return null;
   const detail = /^\/rooms\/([A-Za-z0-9_-]{1,80})$/u.exec(value);
   if (detail) return value;
   return null;

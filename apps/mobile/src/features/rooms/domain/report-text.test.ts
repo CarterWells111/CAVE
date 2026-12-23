@@ -1,4 +1,4 @@
-import { formatRoomReport, roomReportAiDraft } from "./report-text";
+import { formatRoomReport, visibleReportForDiscussion } from "./report-text";
 
 const report = { status: "ready" as const, sections: {
   commonAndDifferences: "双方都愿意先吃饭，但对是否留宿的决定时间不同。",
@@ -6,7 +6,7 @@ const report = { status: "ready" as const, sections: {
   nextSteps: "先定晚饭安排；是否留宿之后再分别确认。具体结束时间仍未确定。",
 } };
 
-test("shared report has exactly three visible sections and an editable AI follow-up question", () => {
+test("shared report has exactly three visible sections", () => {
   const text = formatRoomReport(report);
   expect(text.split("\n\n")).toHaveLength(3);
   expect(text).toContain("共同点与差异\n");
@@ -15,6 +15,14 @@ test("shared report has exactly three visible sections and an editable AI follow
   expect(text).toContain("接下来的建议\n");
   expect(text).not.toContain("evidence");
   expect(text).not.toContain("可以说：");
-  expect(roomReportAiDraft(report)).toContain("仍不确定的地方");
-  expect(roomReportAiDraft(report).length).toBeLessThanOrEqual(1000);
+});
+
+test("discussion takes the scenario from the room and copies only the three displayed sections", () => {
+  const annotated = {
+    ...report, scenarioId: "first-overnight", myAnswers: { expectation: "私密回答" }, inviteToken: "synthetic",
+    sections: { ...report.sections, evidence: ["A.expectation"], notes: "内部备注" },
+  };
+  const payload = visibleReportForDiscussion(annotated, "pause");
+  expect(payload).toStrictEqual({ ...report, scenarioId: "pause" });
+  expect(payload.sections).not.toBe(annotated.sections);
 });

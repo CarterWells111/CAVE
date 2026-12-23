@@ -75,7 +75,7 @@ export function createRecordedRoomApi({ api, repository, ownerAccountId, isCurre
     scope.queue = task.catch(() => undefined);
     try { await task; }
     catch {
-      if (current() && scope.epoch === startedEpoch) scope.warning = "房间操作已完成，但这次房间历史未能保存到本机，成长回顾可能不完整。请刷新后重试保存。";
+      if (current() && scope.epoch === startedEpoch) scope.warning = "房间操作已完成，但这次房间历史未能保存到本机。请刷新后重试保存。";
     }
   };
   const recordResult = async (operation: () => Promise<Room>, action: RoomHistoryRecord["action"]) => {

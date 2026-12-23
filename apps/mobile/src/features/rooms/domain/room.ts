@@ -70,6 +70,11 @@ export function isRoomScenarioId(value: unknown): value is RoomScenarioId {
   return ROOM_SCENARIOS.some((scenario) => scenario.id === value);
 }
 
+// Existing rooms keep their original questions even after creation is retired.
+export function isCreatableRoomScenarioId(value: unknown): value is "first-overnight" {
+  return value === "first-overnight";
+}
+
 export function normalizeInviteToken(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const token = value.trim();

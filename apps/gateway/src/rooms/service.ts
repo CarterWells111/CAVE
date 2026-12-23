@@ -50,6 +50,7 @@ export function createRoomService({ auth, preferences, rooms, cipher, reportProv
     async create(token: string, input: CreateRoomRequest): Promise<CreateRoomResponse> {
       const account = await accountFor(token);
       if (!creatorAccountIds.has("*") && !creatorAccountIds.has(account.id)) throw new AuthServiceError("ROOM_BETA_RESTRICTED", 403);
+      if (input.scenario !== "first-overnight") throw new AuthServiceError("INVALID_REQUEST", 400);
       const id = newRoomId();
       const invitationToken = newInvitationToken();
       const nowMs = now();

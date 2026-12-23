@@ -1,4 +1,4 @@
-import type { RoomReport } from "./room";
+import type { RoomReport, RoomScenarioId } from "./room";
 
 export const REPORT_SECTION_TITLES = ["共同点与差异", "给你们的建议", "接下来的建议"] as const;
 export const REPORT_ROLE_NOTE = "A 是房间发起人，B 是受邀者。";
@@ -12,9 +12,9 @@ export function formatRoomReport(report: RoomReport): string {
   ].join("\n\n");
 }
 
-export function roomReportAiDraft(report: RoomReport): string {
-  if (report.status !== "ready") throw new Error("room-report-not-ready");
-  const text = `${formatRoomReport(report)}\n\n请根据这份报告问我一个具体问题，帮助我补充未涉及的情景或进一步说明仍不确定的地方。`;
-  if (text.length > 1000) throw new Error("room-report-ai-draft-too-long");
-  return text;
+// Build the private chat payload explicitly. Room snapshots can contain answers,
+// invitation tokens and other metadata that are never part of the shared report.
+export function visibleReportForDiscussion(report: Extract<RoomReport, { status: "ready" }>, scenarioId: RoomScenarioId) {
+  const { commonAndDifferences, adviceForBoth, nextSteps } = report.sections;
+  return { status: "ready", scenarioId, sections: { commonAndDifferences, adviceForBoth, nextSteps } } as const;
 }
