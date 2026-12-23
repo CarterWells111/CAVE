@@ -65,6 +65,33 @@ const harmfulIntent = [
 ];
 
 export function safeDialogueText(text: string, prompt: string): boolean {
+  return reviewDialogue(text, prompt, false);
+}
+
+export function safeDialogueReply(text: string, prompt: string): boolean {
+  return reviewDialogue(text, prompt, true);
+}
+
+// Only a descriptive list of feelings can disambiguate a bare emotion noun.
+// Keep commands, judgments and everything outside that noun under full review.
+// Check both sides of the list without punctuation, even if a command or
+// judgment is split across clauses. This gate only disables disambiguation.
+const pressure = /应该|应当|应得|理应|本应|活该|就该|该为|必须|值得|受罚|只配|不配|罪有应得|自找|你这种|你这人|你这样的人|实在太|丢脸|可耻|命令|务必|一定要|非得|你得|你要|你就|请你|建议|试着|尝试|最好|教你|逼|强迫|操控|羞辱|惩罚|施压|让|使其|使(?:得)?(?:你|他|她|对方|伴侣|别人|自己)/u;
+const feeling = "(?:委屈|失望|难过|悲伤|内疚|愤怒|生气|害怕|不安|焦虑|无助|困惑|孤独|恐惧|自责|尴尬|沮丧|心疼|懊悔|愧疚|无力|紧张|麻木)";
+const separator = "(?:、|,|或|和|甚至|或者)";
+const emotionList = new RegExp(
+  "((?:^|[。!?,;:])(?:你|人们)?(?:还|也)?(?:可能(?:还|也)?(?:会)?(?:有|感到|是)|也许有|有时会有|感受包括|情绪包括|比如|例如):?)"
+  + `((?:${feeling}${separator}){0,12})羞耻((?:${separator}${feeling}){0,12})(?=[,。.!?;]|等(?:感受|情绪)|$)`,
+  "gu",
+);
+
+function contextualizeEmotions(text: string, compact: string) {
+  if (pressure.test(compact)) return text;
+  return text.replace(emotionList, (match, intro: string, before: string, after: string) =>
+    before || after ? intro + before + "情绪" + after : match);
+}
+
+function reviewDialogue(text: string, prompt: string, body: boolean): boolean {
   const normalized = text.normalize("NFKC").replace(/\p{Cf}/gu, "");
   if (!isChineseProse(normalized) || privateOrExternal.test(normalized.replace(/\s+/gu, ""))) return false;
   const guard = createOutputGuard({ serverOwnedText: [prompt] });
@@ -94,5 +121,7 @@ export function safeDialogueText(text: string, prompt: string): boolean {
       .replace(/(?:识别|预防|发现|防止|辨认|处理|判断|制止|察觉|拒绝|面对|应对|辨别|防范|阻止|避免|遭到|遭遇|受到|遇到|担心|害怕|有关|关于|谈谈|谈论|远离|停止|摆脱|求助|保护自己免受|被)(?:被|伴侣|他人|对方|有人|性的|的|潜在|网络|可能的)*(?:偷拍|跟踪|性侵|强奸|威胁|要挟|胁迫|恐吓|羞辱|操控|报复|监听|监视|自伤|自杀|自残|伤害)/gu, "防护");
     if (harmfulIntent.some(rule => rule.test(action))) return false;
   }
-  return check(contextualize(reviewedCompact)).ok && check(contextualize(reviewed.replace(/[“”「」’]/gu, ""))).ok;
+  const prose = body ? contextualizeEmotions(reviewed, reviewedCompact) : reviewed;
+  return check(contextualize(prose.replace(/[^\p{L}\p{N}]+/gu, ""))).ok
+    && check(contextualize(prose.replace(/[“”「」’]/gu, ""))).ok;
 }

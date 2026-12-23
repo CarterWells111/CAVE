@@ -21,6 +21,7 @@ import { buildCavePersona } from "./cave-persona";
 import { memoryExtractionPrompt, validateMemoryProposal } from "./memory-intelligence";
 import { createMemoryService as createStoredMemories } from "./memory-storage";
 import { createCaveChatService } from "./services/cave-chat";
+import { createCaveRecorder } from "./services/cave-metrics";
 import { D1CaveUsageStore } from "./services/cave-usage";
 import { createAssistantService } from "./services/assistant";
 import { createMetaRoutes } from "./routes/meta";
@@ -348,7 +349,7 @@ export function createApp(
     ...(memory ? { memory } : {}),
     rateLimitStore,
     chat: createCaveChatService({
-      ...chatPorts, providerMode: env.MODEL_MODE,
+      ...chatPorts, providerMode: env.MODEL_MODE, record: createCaveRecorder(logger),
       ...(assistantProvider ? { complete: (prompt, data, signal) => assistantProvider.generateAssistant(prompt, data, signal) } : {}),
     }),
   }));
