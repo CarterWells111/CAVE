@@ -65,7 +65,7 @@ test("connects every canonical continue action without an eighth page or dead-en
 test("opens the public tabs before consulting private shell state", () => {
   const entry = readFileSync(resolve(routeDirectory, "../index.tsx"), "utf8");
 
-  expect(entry).toContain('router.replace("/(tabs)")');
+  expect(entry).toContain("useEffect(returnHome, [returnHome])");
   expect(entry).not.toContain("resolveShellLaunchPath");
   expect(entry).not.toContain("shellState.load()");
   expect(entry).not.toContain("八屏");

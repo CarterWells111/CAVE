@@ -54,7 +54,7 @@ test("completing a journey keeps its draft and rehearsal without opening the old
   const finish = source("journey/final-preparation.tsx");
   expect(finish).toContain("controller.saveCommunicationCard()");
   expect(finish).toContain("controller.completeInitialJourney()");
-  expect(finish).toContain('router.replace("/(tabs)")');
+  expect(finish).toContain("returnHome();");
   expect(finish).toContain('pathname: "/practice"');
   expect(finish).not.toContain("/cards/");
   for (const route of ["(tabs)/practice.tsx", "practice/session.tsx"]) {

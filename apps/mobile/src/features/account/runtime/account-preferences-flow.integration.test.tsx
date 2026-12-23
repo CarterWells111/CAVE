@@ -26,6 +26,7 @@ const mockRouter = {
   back: jest.fn(),
 };
 jest.mock("expo-router", () => ({
+  useNavigationContainerRef: () => ({ current: null }),
   useRouter: () => mockRouter,
   useNavigation: () => ({ getState: () => undefined }),
   useLocalSearchParams: () => mockParams,

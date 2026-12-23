@@ -13,6 +13,7 @@ import type { AuthSessionRecord } from "./infrastructure/auth-session-store";
 import { AuthProvider, useAuth, type AuthDependencies } from "./runtime/AuthProvider";
 
 jest.mock("expo-router", () => ({
+  useNavigationContainerRef: () => ({ current: null }),
   Redirect: () => null,
   useRouter: () => ({ back: jest.fn(), replace: jest.fn() }),
 }));

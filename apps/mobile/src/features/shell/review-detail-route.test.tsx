@@ -7,7 +7,9 @@ import HistoryRoute from "../../../app/assistant-history";
 
 const mockRedirect = jest.fn();
 jest.mock("expo-router", () => ({
-  Redirect: ({ href }: { href: string }) => { mockRedirect(href); return null; },
+  useNavigationContainerRef: () => ({ current: null }),
+  useFocusEffect: (callback: () => void) => jest.requireActual("react").useEffect(callback, [callback]),
+  useRouter: () => ({ replace: mockRedirect }),
 }));
 const mockRead = jest.fn();
 jest.mock("../journey/runtime/JourneyRuntimeProvider", () => ({

@@ -42,6 +42,7 @@ let mockStackContent: ReactNode = null;
 const mockRedirect = jest.fn();
 const mockStackRender = jest.fn(() => mockStackContent);
 jest.mock("expo-router", () => ({
+  useNavigationContainerRef: () => ({ current: null }),
   Redirect: (props: { href: string }) => {
     mockRedirect(props);
     return null;
@@ -531,7 +532,7 @@ test("keeps journey, profile and settings public while gating AI and blocking re
   );
 
   expect(await screen.findByTestId("adult-gate")).toBeTruthy();
-  expect(mockRedirect).toHaveBeenCalledWith({ href: "/(tabs)" });
+  expect(mockRouter.replace).toHaveBeenCalledWith("/(tabs)");
   expect(screen.queryByRole("header", { name: "内界手记" })).toBeNull();
   expect(screen.queryByRole("header", { name: "内界 AI" })).toBeNull();
   expect(screen.queryByRole("header", { name: "练习" })).toBeNull();

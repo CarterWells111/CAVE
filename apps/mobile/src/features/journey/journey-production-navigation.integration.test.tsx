@@ -19,6 +19,7 @@ const mockRouter = { push: jest.fn(), replace: jest.fn() };
 let mockRouterValue = mockRouter;
 let mockEntry: string | undefined;
 jest.mock("expo-router", () => ({
+  useNavigationContainerRef: () => ({ current: null }),
   useRouter: () => mockRouterValue,
   useLocalSearchParams: () => ({ entry: mockEntry }),
   useFocusEffect: (callback: () => void) => jest.requireActual("react").useEffect(callback, [callback]),
