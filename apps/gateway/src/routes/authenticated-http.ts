@@ -1,6 +1,8 @@
 import type { ApiErrorCode, ApiErrorResponse } from "@cave/contracts";
 import type { Context } from "hono";
 import type { z } from "zod";
+import { digestOpaqueToken } from "../auth/crypto";
+import type { AuthRepository } from "../auth/repository";
 import { AuthServiceError } from "../auth/service";
 
 const MAX_AUTH_REQUEST_BYTES = 16 * 1024;
@@ -81,4 +83,17 @@ export function bearerAccessToken(context: Context): string {
   const match = /^Bearer (cave_at_[A-Za-z0-9_-]{43})$/u.exec(authorization);
   if (match?.[1] === undefined) throw new AuthServiceError("AUTH_UNAUTHORIZED", 401);
   return match[1];
+}
+
+export type AssistantAuth = Pick<AuthRepository, "findSessionByAccessDigest" | "findAccountById">;
+
+export async function assistantAccount(context: Context, repository?: AssistantAuth): Promise<string> {
+  const token = bearerAccessToken(context);
+  if (!repository) throw new Error("assistant-auth-unavailable");
+  const session = await repository.findSessionByAccessDigest(await digestOpaqueToken(token));
+  if (!session || session.revokedAt || !(Date.parse(session.accessExpiresAt) > Date.now())
+    || (await repository.findAccountById(session.accountId))?.id !== session.accountId) {
+    throw new AuthServiceError("AUTH_UNAUTHORIZED", 401);
+  }
+  return session.accountId;
 }

@@ -154,7 +154,7 @@ describe("charge only delivered, valid assistant replies", () => {
     h.clock.now = Date.parse(finish);
     resolve(answer);
     expect((await pending).status).toBe(200);
-    expect(h.consume).toHaveBeenCalledWith("a", Date.parse(finish));
+    expect(h.consume).toHaveBeenCalledWith("a", Date.parse(finish), expect.any(String));
     expect(await h.read()).toMatchObject({ hour: { used: 1 }, day: { used: 1 } });
   });
 

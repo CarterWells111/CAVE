@@ -1,4 +1,3 @@
-import { D1AssistantUsageStore, parseAssistantLimit } from "./services/assistant-usage";
 import { loadCatalog } from "@cave/content";
 import type { ScenarioConfig } from "@cave/contracts";
 import { Hono, type MiddlewareHandler } from "hono";
@@ -16,7 +15,10 @@ import { OpenAICompatibleProvider } from "./providers/openai-compatible";
 import type { JsonRepairer } from "./providers/repair";
 import type { ModelProvider } from "./providers/types";
 import { createHealthRoutes } from "./routes/health";
-import { createAssistantRoutes } from "./routes/assistant";
+import { createAssistantRoutes, legacyUsage } from "./routes/assistant";
+import { createCaveRoutes, type CaveMemoryService } from "./routes/cave";
+import { createCaveChatService } from "./services/cave-chat";
+import { D1CaveUsageStore } from "./services/cave-usage";
 import { createAssistantService } from "./services/assistant";
 import { createMetaRoutes } from "./routes/meta";
 import { createPracticeRoutes } from "./routes/practice";
@@ -45,9 +47,9 @@ import {
 
 export type WorkerBindings = Omit<
   Env,
-  "MODEL_MODE" | "MODEL_BASE_URL" | "MODEL_NAME" | "PROMPT_VERSION" | "POLICY_VERSION" | "ASSISTANT_HOURLY_LIMIT" | "ASSISTANT_DAILY_LIMIT"
+  "MODEL_MODE" | "MODEL_BASE_URL" | "MODEL_NAME" | "PROMPT_VERSION" | "POLICY_VERSION" | "ASSISTANT_DAILY_LIMIT"
+  | "ROOMS_ENABLED" | "ROOMS_CREATOR_ACCOUNT_IDS"
 > & {
-  ASSISTANT_HOURLY_LIMIT?: string;
   ASSISTANT_DAILY_LIMIT?: string;
   MODEL_MODE: string;
   PROMPT_VERSION: string;
@@ -62,11 +64,19 @@ export type WorkerBindings = Omit<
   AUTH_OTP_KEY_V1?: string;
   AUTH_OTP_KEY_V2?: string;
   ROOM_ENCRYPTION_KEY_V1?: string;
+  MEMORY_ENCRYPTION_KEY_V1?: string;
   ROOMS_ENABLED?: string;
   ROOMS_CREATOR_ACCOUNT_IDS?: string;
 };
 
+export type CaveGatewayPorts = Pick<Parameters<typeof createCaveChatService>[0],
+  "buildCavePersona" | "memoryExtractionPrompt" | "validateMemoryProposal"
+> & {
+  createMemoryService?: (db: D1Database, encryptionKeyHex: string) => CaveMemoryService;
+};
+
 export type GatewayAppOptions = {
+  cave?: CaveGatewayPorts;
   provider?: ModelProvider | undefined;
   scenarioSource?: ScenarioSource | undefined;
   rateLimitStore?: RateLimitStore | undefined;
@@ -319,10 +329,25 @@ export function createApp(
     logger: entry => logger(JSON.stringify({ event: "assistant.provider", ...entry })),
     ...(options.fetch ? { fetch: options.fetch } : {}),
   }) : undefined;
-  const assistantDb = (rawEnv as Partial<WorkerBindings>).AUTH_DB;
+  const { AUTH_DB: assistantDb, MEMORY_ENCRYPTION_KEY_V1: memoryKey } = rawEnv as Partial<WorkerBindings>;
+  const repository = assistantDb ? new D1AuthRepository(assistantDb) : undefined;
+  const usage = assistantDb ? new D1CaveUsageStore(assistantDb) : undefined;
+  const { createMemoryService, ...chatPorts } = options.cave ?? {};
+  const memory = assistantDb && memoryKey && /^[a-f0-9]{64}$/iu.test(memoryKey)
+    ? createMemoryService?.(assistantDb, memoryKey) : undefined;
+  app.route("/", createCaveRoutes({
+    ...(repository ? { repository } : {}),
+    ...(usage ? { usage } : {}),
+    ...(memory ? { memory } : {}),
+    rateLimitStore,
+    chat: createCaveChatService({
+      ...chatPorts, providerMode: env.MODEL_MODE,
+      ...(assistantProvider ? { complete: (prompt, data, signal) => assistantProvider.generateAssistant(prompt, data, signal) } : {}),
+    }),
+  }));
   app.route("/", createAssistantRoutes({
-    ...(assistantDb ? { repository: new D1AuthRepository(assistantDb) } : {}),
-    ...(assistantDb ? { usage: new D1AssistantUsageStore(assistantDb, { hour: parseAssistantLimit((rawEnv as Partial<WorkerBindings>).ASSISTANT_HOURLY_LIMIT), day: parseAssistantLimit((rawEnv as Partial<WorkerBindings>).ASSISTANT_DAILY_LIMIT) }) } : {}),
+    ...(repository ? { repository } : {}),
+    ...(usage ? { usage: legacyUsage(usage) } : {}),
     rateLimitStore, providerMode: env.MODEL_MODE,
     service: createAssistantService({ providerMode: env.MODEL_MODE, catalog,
       logger: entry => logger(JSON.stringify(entry)),
