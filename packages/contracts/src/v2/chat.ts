@@ -76,6 +76,7 @@ const Conversation = {
   includeSuggestions: z.boolean().optional(),
   firstChat: z.boolean().optional(),
   nickname: z.string().trim().min(1).max(96).optional(),
+  addressPreference: z.enum(["你", "妳"]).optional(),
 };
 
 export const ChatRequestSchema = z.discriminatedUnion("kind", [
