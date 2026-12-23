@@ -5,6 +5,7 @@ import DeleteAccountRoute from "../../../app/auth/delete-account";
 const mockClearCurrentAccount = jest.fn(async () => undefined);
 const mockClearAssistantHistory = jest.fn(async () => undefined);
 const mockClearRoomHistory = jest.fn(async () => undefined);
+const mockClearMemories = jest.fn(async () => undefined);
 const mockEnsureDeletionCleanup = jest.fn(async () => false);
 const mockAuth = {
   status: "signedIn",
@@ -16,7 +17,12 @@ const mockAuth = {
 };
 let mockDeletionAccountId = "account-a";
 jest.mock("../account/runtime/account-journal-deletion-context", () => ({
-  useOptionalAccountJournalDeletion: () => ({ accountId: mockDeletionAccountId, clearCurrentAccountAssistantHistory: mockClearAssistantHistory, clearCurrentAccountRoomHistory: mockClearRoomHistory }),
+  useOptionalAccountJournalDeletion: () => ({
+    accountId: mockDeletionAccountId,
+    clearCurrentAccountAssistantHistory: mockClearAssistantHistory,
+    clearCurrentAccountRoomHistory: mockClearRoomHistory,
+    clearCurrentAccountMemories: mockClearMemories,
+  }),
 }));
 let capturedProps: Record<string, unknown> | undefined;
 
@@ -49,6 +55,7 @@ beforeEach(() => {
   mockDeletionAccountId = "account-a";
   mockClearAssistantHistory.mockResolvedValue(undefined);
   mockClearRoomHistory.mockResolvedValue(undefined);
+  mockClearMemories.mockResolvedValue(undefined);
   jest.clearAllMocks();
 });
 
@@ -65,10 +72,11 @@ test("clears only the deleting account's AI history before submitting account de
   const events: string[] = [];
   mockClearAssistantHistory.mockImplementationOnce(async () => { events.push("local-history"); });
   mockClearRoomHistory.mockImplementationOnce(async () => { events.push("room-history"); });
+  mockClearMemories.mockImplementationOnce(async () => { events.push("memories"); });
   mockAuth.deleteAccount.mockImplementationOnce(async () => { events.push("cloud-account"); });
   render(<DeleteAccountRoute />);
   await act(async () => { await (capturedProps?.onDeleteAccount as (grant: string, key: string) => Promise<void>)("grant", "key"); });
-  expect(events).toEqual(["local-history", "room-history", "cloud-account"]);
+  expect(events).toEqual(["local-history", "room-history", "memories", "cloud-account"]);
   expect(mockAuth.deleteAccount).toHaveBeenCalledWith("grant", "key");
 });
 
@@ -89,7 +97,20 @@ test("refuses a stale account deletion capability before clearing history", asyn
   await expect((capturedProps?.onDeleteAccount as (grant: string, key: string) => Promise<void>)("grant", "key"))
     .rejects.toThrow("assistant-history-deletion-unavailable");
   expect(mockClearAssistantHistory).not.toHaveBeenCalled();
+  expect(mockClearMemories).not.toHaveBeenCalled();
   expect(mockAuth.deleteAccount).not.toHaveBeenCalled();
+});
+
+test("memory cleanup failure blocks account deletion and permits retry", async () => {
+  const failure = new Error("synthetic-memory-cleanup");
+  mockClearMemories.mockRejectedValueOnce(failure);
+  render(<DeleteAccountRoute />);
+  const remove = capturedProps?.onDeleteAccount as (grant: string, key: string) => Promise<void>;
+  await expect(remove("grant", "key")).rejects.toBe(failure);
+  expect(mockAuth.deleteAccount).not.toHaveBeenCalled();
+  await remove("grant", "key");
+  expect(mockClearMemories).toHaveBeenCalledTimes(2);
+  expect(mockAuth.deleteAccount).toHaveBeenCalledTimes(1);
 });
 
 test("room history cleanup failure blocks account deletion and permits retry", async () => {

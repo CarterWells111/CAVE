@@ -10,6 +10,7 @@ export type AccountJournalDeletion = {
   clearCurrentAccount(): Promise<void>;
   clearCurrentAccountAssistantHistory(): Promise<void>;
   clearCurrentAccountRoomHistory(): Promise<void>;
+  clearCurrentAccountMemories(): Promise<void>;
 };
 export const AccountJournalDeletionContext = createContext<AccountJournalDeletion | null>(null);
 export const useOptionalAccountJournalDeletion = () => useContext(AccountJournalDeletionContext);

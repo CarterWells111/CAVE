@@ -1,6 +1,7 @@
 import type { DatabaseConnection } from "../../../core/storage/database";
 import type { JournalRepository } from "../../journal/infrastructure/journal-repository";
 import { InMemoryJournalRepository } from "../../journal/infrastructure/in-memory-journal-repository";
+import { InMemoryMemoryPersistence, SqlMemoryPersistence } from "../../memory-storage/persistence";
 import {
   createExpoGoJournalRepository,
   type ExpoGoJournalDatabaseConnection,
@@ -94,6 +95,7 @@ test("Expo Go composition opens only the dedicated plaintext journal database", 
   });
 
   expect(runtime.persistence).toBe("memory-only");
+  expect(runtime.memoryPersistence).toBeInstanceOf(InMemoryMemoryPersistence);
   expect(runtime.journalPersistence).toBe("plaintext-sqlite");
   expect(loadNativeAdapters).not.toHaveBeenCalled();
 
@@ -153,10 +155,14 @@ test("Development and Preview compose SQLCipher repositories and propagate adapt
   });
 
   expect(runtime.persistence).toBe("sqlcipher-secure-store");
+  expect(runtime.memoryPersistence).toBeInstanceOf(SqlMemoryPersistence);
+  const onMemoryChange = jest.fn();
+  runtime.memoryPersistence.subscribe("00000000-0000-4000-8000-000000000001", onMemoryChange);
   expect(runtime.journalPersistence).toBe("sqlcipher");
   await expect(runtime.service.initialize()).resolves.toBe("ready");
   expect(adapters.native.openDatabaseAsync).toHaveBeenCalledWith("cave.db");
   await runtime.deleteAllData();
+  expect(onMemoryChange).toHaveBeenCalledWith("clear");
   expect(accountProfiles.clearAll).toHaveBeenCalledTimes(1);
 
   const failure = new Error("native-adapters-unavailable");
@@ -203,4 +209,17 @@ test("Development Build AI history uses the existing encrypted database manager"
   const database = await adapters.native.openDatabaseAsync("cave.db");
   expect(database.getFirstAsync).toHaveBeenCalledWith("PRAGMA cipher_version");
   expect(database.getAllAsync).toHaveBeenCalledWith(expect.stringContaining("FROM assistant_conversations WHERE owner_account_id=?"), "account-a");
+});
+
+test("Expo Go never stores memory data in the plaintext journal and wipes all memory on deletion", async () => {
+  const runtime = await createComposedJourneyRuntime({
+    executionEnvironment: "storeClient", clipboard, createId: () => "unused", now: () => "2026-10-14T12:00:00.000Z",
+    loadNativeAdapters: async () => { throw new Error("unexpected-native-storage"); },
+    createExpoGoJournalRepository: async () => new InMemoryJournalRepository(),
+  });
+  const owner = "00000000-0000-4000-8000-000000000001";
+  await runtime.memoryPersistence.transact(owner, state => { state.cursor = "synthetic"; });
+  expect((await runtime.memoryPersistence.read(owner)).cursor).toBe("synthetic");
+  await runtime.deleteAllData();
+  expect((await runtime.memoryPersistence.read(owner)).cursor).toBeNull();
 });

@@ -21,6 +21,7 @@ export default function DeleteAccountRoute() {
       if (accountDeletion === null || accountDeletion.accountId !== auth.accountId) throw new Error("assistant-history-deletion-unavailable");
       await accountDeletion.clearCurrentAccountAssistantHistory();
       await accountDeletion.clearCurrentAccountRoomHistory();
+      await accountDeletion.clearCurrentAccountMemories();
       await auth.deleteAccount(deletionGrant, idempotencyKey);
     }}
     onRequestChallenge={auth.requestAccountDeletionChallenge}
