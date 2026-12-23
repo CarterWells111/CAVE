@@ -11,6 +11,19 @@ const micromatchRequire = createRequire(mapRequire.resolve("micromatch/package.j
 const webRequire = createRequire(new URL("../apps/web/package.json", import.meta.url));
 const astroRequire = createRequire(webRequire.resolve("astro/package.json"));
 
+it("keeps Astro's SVG optimizer and its selector adapter compatible", () => {
+  const svgRequire = createRequire(astroRequire.resolve("svgo"));
+  const { selectAll } = svgRequire("css-select");
+  const { Element } = createRequire(svgRequire.resolve("css-select"))("domhandler");
+  const path = new Element("path", { class: "bird" });
+  const group = new Element("g", {}, [path]);
+  path.parent = group;
+  expect(selectAll("g > path.bird", group)).toEqual([path]);
+  const { optimize } = astroRequire("svgo");
+  const result = optimize('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><style>g > path.bird {fill:red}</style><g><path class="bird" d="M0 0h20v20z"/></g></svg>');
+  expect(result.data).toMatch(/<path\b[^>]*(?:fill="|style="fill:)(?:red|#f00)"/);
+});
+
 type Node = { type: string; nodes?: Node[]; value?: string; parent?: Node };
 type BraceApi = {
   parse(input: string): Node;
