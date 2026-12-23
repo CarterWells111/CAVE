@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { fireEvent, fireEventAsync, render, screen, waitFor } from "@testing-library/react-native";
 import { Text } from "react-native";
 import { caveV2Examples as examples } from "@cave/contracts/v2/examples";
 import { DEFAULT_ACCOUNT_DISPLAY_NAME } from "../account/domain/account-profile";
@@ -150,15 +150,16 @@ test("saving a new session can be retried at zero quota without submitting a mes
   fireEvent.press(screen.getByRole("button", { name: "内界 AI" }));
   await screen.findByText(/剩余 0%/);
   await waitFor(async () => expect((await mockHistory.list(mockAccount)).some(row => row.turns.length)).toBe(true));
-  jest.spyOn(mockHistory, "save").mockRejectedValueOnce(new Error("storage unavailable"));
+  const saves = jest.spyOn(mockHistory, "save").mockRejectedValueOnce(new Error("storage unavailable"));
   jest.spyOn(mockHistory, "delete").mockRejectedValueOnce(new Error("storage unavailable"));
   fireEvent.press(screen.getByLabelText("开启新会话"));
   const retry = await screen.findByRole("button", { name: "重试本机保存" });
   expect(screen.getByText(/重启后可能恢复旧对话/)).toBeVisible();
   const input = screen.getByLabelText("发给内界 AI 的消息");
   fireEvent.changeText(input, "明天接着说");
-  fireEvent.press(retry);
-  await waitFor(() => expect(screen.queryByText(/重启后可能恢复旧对话/)).toBeNull());
+  await fireEventAsync.press(retry);
+  expect(saves).toHaveBeenCalledTimes(2);
+  expect(screen.queryByText(/重启后可能恢复旧对话/)).toBeNull();
   expect(input).toHaveProp("value", "明天接着说");
   expect(screen.getByLabelText("发送")).toBeDisabled();
   expect(requests).toHaveLength(0);
