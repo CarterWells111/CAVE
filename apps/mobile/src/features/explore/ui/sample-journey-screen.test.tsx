@@ -1,8 +1,11 @@
+import * as SecureStore from "expo-secure-store";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { BackHandler, Dimensions, Image, Linking, StyleSheet } from "react-native";
 
 import { SAMPLE_JOURNEYS } from "../catalog";
 import { SampleJourneyScreen } from "./sample-journey-screen";
+
+jest.mock("expo-secure-store", () => ({ getItem: jest.fn(), setItem: jest.fn() }));
 
 const first = SAMPLE_JOURNEYS[0]!;
 const second = SAMPLE_JOURNEYS[1]!;
@@ -29,23 +32,40 @@ it("offers a gentle reveal for the numbered diagram while keeping Chinese descri
   expect(screen.getByLabelText("第 1 页，共 3 页")).toBeTruthy();
   expect(screen.getByText(first.pages[0].body)).toHaveProp("selectable", true);
   expect(screen.getByText("身体知识 · 待专业复核")).toBeTruthy();
-  expect(screen.getByText("温馨提示｜外阴结构图")).toBeTruthy();
+  expect(screen.getByText(/下面是一张外阴结构示意图/u)).toBeTruthy();
   expect(screen.queryByTestId("journey-01-diagram-viewport")).toBeNull();
-  expect(screen.queryByText("想认识自己的外阴？")).toBeNull();
-  expect(screen.getByRole("button", { name: "确认点开" })).toBeTruthy();
+  expect(screen.getByText(/不想看图，也可以直接点下方的部位名称/u)).toBeTruthy();
+  expect(screen.queryByText("你会怎么跟这位朋友说？")).toBeNull();
+  fireEvent.press(screen.getByText("参考资料"));
+  for (const source of first.pages[0].sources!) expect(screen.getByRole("button", { name: source.label })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "查看外阴结构图" })).toBeTruthy();
   expect(screen.queryByText("可选，不查看也可以继续")).toBeNull();
   for (const [index, name] of ["阴阜", "大阴唇", "阴蒂", "小阴唇", "尿道口", "阴道口", "肛门"].entries()) {
-    expect(screen.getByLabelText(`${index + 1} ${name}`)).toBeTruthy();
+    expect(screen.getByRole("button", { name: `查看 ${index + 1} ${name}` })).toBeTruthy();
   }
-  expect(screen.getByText("通往体内阴道的开口。")).toBeTruthy();
-  fireEvent.press(screen.getByRole("button", { name: "确认点开" }));
-  expect(screen.getByText("想认识自己的外阴？")).toBeTruthy();
-  expect(screen.getByRole("button", { name: "查看英文参考：NHS 外阴自我观察指南" })).toBeTruthy();
+  fireEvent.press(screen.getByRole("button", { name: "查看 6 阴道口" }));
+  expect(screen.getByText("6 阴道口：在尿道口下方，通往体内的阴道。经血从这里流出。")).toBeTruthy();
+  fireEvent.press(screen.getByRole("button", { name: "查看外阴结构图" }));
+  expect(screen.queryByText(/点图中的数字/u)).toBeNull();
+  expect(screen.getByRole("button", { name: "NHS · 对照示意图认识外阴" })).toBeTruthy();
   expect(screen.getByText("结构图正在加载…")).toBeTruthy();
-  expect(screen.getByLabelText(/外阴结构示意图，数字 1 至 7/u)).toBeTruthy();
+  expect(screen.getByLabelText(/模糊预览/u)).toBeTruthy();
   expect(screen.queryByTestId("journey-01-line-tail-1")).toBeNull();
   fireEvent(screen.getByTestId("journey-01-diagram"), "load");
+  expect(screen.getByTestId("journey-01-diagram").props.blurRadius).toBeGreaterThan(0);
+  expect(screen.queryByRole("button", { name: "图中 1 阴阜" })).toBeNull();
+  fireEvent.press(screen.getByRole("button", { name: "确认查看" }));
+  expect(screen.getByTestId("journey-01-diagram")).toHaveProp("blurRadius", 0);
+  expect(screen.getByText(/点图中的数字/u)).toBeTruthy();
   expect(screen.queryByText("结构图正在加载…")).toBeNull();
+  expect(screen.queryByText(/用自己的手机拍照/u)).toBeNull();
+  for (const [index, name] of ["阴阜", "大阴唇", "阴蒂", "小阴唇", "尿道口", "阴道口", "肛门"].entries()) {
+    const marker = screen.getByRole("button", { name: `图中 ${index + 1} ${name}` });
+    fireEvent.press(marker);
+    expect(marker).toBeSelected();
+    expect(screen.getByRole("button", { name: `查看 ${index + 1} ${name}` })).toBeSelected();
+    expect(screen.getByText(new RegExp(`^${index + 1} ${name}：`, "u"))).toBeTruthy();
+  }
   for (const number of [2, 4]) {
     const style = StyleSheet.flatten(screen.getByTestId(`journey-01-line-tail-${number}`).props.style);
     expect(style.left).toBe(0);
@@ -58,15 +78,24 @@ it("offers a gentle reveal for the numbered diagram while keeping Chinese descri
   }
   fireEvent.press(screen.getByRole("button", { name: "隐藏图片" }));
   expect(screen.queryByTestId("journey-01-diagram-viewport")).toBeNull();
+  fireEvent.press(screen.getByRole("button", { name: "查看外阴结构图" }));
+  fireEvent(screen.getByTestId("journey-01-diagram"), "load");
+  expect(screen.getByTestId("journey-01-diagram").props.blurRadius).toBeGreaterThan(0);
+  expect(screen.getByRole("button", { name: "确认查看" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "返回上一页" })).toBeNull();
   next();
   expect(screen.getByLabelText("第 2 页，共 3 页")).toBeTruthy();
-  expect(screen.getByText(first.pages[1].body)).toHaveProp("selectable", true);
-  expect(screen.getByText("外阴与阴道健康")).toBeTruthy();
+  expect(screen.getByText(/大阴唇和小阴唇之间有褶皱/u)).toBeTruthy();
+  expect(screen.queryByText(/小编身边/u)).toBeNull();
+  fireEvent.press(screen.getByRole("button", { name: /大家是怎么知道/u }));
+  expect(screen.getByText(/自动备份到云端/u)).toBeTruthy();
   next();
   expect(screen.getByLabelText("第 3 页，共 3 页")).toBeTruthy();
   expect(screen.getByText(first.pages[2].body)).toHaveProp("selectable", true);
-  expect(screen.getByRole("button", { name: "阅读中文译述：身体反应与我的选择" })).toBeTruthy();
+  expect(screen.getByText(/外阴的颜色也看不出/u)).toBeTruthy();
+  expect(screen.getByText(/建议尽早去妇科/u)).toBeTruthy();
+  fireEvent.press(screen.getByText("参考资料"));
+  expect(screen.getByText("ACOG · 外阴和阴道的健康")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "下一页" })).toBeNull();
   expect(exit).not.toHaveBeenCalled();
   fireEvent.press(screen.getByRole("button", { name: "返回地图" }));
@@ -78,7 +107,7 @@ it("keeps the central diagram crop within the screen width after rotation", () =
   act(() => Dimensions.set({ window: { ...original, width: 390, height: 844 } }));
   const view = render(<SampleJourneyScreen journey={first} onExit={jest.fn()} />);
   try {
-    fireEvent.press(screen.getByRole("button", { name: "确认点开" }));
+    fireEvent.press(screen.getByRole("button", { name: "查看外阴结构图" }));
     const portraitViewport = StyleSheet.flatten(screen.getByTestId("journey-01-diagram-viewport").props.style);
     const portraitImage = StyleSheet.flatten(screen.getByTestId("journey-01-diagram").props.style);
     expect(portraitImage.width).toBeGreaterThan(portraitViewport.width);
@@ -100,27 +129,45 @@ it("keeps the central diagram crop within the screen width after rotation", () =
 
 it("shows a retry action if the diagram cannot load", () => {
   render(<SampleJourneyScreen journey={first} onExit={jest.fn()} />);
-  fireEvent.press(screen.getByRole("button", { name: "确认点开" }));
+  fireEvent.press(screen.getByRole("button", { name: "查看外阴结构图" }));
   fireEvent(screen.getByTestId("journey-01-diagram"), "error");
   expect(screen.getByRole("alert")).toHaveTextContent("图片加载失败，请重试。");
   fireEvent.press(screen.getByRole("button", { name: "重试加载图片" }));
   expect(screen.getByText("结构图正在加载…")).toBeTruthy();
   fireEvent(screen.getByTestId("journey-01-diagram"), "load");
+  expect(screen.queryByTestId("journey-01-line-tail-1")).toBeNull();
+  fireEvent.press(screen.getByRole("button", { name: "确认查看" }));
   expect(screen.getByTestId("journey-01-line-tail-1")).toBeTruthy();
 });
 
-it("opens the 02 Chinese site overview and 03 Chinese site reading from journey 01", () => {
+it("cancels without saving or leaving, then shares the acknowledged prompt across pages", () => {
   const openUrl = jest.spyOn(Linking, "openURL").mockResolvedValue(true);
+  const press = (name: string) => fireEvent.press(screen.getByRole("button", { name }));
+  const checkbox = () => screen.getByRole("checkbox", { name: "不再提示" });
   try {
     render(<SampleJourneyScreen journey={first} onExit={jest.fn()} />);
+    press("参考资料");
+    press(first.pages[0].sources![0]!.label);
+    expect(screen.getByText("这是英文原文")).toBeTruthy();
+    expect(screen.getByLabelText(/Safari 地址栏截图/u)).toBeTruthy();
+    expect(screen.getByText(/翻译成简体中文/u)).toBeTruthy();
+    fireEvent.press(checkbox());
+    expect(checkbox()).toBeChecked();
+    press("取消打开原文");
+    expect(openUrl).not.toHaveBeenCalled();
+    expect(SecureStore.setItem).not.toHaveBeenCalled();
     next();
-    fireEvent.press(screen.getByRole("button", {
-      name: "阅读中文简述：外阴与阴道健康\n参考自美国妇产科医师学会（ACOG）的患者资料",
-    }));
-    expect(openUrl).toHaveBeenCalledWith(first.pages[1].article?.url);
     next();
-    fireEvent.press(screen.getByRole("button", { name: "阅读中文译述：身体反应与我的选择" }));
-    expect(openUrl).toHaveBeenCalledWith("https://neijiecave.com/body-response/");
+    press("参考资料");
+    press("ACOG · 外阴和阴道的健康");
+    expect(checkbox()).not.toBeChecked();
+    expect(openUrl).not.toHaveBeenCalled();
+    press("我知道了");
+    expect(openUrl).toHaveBeenCalledWith(first.pages[2].sources![0]!.url);
+    expect(SecureStore.setItem).not.toHaveBeenCalled();
+    press(first.pages[2].sources![1]!.label);
+    expect(screen.queryByText("这是英文原文")).toBeNull();
+    expect(openUrl).toHaveBeenLastCalledWith(first.pages[2].sources![1]!.url);
   } finally {
     openUrl.mockRestore();
   }

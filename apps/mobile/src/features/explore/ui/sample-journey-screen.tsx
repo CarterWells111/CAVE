@@ -12,6 +12,23 @@ import type { SampleJourney } from "../catalog";
 import type { PreferenceCardRepository } from "../preference-card";
 import { JourneyKnowledgeCard } from "./journey-knowledge-card";
 import { PreferenceCardEditor } from "./preference-card-editor";
+import { useEnglishSource } from "./english-source-prompt";
+
+function ReadingSources({ title, children }: { title: string; children: React.ReactNode }) {
+  const theme = useTheme();
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <View style={{ borderTopColor: theme.color.borderSoft, borderTopWidth: theme.border.width }}>
+      <Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityState={{ expanded }}
+        onPress={() => setExpanded(!expanded)}
+        style={{ flexDirection: "row", alignItems: "center", minHeight: theme.size.minimumTouchTarget }}>
+        <Text style={{ ...theme.typography.caption, color: theme.color.textSecondary, flex: 1 }}>{title}</Text>
+        <Text style={{ ...theme.typography.cardTitle, color: theme.color.primary }}>{expanded ? "−" : "+"}</Text>
+      </Pressable>
+      {expanded ? children : null}
+    </View>
+  );
+}
 
 // Crop the existing expert-review-pending illustration in the UI, preserving its original asset.
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -25,13 +42,46 @@ const diagramBackground = "#F1F1F0";
 const diagramParts = [
   { number: 1, name: "阴阜", description: "外阴上方的隆起区域。", side: "right", x: 1085, y: 146 },
   { number: 2, name: "大阴唇", description: "外侧的两片皮肤褶皱，围在其他外阴结构外面。", side: "left", x: 480, y: 307 },
-  { number: 3, name: "阴蒂", description: "位于外阴上方的敏感器官；图中可见的只是它的一部分。", side: "right", x: 1085, y: 317 },
+  { number: 3, name: "阴蒂", description: "在小阴唇上方相接的地方，可能看到阴蒂头。覆盖ta的皮肤叫阴蒂包皮，每个人露出的程度不同。阴蒂还有延伸到体内的部分。", side: "right", x: 1085, y: 317 },
   { number: 4, name: "小阴唇", description: "内侧的两片皮肤褶皱，围绕尿道口和阴道口。", side: "left", x: 480, y: 469 },
-  { number: 5, name: "尿道口", description: "尿液从身体排出的开口。", side: "right", x: 1085, y: 415 },
-  { number: 6, name: "阴道口", description: "通往体内阴道的开口。", side: "right", x: 1085, y: 528 },
+  { number: 5, name: "尿道口", description: "在阴蒂头下方、阴道口上方，尿液从这里排出。", side: "right", x: 1085, y: 415 },
+  { number: 6, name: "阴道口", description: "在尿道口下方，通往体内的阴道。经血从这里流出。", side: "right", x: 1085, y: 528 },
   { number: 7, name: "肛门", description: "位于阴道口下方，是消化道末端的开口，不属于外阴。", side: "right", x: 1085, y: 776 },
 ] as const;
-const VULVA_SELF_EXAM_URL = "https://www.newcastle-hospitals.nhs.uk/resources/self-examination-of-the-vulva/";
+type DiagramPart = typeof diagramParts[number];
+
+function DiagramGuide({ active, onSelect, diagramVisible }: { diagramVisible: boolean; active: DiagramPart | null; onSelect: (part: DiagramPart) => void }) {
+  const theme = useTheme();
+  return (
+    <View style={{ gap: theme.space.sm }}>
+      {diagramVisible ? (
+        <Text style={{ ...theme.typography.body, color: theme.color.text }}>点图中的数字或下方名称，查看部位说明。</Text>
+      ) : null}
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.space.sm }}>
+        {diagramParts.map((part) => {
+          const selected = active === part;
+          return (
+            <Pressable key={part.number} accessibilityRole="button"
+              accessibilityLabel={`查看 ${part.number} ${part.name}`} accessibilityState={{ selected }}
+              onPress={() => onSelect(part)}
+              style={{ backgroundColor: selected ? theme.color.primary : theme.color.surfaceAccent,
+                borderRadius: theme.radius.control, justifyContent: "center",
+                minHeight: theme.size.minimumTouchTarget, padding: theme.space.sm, maxWidth: "100%" }}>
+              <Text style={{ ...theme.typography.label, color: selected ? theme.color.onPrimary : theme.color.text }}>
+                {part.number} {part.name}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      {active ? (
+        <Text accessibilityLiveRegion="polite" selectable style={{ ...theme.typography.body, color: theme.color.text }}>
+          {`${active.number} ${active.name}：${active.description}`}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
 
 function DiagramButton({ label, onPress }: { label: string; onPress: () => void }) {
   const theme = useTheme();
@@ -70,11 +120,15 @@ function SampleJourneyPages({ journey, onExit, preferenceCards, preferenceCardOw
   const theme = useTheme();
   const { width: windowWidth } = useWindowDimensions();
   const [pageIndex, setPageIndex] = useState(0);
-  const [diagramVisible, setDiagramVisible] = useState(false);
+  const { openSource, prompt } = useEnglishSource();
+  const [diagramMode, setDiagramMode] = useState<"hidden" | "preview" | "revealed">("hidden");
+  const revealed = diagramMode === "revealed";
+  const [guidePart, setGuidePart] = useState<DiagramPart | null>(null);
   const [preferenceCardDirty, setPreferenceCardDirty] = useState(false);
   const [diagramLoadState, setDiagramLoadState] = useState<"loading" | "ready" | "error">("loading");
   const [diagramLoadAttempt, setDiagramLoadAttempt] = useState(0);
   const page = journey.pages[pageIndex]!;
+  const bodyJourney = journey.id === "journey-01";
   const contentWidth = Math.max(
     1,
     Math.min(windowWidth, theme.size.readableContentMax) - 2 * contentHorizontalPadding(windowWidth),
@@ -143,17 +197,34 @@ function SampleJourneyPages({ journey, onExit, preferenceCards, preferenceCardOw
             {journey.statusLabel ?? (journey.preview ? "样板 · 框架预览" : "身体知识 · 待专业复核")}
           </Text>
         </View>
-        <View style={{ gap: theme.space.md }}>
-          <PageHeader title={page.title} />
+        <View style={{ gap: bodyJourney ? theme.space.compact : theme.space.md }}>
+          {bodyJourney ? (
+            <Text accessibilityRole="header" selectable style={{ ...theme.typography.title, fontSize: 23, lineHeight: 32, color: theme.color.text }}>
+              {page.title}
+            </Text>
+          ) : <PageHeader title={page.title} />}
           <Text selectable style={{ ...theme.typography.body, color: theme.color.text, flexShrink: 1 }}>
             {page.body}
           </Text>
+          {page.careNote ? (
+            <>
+              <Text selectable style={{ ...theme.typography.body, fontWeight: "600", color: theme.color.primary }}>{page.prompt}</Text>
+              <View style={{ backgroundColor: theme.color.surfaceAccent, borderRadius: theme.radius.control, padding: theme.space.compact, gap: theme.space.xs }}>
+                <Text accessibilityRole="header" style={{ ...theme.typography.cardTitle, fontWeight: "600", color: theme.color.text }}>
+                  {page.careNote.title}
+                </Text>
+                <Text selectable style={{ ...theme.typography.body, color: theme.color.text }}>{page.careNote.body}</Text>
+              </View>
+            </>
+          ) : null}
           {page.cards ? (
             <View style={{ gap: theme.space.sm }}>
               {page.cards.map((card) => <JourneyKnowledgeCard card={card} key={card.title} onOpenSource={openArticle} />)}
             </View>
           ) : null}
-          {page.footer ? (
+          {page.footer && page.careNote ? (
+            <Text selectable style={{ ...theme.typography.body, color: theme.color.text }}>{page.footer}</Text>
+          ) : page.footer ? (
             <View style={{
               backgroundColor: theme.color.surfaceAccent,
               borderColor: theme.color.borderSoft,
@@ -180,7 +251,13 @@ function SampleJourneyPages({ journey, onExit, preferenceCards, preferenceCardOw
           ) : null}
           {page.showVulvaDiagram ? (
             <View style={{ alignSelf: "center", gap: theme.space.md, maxWidth: 480, width: "100%" }}>
-              {diagramVisible ? (
+              {!revealed ? (
+                <Text style={{ ...theme.typography.body, color: theme.color.text }}>
+                  {diagramMode === "hidden" ? "下面是一张外阴结构示意图。\n" : ""}
+                  不想看图，也可以直接点下方的部位名称。
+                </Text>
+              ) : null}
+              {diagramMode !== "hidden" ? (
                 <View style={{ gap: theme.space.md }}>
                   {diagramLoadState === "error" ? (
                     <View style={{ gap: theme.space.md }}>
@@ -198,7 +275,8 @@ function SampleJourneyPages({ journey, onExit, preferenceCards, preferenceCardOw
                       testID="journey-01-diagram-viewport"
                     >
                       <Image
-                        accessibilityLabel="外阴结构示意图，数字 1 至 7 的部位说明列于图下"
+                        blurRadius={revealed ? 0 : 24}
+                        accessibilityLabel={revealed ? "外阴结构示意图，数字 1 至 7 的部位说明列于图下" : "外阴结构图，模糊预览"}
                         accessibilityRole="image"
                         key={diagramLoadAttempt}
                         onError={() => setDiagramLoadState("error")}
@@ -222,7 +300,19 @@ function SampleJourneyPages({ journey, onExit, preferenceCards, preferenceCardOw
                           </Text>
                         </View>
                       ) : null}
-                      {diagramLoadState === "ready" ? diagramParts.map((part) => {
+                      {diagramLoadState === "ready" && !revealed ? (
+                        <View style={{
+                          position: "absolute", top: 0, bottom: 0, left: 0, right: 0,
+                          backgroundColor: theme.color.background + "DA", justifyContent: "center",
+                          alignItems: "center", gap: theme.space.sm, paddingHorizontal: theme.space.lg,
+                        }}>
+                          <Text style={{ ...theme.typography.body, textAlign: "center", color: theme.color.text }}>
+                            确认后将显示清晰的外阴结构图
+                          </Text>
+                          <DiagramButton label="确认查看" onPress={() => setDiagramMode("revealed")} />
+                        </View>
+                      ) : null}
+                      {diagramLoadState === "ready" && revealed ? diagramParts.map((part) => {
                         const markerCenter = (part.x - diagramCrop.left) * diagramScale;
                         const maskLeft = part.side === "left" ? 0 : markerCenter + markerSize / 2;
                         const maskWidth = part.side === "left" ? markerCenter - markerSize / 2 : diagramWidth - maskLeft;
@@ -239,13 +329,20 @@ function SampleJourneyPages({ journey, onExit, preferenceCards, preferenceCardOw
                           />
                         );
                       }) : null}
-                      {diagramLoadState === "ready" ? diagramParts.map((part) => (
-                        <View
-                          accessible={false}
-                          importantForAccessibility="no-hide-descendants"
+                      {diagramLoadState === "ready" && revealed ? diagramParts.map((part) => (
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`图中 ${part.number} ${part.name}`}
+                          accessibilityState={{ selected: guidePart === part }}
+                          hitSlop={10}
+                          onPress={() => setGuidePart(part)}
                           key={part.number}
                           style={{
-                            alignItems: "center", backgroundColor: "#6D345A", borderRadius: markerSize / 2,
+                            alignItems: "center", backgroundColor: theme.color.primary, borderRadius: markerSize / 2,
+                            ...(guidePart === part ? {
+                              backgroundColor: theme.color.primaryPressed, borderColor: theme.color.onPrimary, borderWidth: 2,
+                              transform: [{ scale: 1.2 }],
+                            } : {}),
                             height: markerSize, justifyContent: "center",
                             left: (part.x - diagramCrop.left) * diagramScale - markerSize / 2,
                             position: "absolute",
@@ -253,83 +350,35 @@ function SampleJourneyPages({ journey, onExit, preferenceCards, preferenceCardOw
                             width: markerSize,
                           }}
                         >
-                          <Text allowFontScaling={false} style={{ color: "#FFFFFF", fontSize: 14, fontWeight: "700" }}>
+                          <Text allowFontScaling={false} style={{ color: theme.color.onPrimary, fontSize: 14, fontWeight: "700" }}>
                             {part.number}
                           </Text>
-                        </View>
+                        </Pressable>
                       )) : null}
                     </View>
                   )}
-                  <DiagramButton label="隐藏图片" onPress={() => setDiagramVisible(false)} />
-                  <View style={{ backgroundColor: theme.color.surface, borderRadius: theme.radius.control, gap: theme.space.sm, padding: theme.space.md }}>
-                    <Text selectable style={{ ...theme.typography.cardTitle, color: theme.color.text }}>
-                      想认识自己的外阴？
-                    </Text>
-                    <Text selectable style={{ ...theme.typography.body, color: theme.color.text }}>
-                      如果你愿意，可以在私密、光线充足的地方，用小镜子对照上方的图辨认外阴各部位。你的外观不必和示意图相同。
-                    </Text>
-                    <Text selectable style={{ ...theme.typography.body, color: theme.color.text }}>
-                      也可以用自己的手机拍照，供自己查看。若想只保留在本机，先确认相册的自动备份和共享设置；这个页面不会读取或上传照片。
-                    </Text>
-                    <Text selectable style={{ ...theme.typography.caption, color: theme.color.textSecondary }}>
-                      观察和拍照都由你决定。如果有持续疼痛、瘙痒或明显的新变化，可以咨询医护人员。
-                    </Text>
-                    <TextAction label="查看英文参考：NHS 外阴自我观察指南" onPress={() => openArticle(VULVA_SELF_EXAM_URL)} underlined />
-                  </View>
+                  <DiagramButton label="隐藏图片" onPress={() => setDiagramMode("hidden")} />
                 </View>
               ) : (
-                <View style={{
-                  backgroundColor: "#F2E3E9", borderColor: "#DDCDD4", borderRadius: theme.radius.feature,
-                  borderWidth: theme.border.width, gap: theme.space.md, padding: theme.space.lg,
-                }}>
-                  <Text style={{ ...theme.typography.heading, color: "#33262D" }}>温馨提示｜外阴结构图</Text>
-                  <Text style={{ ...theme.typography.body, color: "#33262D" }}>
-                    接下来是一张外阴结构示意图，画面会比较直观。想看的时候再点开就好；现在不看，也可以先读下方的部位说明。
-                  </Text>
-                  <DiagramButton label="确认点开" onPress={() => {
+                <View style={{ gap: theme.space.sm }}>
+                  <DiagramButton label="查看外阴结构图" onPress={() => {
                     setDiagramLoadState("loading");
-                    setDiagramVisible(true);
+                    setGuidePart(null);
+                    setDiagramMode("preview");
                   }} />
                 </View>
               )}
-              <View style={{ width: "100%" }}>
-                {diagramParts.map((part, index) => (
-                  <View
-                    key={part.number}
-                    style={{
-                      alignItems: "flex-start", borderBottomColor: theme.color.borderSoft,
-                      borderBottomWidth: index < diagramParts.length - 1 ? theme.border.width : 0,
-                      flexDirection: "row", gap: theme.space.compact, paddingVertical: theme.space.compact,
-                    }}
-                  >
-                    <View
-                      accessibilityElementsHidden
-                      importantForAccessibility="no-hide-descendants"
-                      style={{
-                        alignItems: "center", backgroundColor: theme.color.surfaceAccent,
-                        borderRadius: 14, height: 28, justifyContent: "center", width: 28,
-                      }}
-                    >
-                      <Text style={{ ...theme.typography.caption, color: theme.color.primary, fontWeight: "600" }}>
-                        {part.number}
-                      </Text>
-                    </View>
-                    <View style={{ flex: 1, gap: theme.space.xs, minWidth: 0 }}>
-                      <Text accessibilityLabel={`${part.number} ${part.name}`} selectable style={{ ...theme.typography.button, color: theme.color.text, flexShrink: 1 }}>
-                        {part.name}
-                      </Text>
-                      <Text selectable style={{ ...theme.typography.caption, color: theme.color.textSecondary, flexShrink: 1 }}>
-                        {part.description}
-                      </Text>
-                    </View>
-                  </View>
-                ))}
-              </View>
-              <Text selectable style={{ ...theme.typography.caption, color: theme.color.textSecondary }}>
-                医学图审核稿 · 部位说明参考美国妇产科医师学会（ACOG）与英国国民医疗服务体系（NHS）资料
-              </Text>
+              <DiagramGuide diagramVisible={revealed} active={guidePart} onSelect={setGuidePart} />
             </View>
           ) : null}
+          {page.sources ? (
+            <ReadingSources key={pageIndex} title="参考资料">
+              {page.sources.map(source => (
+                <TextAction key={source.url} label={source.label} onPress={() => openSource(source)} underlined />
+              ))}
+            </ReadingSources>
+          ) : null}
+          {prompt}
           {page.article ? (
             <InfoCard title={page.article.title} variant="medical">
               <Text selectable style={{ ...theme.typography.body, color: theme.color.text }}>
@@ -354,7 +403,7 @@ function SampleJourneyPages({ journey, onExit, preferenceCards, preferenceCardOw
         <Button
           label={isLastPage ? "返回地图" : "下一页"}
           onPress={isLastPage ? () => confirmLeave(onExit) : () => {
-            setDiagramVisible(false);
+            setDiagramMode("hidden");
             setPageIndex((current) => Math.min(journey.pages.length - 1, current + 1));
           }}
         />

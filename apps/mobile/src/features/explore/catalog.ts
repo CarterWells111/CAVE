@@ -2,11 +2,16 @@ import type { Ionicons } from "@expo/vector-icons";
 import type { ComponentProps } from "react";
 import { LATER_JOURNEYS } from "./later-journeys";
 
+export type EnglishSource = Readonly<{ label: string; url: string }>;
+
 export type SamplePage = Readonly<{
   kind: "introduction" | "content" | "end";
   title: string;
   body: string;
   showVulvaDiagram?: boolean;
+  prompt?: string;
+  careNote?: Readonly<{ title: string; body: string }>;
+  sources?: readonly EnglishSource[];
   cards?: readonly Readonly<{ title: string; body: string; tag?: "可选" | "展开补充"; source?: Readonly<{ label: string; url: string }> }>[];
   footer?: string;
   preferenceCard?: boolean;
@@ -35,45 +40,55 @@ const SAMPLE_ICONS = [
   "flower-outline", "planet-outline", "sunny-outline",
 ] as const satisfies readonly SampleJourney["icon"][];
 
-const BODY_RESPONSE_URL = process.env.NODE_ENV !== "production"
-  ? process.env.EXPO_PUBLIC_BODY_RESPONSE_PREVIEW_URL || "https://neijiecave.com/body-response/"
-  : "https://neijiecave.com/body-response/";
-
-const VULVOVAGINAL_HEALTH_URL = process.env.NODE_ENV !== "production"
-  ? process.env.EXPO_PUBLIC_VULVOVAGINAL_HEALTH_PREVIEW_URL || "https://neijiecave.com/vulvovaginal-health/"
-  : "https://neijiecave.com/vulvovaginal-health/";
+const VULVOVAGINAL_HEALTH_URL = "https://www.acog.org/womens-health/faqs/vulvovaginal-health";
 
 const BODY_JOURNEY: SampleJourney = {
   id: "journey-01",
   title: "旅程 01",
+  subtitle: "认识我的身体",
+  statusLabel: "身体知识 · 待专业复核",
   icon: SAMPLE_ICONS[0],
   preview: false,
   pages: [
     {
       kind: "introduction",
-      title: "外阴、阴道在哪里？",
-      body: "外面看得见的生殖器区域叫外阴。阴道在体内，开口是阴道口。外阴上还可以看到阴唇、阴蒂和尿道口。",
+      title: "认识我的身体",
+      body: "在开始之前，我们先一起来认识自己的身体。\n\n聊到私密部位，你可能会有些害羞，也可能早已对自己的身体了如指掌。无论是哪一种，都没关系。",
       showVulvaDiagram: true,
+      sources: [
+        { label: "ACOG · 外阴和阴道各有哪些部位？", url: VULVOVAGINAL_HEALTH_URL },
+        { label: "NHS · 对照示意图认识外阴", url: "https://www.newcastle-hospitals.nhs.uk/resources/self-examination-of-the-vulva/" },
+        { label: "克利夫兰诊所 · 阴蒂看得见和看不见的部分", url: "https://my.clevelandclinic.org/health/articles/22823-clitoris" },
+      ],
     },
     {
       kind: "content",
-      title: "每个人的样子都不同",
-      body: "阴唇的长短、颜色和左右形状可以不同；乳房的大小和形状也因人而异。示意图用来认位置，不代表每个人都长这样。如果有持续疼痛、瘙痒或明显的新变化，可以咨询医护人员。",
-      article: {
-        title: "外阴与阴道健康",
-        organization: "美国妇产科医师学会（ACOG）",
-        summary: "这篇医学问答介绍外阴外观的常见差异：阴唇可能长短不同、两侧不完全对称，颜色也因人而异。比起拿示意图寻找统一标准，更重要的是留意自己持续的不适或明显的新变化。",
-        url: VULVOVAGINAL_HEALTH_URL,
-      },
+      title: "洗澡时，怎么清洗外阴？",
+      body: "用温水轻轻冲洗外阴就好，不用沐浴露或私处洗液。\n\n大阴唇和小阴唇之间有褶皱。可以用洗干净的手轻轻拨开，让温水流过，不用搓。\n\n阴道有自洁功能，不需要冲洗里面。",
+      cards: [
+        {
+          title: "大家是怎么知道自己外阴长什么样的？",
+          body: "小编身边的朋友里，有人拿小镜子照过，有人用手摸了摸，慢慢就知道了大概的形状。也有人在和伴侣亲密时，第一次听到对方描述自己的外阴。\n\n还有人用相机拍下来自己看。私密照片可能会自动备份到云端。如果只是想看一眼，用镜子就不用担心留下照片。\n\n你可以慢慢来，今天只看看示意图也好。",
+        },
+      ],
+      sources: [
+        { label: "NHS · 生殖器清洁与阴道酸碱平衡", url: "https://www.devonsexualhealth.nhs.uk/your-sexual-health/genital-hygiene/" },
+      ],
     },
     {
       kind: "end",
-      title: "身体反应与我的选择",
-      body: "听到情话，或在拥抱、爱抚、亲吻等身体接触时，身体可能变得敏感，阴道口附近可能有分泌物、感觉湿润；也可能没有明显反应。阴道分泌物平时也会出现。这些只是你身体的反应，而你心里可能是舒服、好奇、犹豫或不适。身体反应不能替你决定是否愿意，这个决定也可以改变。",
-      webLink: {
-        label: "阅读中文译述：身体反应与我的选择",
-        url: BODY_RESPONSE_URL,
+      title: "和图里长得不一样，要紧吗？",
+      body: "就像每个人的眼睛、鼻子长得不一样，外阴也有各种各样的形状和颜色。\n\n小阴唇可能一边长、一边短，也可能露在大阴唇外面。颜色有深有浅，这些都很常见。",
+      prompt: "外阴的颜色也看不出一个人有没有过性生活，或有过多少次。",
+      careNote: {
+        title: "什么时候需要去看医生？",
+        body: "如果最近出现了新的肿块、深色斑块，原有的斑块在变大、变色，或持续感到瘙痒、疼痛，建议尽早去妇科或皮肤科看看。",
       },
+      footer: "比起和示意图比较，更值得留意的是自己的身体有没有发生变化。",
+      sources: [
+        { label: "ACOG · 外阴和阴道的健康", url: VULVOVAGINAL_HEALTH_URL },
+        { label: "克利夫兰诊所 · 阴唇的颜色和形状", url: "https://my.clevelandclinic.org/health/body/labia" },
+      ],
     },
   ],
 };
