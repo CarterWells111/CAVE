@@ -51,7 +51,9 @@ corepack pnpm security:audit
 
 两个精确豁免 `GHSA-w3rx-r6r6-pgpr` 与 `GHSA-5p2g-fcmc-qvqq` 都来自 `react-native -> Metro -> image-size@1.2.1` 的资源构建链，不进入移动端 JavaScript 运行时。上游截至 2026-09-05 仍无修复版本；仓库通过 `patches/image-size@1.2.1.patch` 阻断 ICNS 的零长度条目以及 JXL/HEIF 共用 box 解析器中的零尺寸循环，并由 `tests/image-size-security.test.ts` 在隔离子进程及一秒超时内验证 ICNS 与 JXL 恶意样本终止及合法 JXL 尾框行为。豁免只能与该补丁和测试同时存在；上游发布修复版后应优先升级并同时删除补丁及两个豁免。
 
-Expo CLI 及其证书工具链统一使用 `node-forge@1.4.1`。仓库已移除旧版本的本地补丁与 `GHSA-86w9-cpqp-85rv` 豁免。`tests/node-forge-security.test.ts` 从实际安装的 Expo CLI 加载依赖，核对两条依赖链使用同一版本并验证签名处理行为。
+Expo CLI 及其证书工具链统一使用 `node-forge@1.5.0`。仓库已移除旧版本的本地补丁与 `GHSA-86w9-cpqp-85rv` 豁免。`tests/node-forge-security.test.ts` 从实际安装的 Expo CLI 加载依赖，核对两条依赖链使用同一版本并验证签名处理行为。
+
+`pnpm-workspace.yaml` 按主版本分别将 `ws` 的最低版本提高到 `7.5.16` 和 `8.23.4`，将 `js-yaml` 固定为 `3.15.3` 和 `4.3.3`。`tests/security-config.test.ts` 核对这些版本约束和 `node-forge` 的版本约束。
 
 `decode-uri-component@0.5.1` 与 `uuid@11.1.1` 通过精确 override 消除 `GHSA-vcc3-ghjq-m6fr` 和 `GHSA-w5hq-g745-h8pq`。前者经 Expo Router 进入查询串运行路径；由于安全版改为 ESM 默认导出，而 Expo Router 当前依赖的 `query-string@7.1.3` 和 Jest 29 仍按 CommonJS 加载它，`patches/decode-uri-component@0.5.1.patch` 保持修复算法不变，仅恢复 CommonJS 包装。后者仅经 Expo config-plugins 的 `xcode` 进入 iOS 配置构建链。`tests/dependency-advisory-compatibility.test.ts` 同时验证畸形 URL 有界返回以及 `xcode` 所需的 CommonJS `uuid.v4()` API。
 

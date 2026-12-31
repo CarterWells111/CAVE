@@ -10,7 +10,7 @@ const forge = cliRequire("node-forge");
 describe("Expo CLI node-forge RSA verification", () => {
   it("uses the upstream fix in the CLI and certificate toolchain", () => {
     const certificates = createRequire(cliRequire.resolve("@expo/code-signing-certificates/package.json"));
-    expect(cliRequire("node-forge/package.json").version).toBe("1.4.1");
+    expect(cliRequire("node-forge/package.json").version).toBe("1.5.0");
     expect(certificates.resolve("node-forge")).toBe(cliRequire.resolve("node-forge"));
   });
 
