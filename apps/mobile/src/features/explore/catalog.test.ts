@@ -16,14 +16,13 @@ describe("explore catalog", () => {
     expect(body.preview).toBe(false);
     expect(body.pages.map(({ kind }) => kind)).toEqual(["introduction", "content", "end"]);
     expect(body.pages.map(({ title }) => title)).toEqual([
-      "外阴、阴道在哪里？",
-      "每个人的样子都不同",
-      "身体反应与我的选择",
+      "认识我的身体",
+      "洗澡时，怎么清洗外阴？",
+      "和图里长得不一样，要紧吗？",
     ]);
     expect(body.pages[0].showVulvaDiagram).toBe(true);
-    expect(body.pages[1].article?.url).toBe("https://neijiecave.com/vulvovaginal-health/");
-    expect(body.pages[2].body).toContain("这些只是你身体的反应，而你心里可能是舒服、好奇、犹豫或不适");
-    expect(body.pages[2].webLink?.url).toBe("https://neijiecave.com/body-response/");
+    expect(body.pages.map(page => page.sources?.length)).toEqual([3, 1, 2]);
+    expect(body.pages[2].careNote?.body).toContain("妇科或皮肤科");
 
     const second = SAMPLE_JOURNEYS[1]!;
     expect(second.preview).toBe(false);

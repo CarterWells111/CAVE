@@ -71,7 +71,7 @@ it.each([lightTheme, darkTheme])("uses readable $name theme tokens for nodes and
       <JourneyMap {...callbacks()} />
     </ThemeProvider>,
   );
-  const sample = await screen.findByRole("button", { name: "打开旅程 01，认识身体" });
+  const sample = await screen.findByRole("button", { name: "打开旅程 01，认识我的身体" });
   expect(sample).toHaveStyle({ backgroundColor: theme.color.surfaceAccent, borderColor: theme.color.primary });
   expect(screen.getByText("旅程 01")).toHaveStyle({ color: theme.color.text });
   expect(screen.getByText("第一次过夜")).toHaveStyle({ color: theme.color.text });
@@ -104,7 +104,7 @@ it("hides the decorative trail from accessibility and gives controls a focus rin
     expect(trail).toHaveProp("importantForAccessibility", "no-hide-descendants");
     expect(trail).toHaveProp("pointerEvents", "none");
   }
-  const button = screen.getByRole("button", { name: "打开旅程 01，认识身体" });
+  const button = screen.getByRole("button", { name: "打开旅程 01，认识我的身体" });
   fireEvent(button, "focus");
   expect(button).toHaveStyle({ outlineWidth: 2 });
   fireEvent(button, "blur");
