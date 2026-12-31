@@ -1,6 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Constants from 'expo-constants';
+import { lightTheme } from '../../core/design/theme';
 import { ACCEPTANCE_FIXTURES, DELETION_STAGES, isAcceptanceToolsEnabled, type AcceptanceHarness } from './acceptance-harness';
 import type { DeleteAllDataStage } from '../../core/privacy/delete-all-data';
 
@@ -76,12 +77,12 @@ function AcceptanceControls({ harness, onClose }: { harness: AcceptanceHarness; 
 }
 const styles = StyleSheet.create({
   content: { padding: 20, paddingTop: 48, paddingBottom: 60, gap: 10, backgroundColor: '#f4f0e8' },
-  title: { color: '#252c25', fontSize: 23, fontWeight: '700' },
-  heading: { color: '#252c25', fontSize: 18, fontWeight: '600', marginTop: 12 },
-  copy: { color: '#303b32', fontSize: 14, lineHeight: 21 },
+  title: { color: lightTheme.color.text, fontSize: 23, fontWeight: '700' },
+  heading: { color: lightTheme.color.text, fontSize: 18, fontWeight: '600', marginTop: 12 },
+  copy: { color: lightTheme.color.text, fontSize: 14, lineHeight: 21 },
   notice: { color: '#802800', fontSize: 15, lineHeight: 23 },
   result: { padding: 12, backgroundColor: '#ffffff', borderRadius: 8, gap: 8 },
-  metadata: { color: '#29342d', fontSize: 12, lineHeight: 18 },
-  button: { padding: 13, backgroundColor: '#355744', borderRadius: 8 },
+  metadata: { color: lightTheme.color.textSecondary, fontSize: 12, lineHeight: 18 },
+  button: { padding: 13, backgroundColor: lightTheme.color.primary, borderRadius: 8 },
   buttonText: { color: '#ffffff', fontSize: 14 }, disabled: { opacity: 0.4 },
 });

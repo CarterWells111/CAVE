@@ -47,6 +47,7 @@ export function JournalDateField({ disabled = false, label, onChange, value }: R
     </Pressable>
     {open ? <View style={{ backgroundColor: theme.color.surface, borderCurve: "continuous", borderRadius: theme.radius.md, overflow: "hidden" }}>
       <DateTimePicker
+        accentColor={theme.color.primary}
         display={isIos ? "inline" : "default"}
         mode="date"
         onChange={update}

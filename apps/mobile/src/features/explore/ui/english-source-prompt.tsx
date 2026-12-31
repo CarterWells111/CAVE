@@ -2,10 +2,10 @@ import { useState } from "react";
 import { Alert, Image, Linking, Modal, Pressable, ScrollView, Text, View } from "react-native";
 
 import { useTheme } from "../../../core/design/theme-provider";
-import { Button } from "../../../core/ui/Button";
 import { IconTextAction } from "../../../core/ui/icon-text-action";
 import type { EnglishSource } from "../catalog";
 import { acknowledgeEnglishPrompt, shouldShowEnglishPrompt } from "../english-source-preference";
+import { ReadingButton } from "./reading-theme";
 
 // Apple iPhone User Guide, https://support.apple.com/zh-cn/guide/iphone/iph1fbef4daa/ios
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -82,7 +82,7 @@ function EnglishSourcePrompt({ source, onClose, onConfirm }: {
                 <Text style={body}>不再提示</Text>
               </Pressable>
               <View style={{ minWidth: 126, maxWidth: "100%" }}>
-                <Button label="我知道了 ↗" accessibilityLabel="我知道了" onPress={() => onConfirm(remember)} />
+                <ReadingButton label="我知道了 ↗" accessibilityLabel="我知道了" onPress={() => onConfirm(remember)} />
               </View>
             </View>
           </ScrollView>

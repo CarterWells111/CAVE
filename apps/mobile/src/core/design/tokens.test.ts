@@ -27,7 +27,7 @@ describe("DARK/PAPER semantic design tokens", () => {
       primary: "#6D345A",
       primaryPressed: "#542342",
       focus: "#6D345A",
-      success: "#2F6B50",
+      success: "#6D345A",
       warning: "#7C4A25",
       danger: "#9A3F4B",
     }));
@@ -41,7 +41,7 @@ describe("DARK/PAPER semantic design tokens", () => {
     expect(color.textMuted).toBe(color.textSecondary);
     expect(color.primary).toBe(color.brandSoft);
     expect(color.onPrimary).toBe(color.canvasBase);
-    expect(color.focus).toBe(color.lightWarm);
+    expect(color.focus).toBe(color.primary);
     expect(color.disabled).toBe(color.disabledFill);
     expect(color.info).toBe(color.infoMuted);
     expect(color.interactiveBorder).toBe(color.brandLavender);

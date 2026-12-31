@@ -109,7 +109,7 @@ function ScenarioNode({
         style={({ pressed }) => ({
           alignItems: "center",
           backgroundColor: pressed ? theme.color.surfacePressed : theme.color.canvasRaised,
-          borderColor: theme.color.lightWarm,
+          borderColor: theme.color.primary,
           borderCurve: "continuous",
           borderRadius: theme.radius.feature,
           borderWidth: theme.border.width,
@@ -122,7 +122,7 @@ function ScenarioNode({
           width: 72,
         })}
       >
-        <Ionicons accessible={false} color={theme.color.lightWarm} name="moon-outline" size={30} />
+        <Ionicons accessible={false} color={theme.color.primary} name="moon-outline" size={30} />
       </Pressable>
       <Text selectable style={{ ...theme.typography.cardTitle, color: theme.color.text, textAlign: "center" }}>
         {FIRST_OVERNIGHT.title}

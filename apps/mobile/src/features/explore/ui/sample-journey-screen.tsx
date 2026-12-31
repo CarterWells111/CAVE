@@ -1,18 +1,18 @@
+import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Alert, BackHandler, Image, Linking, Pressable, Text, useWindowDimensions, View } from "react-native";
 
-import { useTheme } from "../../../core/design/theme-provider";
-import { Button } from "../../../core/ui/Button";
+import { ThemeScope, useTheme } from "../../../core/design/theme-provider";
 import { InfoCard } from "../../../core/ui/info-card";
 import { ProgressHeader } from "../../../core/ui/ProgressHeader";
 import { contentHorizontalPadding, Screen } from "../../../core/ui/Screen";
-import { PageHeader } from "../../../core/ui/page-header";
 import { TextAction } from "../../../core/ui/text-action";
 import type { SampleJourney } from "../catalog";
 import type { PreferenceCardRepository } from "../preference-card";
 import { JourneyKnowledgeCard } from "./journey-knowledge-card";
 import { PreferenceCardEditor } from "./preference-card-editor";
 import { useEnglishSource } from "./english-source-prompt";
+import { ReadingButton, readingTheme, readingTitle } from "./reading-theme";
 
 function ReadingSources({ title, children }: { title: string; children: React.ReactNode }) {
   const theme = useTheme();
@@ -83,25 +83,6 @@ function DiagramGuide({ active, onSelect, diagramVisible }: { diagramVisible: bo
   );
 }
 
-function DiagramButton({ label, onPress }: { label: string; onPress: () => void }) {
-  const theme = useTheme();
-  return (
-    <Pressable
-      accessibilityLabel={label}
-      accessibilityRole="button"
-      onPress={onPress}
-      style={({ pressed }) => ({
-        alignItems: "center", backgroundColor: pressed ? "#542342" : "#6D345A",
-        borderRadius: theme.radius.control, justifyContent: "center",
-        minHeight: theme.size.primaryActionHeight, paddingHorizontal: theme.space.lg,
-        paddingVertical: theme.space.compact, width: "100%",
-      })}
-    >
-      <Text style={{ ...theme.typography.button, color: "#FFFFFF", textAlign: "center" }}>{label}</Text>
-    </Pressable>
-  );
-}
-
 function openArticle(url: string) {
   void Linking.openURL(url).catch(() => {
     Alert.alert("暂时无法打开文章", "请检查网络连接后重试。");
@@ -129,9 +110,11 @@ function SampleJourneyPages({ journey, onExit, preferenceCards, preferenceCardOw
   const [diagramLoadAttempt, setDiagramLoadAttempt] = useState(0);
   const page = journey.pages[pageIndex]!;
   const bodyJourney = journey.id === "journey-01";
+  const pageMargin = windowWidth < 375 ? 16 : windowWidth < 390 ? 24 : 30;
+  const extraInset = pageMargin - contentHorizontalPadding(windowWidth);
   const contentWidth = Math.max(
     1,
-    Math.min(windowWidth, theme.size.readableContentMax) - 2 * contentHorizontalPadding(windowWidth),
+    Math.min(windowWidth, theme.size.readableContentMax) - 2 * pageMargin,
   );
   const diagramWidth = Math.min(contentWidth, 480);
   const diagramScale = diagramWidth / diagramCrop.width;
@@ -188,7 +171,7 @@ function SampleJourneyPages({ journey, onExit, preferenceCards, preferenceCardOw
       scrollResetKey={pageIndex}
       testID="sample-journey-scroll"
     >
-      <View style={{ flexGrow: 1, gap: theme.space.compact, minWidth: 0 }}>
+      <View style={{ flexGrow: 1, gap: theme.space.compact, minWidth: 0, paddingHorizontal: extraInset }}>
         <View style={{ alignItems: "baseline", columnGap: theme.space.sm, flexDirection: "row", flexWrap: "wrap", rowGap: theme.space.xs }}>
           <Text selectable style={{ ...theme.typography.caption, color: theme.color.textSecondary }}>
             {journey.title}
@@ -198,11 +181,7 @@ function SampleJourneyPages({ journey, onExit, preferenceCards, preferenceCardOw
           </Text>
         </View>
         <View style={{ gap: bodyJourney ? theme.space.compact : theme.space.md }}>
-          {bodyJourney ? (
-            <Text accessibilityRole="header" selectable style={{ ...theme.typography.title, fontSize: 23, lineHeight: 32, color: theme.color.text }}>
-              {page.title}
-            </Text>
-          ) : <PageHeader title={page.title} />}
+          <Text accessibilityRole="header" selectable style={readingTitle}>{page.title}</Text>
           <Text selectable style={{ ...theme.typography.body, color: theme.color.text, flexShrink: 1 }}>
             {page.body}
           </Text>
@@ -264,7 +243,7 @@ function SampleJourneyPages({ journey, onExit, preferenceCards, preferenceCardOw
                       <Text accessibilityRole="alert" style={{ ...theme.typography.body, color: theme.color.text }}>
                         图片加载失败，请重试。
                       </Text>
-                      <DiagramButton label="重试加载图片" onPress={() => {
+                      <ReadingButton label="重试加载图片" onPress={() => {
                         setDiagramLoadState("loading");
                         setDiagramLoadAttempt((attempt) => attempt + 1);
                       }} />
@@ -309,7 +288,7 @@ function SampleJourneyPages({ journey, onExit, preferenceCards, preferenceCardOw
                           <Text style={{ ...theme.typography.body, textAlign: "center", color: theme.color.text }}>
                             确认后将显示清晰的外阴结构图
                           </Text>
-                          <DiagramButton label="确认查看" onPress={() => setDiagramMode("revealed")} />
+                          <ReadingButton label="确认查看" onPress={() => setDiagramMode("revealed")} />
                         </View>
                       ) : null}
                       {diagramLoadState === "ready" && revealed ? diagramParts.map((part) => {
@@ -357,11 +336,11 @@ function SampleJourneyPages({ journey, onExit, preferenceCards, preferenceCardOw
                       )) : null}
                     </View>
                   )}
-                  <DiagramButton label="隐藏图片" onPress={() => setDiagramMode("hidden")} />
+                  <ReadingButton label="隐藏图片" onPress={() => setDiagramMode("hidden")} />
                 </View>
               ) : (
                 <View style={{ gap: theme.space.sm }}>
-                  <DiagramButton label="查看外阴结构图" onPress={() => {
+                  <ReadingButton label="查看外阴结构图" onPress={() => {
                     setDiagramLoadState("loading");
                     setGuidePart(null);
                     setDiagramMode("preview");
@@ -400,7 +379,7 @@ function SampleJourneyPages({ journey, onExit, preferenceCards, preferenceCardOw
           ) : null}
         </View>
         <View style={{ flexGrow: 1 }} />
-        <Button
+        <ReadingButton
           label={isLastPage ? "返回地图" : "下一页"}
           onPress={isLastPage ? () => confirmLeave(onExit) : () => {
             setDiagramMode("hidden");
@@ -414,5 +393,10 @@ function SampleJourneyPages({ journey, onExit, preferenceCards, preferenceCardOw
 
 export function SampleJourneyScreen(props: SampleJourneyScreenProps) {
   // This key intentionally makes every different sample a fresh, local-only preview.
-  return <SampleJourneyPages key={props.journey.id} {...props} />;
+  return (
+    <ThemeScope value={readingTheme}>
+      <StatusBar style="dark" />
+      <SampleJourneyPages key={props.journey.id} {...props} />
+    </ThemeScope>
+  );
 }

@@ -1,20 +1,24 @@
+import { lightTheme } from "../../../core/design/theme";
+
+const { color } = lightTheme;
+
 export const journeyColors = {
-  background: "#fffaf3",
-  text: "#20302a",
-  mutedText: "#4f5f58",
-  border: "#697a72",
-  actionBackground: "#155e58",
-  actionText: "#ffffff",
-  selectedBackground: "#d8eee7",
-  selectedText: "#173f39",
-  disabledBackground: "#e2e5e3",
-  disabledText: "#52605b",
-  noticeBackground: "#e8f1ee",
-  noticeText: "#24443d",
-  successBackground: "#dcefe2",
-  successText: "#1f5130",
-  errorBackground: "#fbe7e5",
-  errorText: "#7a1f1a"
+  background: color.background,
+  text: color.text,
+  mutedText: color.textSecondary,
+  border: color.interactiveBorder,
+  actionBackground: color.primary,
+  actionText: color.onPrimary,
+  selectedBackground: color.surfaceAccent,
+  selectedText: color.primary,
+  disabledBackground: color.disabledFill,
+  disabledText: color.disabledText,
+  noticeBackground: color.surfaceMuted,
+  noticeText: color.text,
+  successBackground: color.surfaceAccent,
+  successText: color.success,
+  errorBackground: color.dangerSurface,
+  errorText: color.onDanger,
 } as const;
 
 export const journeySpacing = {

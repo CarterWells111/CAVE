@@ -15,10 +15,9 @@ export function JourneyKnowledgeCard({ card, onOpenSource }: {
   const [expanded, setExpanded] = useState(false);
   return (
     <View style={{
-      backgroundColor: theme.color.surface,
+      backgroundColor: "transparent",
       borderColor: theme.color.borderSoft,
-      borderRadius: theme.radius.control,
-      borderWidth: theme.border.width,
+      borderBottomWidth: theme.border.width,
       overflow: "hidden",
     }}>
       <Pressable
@@ -28,11 +27,11 @@ export function JourneyKnowledgeCard({ card, onOpenSource }: {
         onPress={() => setExpanded((current) => !current)}
         style={({ pressed }) => ({
           alignItems: "center",
-          backgroundColor: pressed ? theme.color.surfacePressed : theme.color.surface,
+          backgroundColor: pressed ? theme.color.surfacePressed : "transparent",
           flexDirection: "row",
           justifyContent: "space-between",
           minHeight: theme.size.minimumTouchTarget,
-          padding: theme.space.md,
+          paddingVertical: theme.space.md,
         })}
       >
         <Text style={{ ...theme.typography.cardTitle, color: theme.color.text, flex: 1 }}>
@@ -41,7 +40,7 @@ export function JourneyKnowledgeCard({ card, onOpenSource }: {
         <Text style={{ ...theme.typography.label, color: theme.color.primary }}>{expanded ? "收起 −" : "展开 +"}</Text>
       </Pressable>
       {expanded ? (
-        <View style={{ gap: theme.space.sm, paddingHorizontal: theme.space.md, paddingBottom: theme.space.md }}>
+        <View style={{ gap: theme.space.sm, paddingBottom: theme.space.md }}>
           <Text selectable style={{ ...theme.typography.body, color: theme.color.text }}>{card.body}</Text>
           {card.source ? <TextAction label={card.source.label} onPress={() => onOpenSource(card.source!.url)} underlined /> : null}
         </View>

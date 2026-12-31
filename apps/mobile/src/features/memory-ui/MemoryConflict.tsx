@@ -68,6 +68,8 @@ export function MemoryConflict({ current, local, needsConsent, discardConflict, 
         <View style={{ flexDirection: "row", gap: space.sm, alignItems: "center" }}>
           <Text style={{ ...body, flex: 1 }}>重新允许 AI 查看</Text>
           <Switch accessibilityRole="switch" accessibilityLabel="重新允许 AI 查看"
+            trackColor={{ false: color.border, true: color.primary }}
+            thumbColor={color.onPrimary}
             accessibilityState={{ checked: consent, disabled: busy }}
             value={consent} onValueChange={setConsent} disabled={busy} />
         </View>

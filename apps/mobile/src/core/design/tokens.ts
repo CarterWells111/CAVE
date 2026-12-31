@@ -27,7 +27,7 @@ export const color = Object.freeze({
   primary: palette.brandSoft,
   onPrimary: palette.canvasBase,
   primaryPressed: "#C88EA7",
-  focus: palette.lightWarm,
+  focus: palette.brandSoft,
   interactiveBorder: palette.brandLavender,
   disabled: palette.disabledFill,
   info: palette.infoMuted,

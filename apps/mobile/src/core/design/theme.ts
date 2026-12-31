@@ -8,7 +8,7 @@ export type AppTheme = Readonly<{
   color: Readonly<Record<keyof typeof color, string>>;
   typography: typeof typography;
   space: typeof space;
-  radius: typeof radius;
+  radius: Readonly<Record<keyof typeof radius, number>>;
   size: typeof size;
   border: typeof border;
   motion: typeof motion;
@@ -30,8 +30,8 @@ const lightColor: AppTheme["color"] = Object.freeze({
   text: "#33262D",
   textSecondary: "#745F69",
   textTertiary: "#745F69",
-  brandDeep: "#6D345A",
-  brandSoft: "#6D345A",
+  brandDeep: color.brandDeep,
+  brandSoft: color.brandDeep,
   brandLavender: "#70567C",
   lightWarm: "#7C4A25",
   infoMuted: "#5B526C",
@@ -47,14 +47,14 @@ const lightColor: AppTheme["color"] = Object.freeze({
   surfacePressed: "#EEE0E6",
   scrim: "rgba(40, 20, 34, 0.32)",
   textMuted: "#745F69",
-  primary: "#6D345A",
+  primary: color.brandDeep,
   onPrimary: "#FAF5F7",
   primaryPressed: "#542342",
-  focus: "#6D345A",
+  focus: color.brandDeep,
   interactiveBorder: "#70567C",
   disabled: "#EAE0E5",
   info: "#5B526C",
-  success: "#2F6B50",
+  success: color.brandDeep,
   warning: "#7C4A25",
   error: "#9A3F4B",
   danger: "#9A3F4B",
