@@ -17,11 +17,11 @@ afterEach(() => {
   act(() => Dimensions.set({ window: originalWindow }));
 });
 
-it("provides six journeys and the independent optional scenario", () => {
+it("provides seven journeys and the independent optional scenario", () => {
   const actions = callbacks();
   render(<JourneyMap {...actions} />);
 
-  expect(screen.getAllByRole("button")).toHaveLength(7);
+  expect(screen.getAllByRole("button")).toHaveLength(8);
   for (const journey of SAMPLE_JOURNEYS) {
     const button = screen.getByRole("button", { name: `打开${journey.title}，${journey.preview ? "样板" : journey.subtitle ?? "认识身体"}` });
     expect(button).toBeEnabled();
@@ -32,19 +32,21 @@ it("provides six journeys and the independent optional scenario", () => {
     fireEvent.press(button);
     expect(actions.onOpenSample).toHaveBeenLastCalledWith(journey.id);
   }
-  expect(actions.onOpenSample).toHaveBeenCalledTimes(6);
+  expect(actions.onOpenSample).toHaveBeenCalledTimes(7);
   fireEvent.press(screen.getByRole("button", { name: "体验第一次过夜" }));
   expect(actions.onOpenScenario).toHaveBeenCalledTimes(1);
   expect(screen.getByText("情景演绎 · 可选体验")).toBeTruthy();
   expect(screen.queryByText(/解锁|积分|连续|沟通草稿|手记/u)).toBeNull();
 });
 
-it("keeps the scenario beside the second and third samples in the ordinary layout", () => {
+it("keeps desire before the scenario branch and the two original samples beside it", () => {
   render(<JourneyMap {...callbacks()} />);
   const branch = screen.getByTestId("journey-map-scenario-branch");
   expect(branch).toHaveStyle({ flexDirection: "row" });
-  expect(within(branch).getByRole("button", { name: "打开旅程 02，认识愉悦的方式" })).toBeTruthy();
-  expect(within(branch).getByRole("button", { name: "打开旅程 03，主动与拒绝" })).toBeTruthy();
+  expect(screen.getAllByRole("button")[1]).toBe(screen.getByRole("button", { name: "打开旅程 02，理解我的性欲" }));
+  expect(within(branch).queryByText("旅程 02")).toBeNull();
+  expect(within(branch).getByRole("button", { name: "打开旅程 03，认识愉悦的方式" })).toBeTruthy();
+  expect(within(branch).getByRole("button", { name: "打开旅程 04，主动与拒绝" })).toBeTruthy();
   expect(within(branch).getByRole("button", { name: "体验第一次过夜" })).toBeTruthy();
 });
 
@@ -55,7 +57,7 @@ it("only disables the optional scenario while opening it and retains an accessib
   expect(scenario.props.accessibilityState).toEqual({ busy: true, disabled: true });
   fireEvent.press(scenario);
   expect(actions.onOpenScenario).not.toHaveBeenCalled();
-  fireEvent.press(screen.getByRole("button", { name: "打开旅程 06，回顾与交流" }));
+  fireEvent.press(screen.getByRole("button", { name: "打开旅程 07，回顾与交流" }));
   expect(actions.onOpenSample).toHaveBeenCalledWith("journey-06");
 
   view.rerender(<JourneyMap {...actions} scenarioError />);
@@ -84,7 +86,7 @@ it.each([{ width: 320, fontScale: 1 }, { width: 390, fontScale: 2 }, { width: 32
     const view = render(<JourneyMap {...callbacks()} />);
     try {
       expect(screen.getByTestId("journey-map-scenario-branch")).toHaveStyle({ flexDirection: "column" });
-      expect(screen.getAllByRole("button")).toHaveLength(7);
+      expect(screen.getAllByRole("button")).toHaveLength(8);
       for (const title of [...SAMPLE_JOURNEYS.map(({ title }) => title), "第一次过夜"]) {
         const text = screen.getByText(title);
         expect(text).toHaveProp("selectable", true);

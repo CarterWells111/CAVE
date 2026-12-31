@@ -65,8 +65,9 @@ test.each(["/(tabs)", "/(tabs)/journey"])("repeated exits retain the original ma
   const path = result.getPathname();
   fireEvent(map, "layout", { nativeEvent: { layout: { width: 300, height: 1200, x: 0, y: 0 } } });
   for (const action of ["退出旅程", "返回地图"]) {
-    fireEvent.press(screen.getByRole("button", { name: /打开旅程 02/u }));
+    fireEvent.press(screen.getByRole("button", { name: "打开旅程 02，理解我的性欲" }));
     await screen.findByText("1 / 3");
+    expect(result.getPathname()).toBe("/explore/desire");
     if (action === "返回地图") {
       fireEvent.press(screen.getByRole("button", { name: "下一页" }));
       fireEvent.press(screen.getByRole("button", { name: "下一页" }));
@@ -101,7 +102,7 @@ test("exiting a sample keeps the profile history that preceded the first map", a
   const result = open("/profile");
   await act(async () => { router.push("/(tabs)/journal"); });
   const map = await screen.findByTestId("journey-map");
-  fireEvent.press(screen.getByRole("button", { name: /打开旅程 02/u }));
+  fireEvent.press(screen.getByRole("button", { name: "打开旅程 03，认识愉悦的方式" }));
   fireEvent.press(await screen.findByRole("button", { name: "退出旅程" }));
   expect((await screen.findByTestId("journey-map")) === map).toBe(true);
   expect(router.canGoBack()).toBe(true);

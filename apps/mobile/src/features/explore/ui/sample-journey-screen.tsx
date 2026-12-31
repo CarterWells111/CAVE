@@ -109,7 +109,7 @@ function SampleJourneyPages({ journey, onExit, preferenceCards, preferenceCardOw
   const [diagramLoadState, setDiagramLoadState] = useState<"loading" | "ready" | "error">("loading");
   const [diagramLoadAttempt, setDiagramLoadAttempt] = useState(0);
   const page = journey.pages[pageIndex]!;
-  const bodyJourney = journey.id === "journey-01";
+  const { compactReading } = journey;
   const pageMargin = windowWidth < 375 ? 16 : windowWidth < 390 ? 24 : 30;
   const extraInset = pageMargin - contentHorizontalPadding(windowWidth);
   const contentWidth = Math.max(
@@ -180,7 +180,7 @@ function SampleJourneyPages({ journey, onExit, preferenceCards, preferenceCardOw
             {journey.statusLabel ?? (journey.preview ? "样板 · 框架预览" : "身体知识 · 待专业复核")}
           </Text>
         </View>
-        <View style={{ gap: bodyJourney ? theme.space.compact : theme.space.md }}>
+        <View style={{ gap: compactReading ? theme.space.compact : theme.space.md }}>
           <Text accessibilityRole="header" selectable style={readingTitle}>{page.title}</Text>
           <Text selectable style={{ ...theme.typography.body, color: theme.color.text, flexShrink: 1 }}>
             {page.body}
@@ -201,7 +201,7 @@ function SampleJourneyPages({ journey, onExit, preferenceCards, preferenceCardOw
               {page.cards.map((card) => <JourneyKnowledgeCard card={card} key={card.title} onOpenSource={openArticle} />)}
             </View>
           ) : null}
-          {page.footer && page.careNote ? (
+          {page.footer && compactReading ? (
             <Text selectable style={{ ...theme.typography.body, color: theme.color.text }}>{page.footer}</Text>
           ) : page.footer ? (
             <View style={{

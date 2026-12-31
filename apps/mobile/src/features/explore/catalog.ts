@@ -1,5 +1,6 @@
 import type { Ionicons } from "@expo/vector-icons";
 import type { ComponentProps } from "react";
+import { DESIRE_JOURNEY } from "./desire-journey";
 import { LATER_JOURNEYS } from "./later-journeys";
 
 export type EnglishSource = Readonly<{ label: string; url: string }>;
@@ -29,6 +30,7 @@ export type SampleJourney = Readonly<{
   title: string;
   subtitle?: string;
   statusLabel?: string;
+  compactReading?: boolean;
   helpText?: string;
   icon: ComponentProps<typeof Ionicons>["name"];
   preview: boolean;
@@ -47,6 +49,7 @@ const BODY_JOURNEY: SampleJourney = {
   title: "旅程 01",
   subtitle: "认识我的身体",
   statusLabel: "身体知识 · 待专业复核",
+  compactReading: true,
   icon: SAMPLE_ICONS[0],
   preview: false,
   pages: [
@@ -95,7 +98,7 @@ const BODY_JOURNEY: SampleJourney = {
 
 const PLEASURE_JOURNEY: SampleJourney = {
   id: "journey-02",
-  title: "旅程 02",
+  title: "旅程 03",
   subtitle: "认识愉悦的方式",
   statusLabel: "亲密方式 · 待专业复核",
   helpText: "自由点开想看的知识卡。阅读即可，无需尝试；任何时候都可以返回地图。",
@@ -145,7 +148,7 @@ const PLEASURE_JOURNEY: SampleJourney = {
         {
           title: "肛门纳入",
           tag: "展开补充",
-          body: "手指、阴茎或适用用品进入肛门。它不是其他方式之后的“下一步”。这类接触可能造成微小损伤，也有性传播感染风险；具体保护事项在旅程 04 展开。",
+          body: "手指、阴茎或适用用品进入肛门。这不是其他方式之后的“下一步”。这类接触可能造成微小损伤，也有性传播感染风险；具体保护事项在旅程 05 展开。",
           source: { label: "来源：ACOG 亲密方式与健康资料", url: "https://www.acog.org/womens-health/faqs/you-and-your-sexuality" },
         },
       ],
@@ -159,7 +162,8 @@ const PLEASURE_JOURNEY: SampleJourney = {
   ],
 };
 
-export const SAMPLE_JOURNEYS: readonly SampleJourney[] = [BODY_JOURNEY, PLEASURE_JOURNEY, ...LATER_JOURNEYS];
+// Route IDs stay stable when a new reading changes the display order.
+export const SAMPLE_JOURNEYS: readonly SampleJourney[] = [BODY_JOURNEY, DESIRE_JOURNEY, PLEASURE_JOURNEY, ...LATER_JOURNEYS];
 
 export const FIRST_OVERNIGHT = { id: "first-overnight", title: "第一次过夜" } as const;
 

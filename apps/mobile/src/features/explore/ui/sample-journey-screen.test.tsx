@@ -8,7 +8,8 @@ import { SampleJourneyScreen } from "./sample-journey-screen";
 jest.mock("expo-secure-store", () => ({ getItem: jest.fn(), setItem: jest.fn() }));
 
 const first = SAMPLE_JOURNEYS[0]!;
-const second = SAMPLE_JOURNEYS[1]!;
+const desire = SAMPLE_JOURNEYS[1]!;
+const pleasure = SAMPLE_JOURNEYS[2]!;
 const next = () => fireEvent.press(screen.getByRole("button", { name: "下一页" }));
 
 it("prefetches the existing diagram before the reader chooses to reveal it", () => {
@@ -140,12 +141,12 @@ it("shows a retry action if the diagram cannot load", () => {
   expect(screen.getByTestId("journey-01-line-tail-1")).toBeTruthy();
 });
 
-it("cancels without saving or leaving, then shares the acknowledged prompt across pages", () => {
+it("cancels without saving or leaving, then shares the acknowledged prompt across pages and journeys", () => {
   const openUrl = jest.spyOn(Linking, "openURL").mockResolvedValue(true);
   const press = (name: string) => fireEvent.press(screen.getByRole("button", { name }));
   const checkbox = () => screen.getByRole("checkbox", { name: "不再提示" });
   try {
-    render(<SampleJourneyScreen journey={first} onExit={jest.fn()} />);
+    const view = render(<SampleJourneyScreen journey={first} onExit={jest.fn()} />);
     press("参考资料");
     press(first.pages[0].sources![0]!.label);
     expect(screen.getByText("这是英文原文")).toBeTruthy();
@@ -168,24 +169,64 @@ it("cancels without saving or leaving, then shares the acknowledged prompt acros
     press(first.pages[2].sources![1]!.label);
     expect(screen.queryByText("这是英文原文")).toBeNull();
     expect(openUrl).toHaveBeenLastCalledWith(first.pages[2].sources![1]!.url);
+    view.rerender(<SampleJourneyScreen journey={desire} onExit={jest.fn()} />);
+    press("参考资料");
+    press(desire.pages[0].sources![0]!.label);
+    expect(openUrl).toHaveBeenLastCalledWith(desire.pages[0].sources![0]!.url);
   } finally {
     openUrl.mockRestore();
   }
 });
 
-it("lets readers open 02 cards independently and continue without opening them all", () => {
-  render(<SampleJourneyScreen journey={second} onExit={jest.fn()} />);
+it("uses the 01 three-page layout and collapsed references for 02", () => {
+  const exit = jest.fn();
+  render(<SampleJourneyScreen journey={desire} onExit={exit} />);
+  for (const [index, page] of desire.pages.entries()) {
+    expect(screen.getByLabelText(`第 ${index + 1} 页，共 3 页`)).toBeTruthy();
+    expect(screen.getByText(page.title)).toHaveProp("selectable", true);
+    expect(screen.getByText(page.body)).toHaveProp("selectable", true);
+    for (const source of page.sources!) expect(screen.queryByText(source.label)).toBeNull();
+    fireEvent.press(screen.getByRole("button", { name: "参考资料" }));
+    for (const source of page.sources!) expect(screen.getByRole("button", { name: source.label })).toBeTruthy();
+    if (index < desire.pages.length - 1) next();
+  }
+  expect(screen.getByText(desire.pages[2].footer!)).toBeTruthy();
+  fireEvent.press(screen.getByRole("button", { name: "返回地图" }));
+  expect(exit).toHaveBeenCalledTimes(1);
+});
+
+it("lets readers open the optional questions in 02 independently", () => {
+  render(<SampleJourneyScreen journey={desire} onExit={jest.fn()} />);
+  const press = (name: string) => fireEvent.press(screen.getByRole("button", { name }));
+  for (const [index, page] of desire.pages.entries()) {
+    for (const card of page.cards!) {
+      expect(screen.queryByText(card.body)).toBeNull();
+      press(`${card.title}，展开`);
+      expect(screen.getByText(card.body)).toHaveProp("selectable", true);
+    }
+    if (index < desire.pages.length - 1) next();
+  }
+  const [closed, open] = desire.pages[2].cards!;
+  press(`${closed!.title}，收起`);
+  expect(screen.queryByText(closed!.body)).toBeNull();
+  expect(screen.getByText(open!.body)).toBeTruthy();
+  press("返回上一页");
+  expect(screen.queryByText(desire.pages[1].cards![0]!.body)).toBeNull();
+});
+
+it("lets readers open pleasure cards independently and continue without opening them all", () => {
+  render(<SampleJourneyScreen journey={pleasure} onExit={jest.fn()} />);
   expect(screen.getByText("亲密方式 · 待专业复核")).toBeTruthy();
   expect(screen.getByText("亲密没有固定顺序")).toBeTruthy();
   next();
   expect(screen.getByText("认识不同的亲密方式")).toBeTruthy();
   expect(screen.getByRole("button", { name: "独自探索，可选，展开" })).toBeTruthy();
   expect(screen.getByRole("button", { name: "肛门纳入，展开补充，展开" })).toBeTruthy();
-  expect(screen.queryByText(second.pages[1].cards?.[2]?.body ?? "missing")).toBeNull();
+  expect(screen.queryByText(pleasure.pages[1].cards?.[2]?.body ?? "missing")).toBeNull();
   fireEvent.press(screen.getByRole("button", { name: "手指触碰外阴，展开" }));
-  expect(screen.getByText(second.pages[1].cards?.[2]?.body ?? "missing")).toBeTruthy();
+  expect(screen.getByText(pleasure.pages[1].cards?.[2]?.body ?? "missing")).toBeTruthy();
   fireEvent.press(screen.getByRole("button", { name: "手指触碰外阴，收起" }));
-  expect(screen.queryByText(second.pages[1].cards?.[2]?.body ?? "missing")).toBeNull();
+  expect(screen.queryByText(pleasure.pages[1].cards?.[2]?.body ?? "missing")).toBeNull();
   expect(screen.getByText("任何时候、出于任何原因，都可以暂停或停止。")).toBeTruthy();
   next();
   expect(screen.getByText("选择可以留给自己")).toBeTruthy();
@@ -217,9 +258,9 @@ it("resets to page one when the journey id changes, including when switching bac
   const view = render(<SampleJourneyScreen journey={first} onExit={exit} />);
   next();
   next();
-  view.rerender(<SampleJourneyScreen journey={second} onExit={exit} />);
+  view.rerender(<SampleJourneyScreen journey={pleasure} onExit={exit} />);
   expect(screen.getByLabelText("第 1 页，共 3 页")).toBeTruthy();
-  expect(screen.getByText(second.title)).toBeTruthy();
+  expect(screen.getByText(pleasure.title)).toBeTruthy();
   expect(screen.queryByText(first.title)).toBeNull();
   next();
   view.rerender(<SampleJourneyScreen journey={first} onExit={exit} />);
@@ -279,12 +320,12 @@ it("uses the scrolling core page shell with a visible progress header at large f
 
 it("omits the question-mark help on every sample journey page", () => {
   const exit = jest.fn();
-  render(<SampleJourneyScreen journey={second} onExit={exit} />);
-  for (let index = 0; index < second.pages.length; index += 1) {
-    const page = second.pages[index]!;
+  render(<SampleJourneyScreen journey={pleasure} onExit={exit} />);
+  for (let index = 0; index < pleasure.pages.length; index += 1) {
+    const page = pleasure.pages[index]!;
     expect(screen.getByText(page.body)).toBeTruthy();
     expect(screen.queryByRole("button", { name: `${page.title}，帮助` })).toBeNull();
-    if (index < second.pages.length - 1) next();
+    if (index < pleasure.pages.length - 1) next();
   }
   expect(exit).not.toHaveBeenCalled();
 });

@@ -190,7 +190,7 @@ export function PrefacePage({
             </Text>
             {step === 1 ? (
               <Text style={{ ...typography.caption, color: color.textSecondary }}>
-                {compact ? "六段旅程，任选一个话题。" : "六段旅程，任选一个话题试试。"}
+                {compact ? "七段旅程，任选一个话题。" : "七段旅程，任选一个话题试试。"}
               </Text>
             ) : null}
           </View>

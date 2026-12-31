@@ -1,6 +1,6 @@
 # CAVE 医学及教育内容来源台账
 
-> 访问日期：2026-08-27；SRC-014 访问于 2026-08-28；SRC-015 和 SRC-016 访问于 2026-10-01；SRC-017 至 SRC-024 访问于 2026-10-15
+> 访问日期：2026-08-27；SRC-014 访问于 2026-08-28；SRC-015 和 SRC-016 访问于 2026-10-01；SRC-017 至 SRC-024 访问于 2026-10-15；SRC-032 至 SRC-034 访问于 2026-12-31
 > 说明：“来源已核验”只表示链接、机构和适用内容已核对，不代表 CAVE 中文改写已通过临床或性教育专家复核。
 
 ## 状态定义
@@ -38,6 +38,9 @@
 | SRC-022 | MED | After sex- things you should know | Sexual Health St Helens, NHS | https://www.sexualhealthsthelens.nhs.uk/adult---after-sex | 性接触后温和清洁外部、不冲洗阴道内部以及检测提示 | 页面未列明 | 2026-10-15 | source_verified; expert_review_pending |
 | SRC-023 | MED | Emergency contraception | NHS | https://www.nhs.uk/contraception/emergency-contraception/ | 避孕失败后紧急避孕有时间窗口，尽早咨询与使用通常更有效 | 2024-01-31 复核 | 2026-10-15 | source_verified; expert_review_pending |
 | SRC-024 | MED | Sexually transmitted infections (STIs) | NHS | https://www.nhs.uk/conditions/sexually-transmitted-infections-stis/ | 感染可能没有症状；担心暴露时向性健康服务咨询检测与时间 | 页面未列明 | 2026-10-15 | source_verified; expert_review_pending |
+| SRC-032 | MED | Libido | Better Health Channel, Victoria | https://www.betterhealth.vic.gov.au/health/healthyliving/libido | 02 性欲的个体差异、出现方式及疲劳与压力的影响 | 2026-08-06 复核 | 2026-12-31 | source_verified; expert_review_pending |
+| SRC-033 | MED | Loss of libido (reduced sex drive) | NHS | https://www.nhs.uk/symptoms/loss-of-libido/ | 02 性欲随压力等因素变化，配合 SRC-032 | 2026-05-26 复核 | 2026-12-31 | source_verified; expert_review_pending |
+| SRC-034 | MED | Lack of desire and / or arousal | Sexual Health Oxfordshire, NHS | https://www.sexualhealthoxfordshire.nhs.uk/services/psychosexual-therapy/desire-arousal/ | 02 性欲与身体唤起的区别，配合 SRC-016 | 未记录 | 2026-12-31 | source_verified; expert_review_pending |
 
 ## 医学图资产登记
 
