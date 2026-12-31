@@ -178,6 +178,8 @@ function Detail({ memory, onBack, updateMemory, deleteMemory, local, restrictAI,
           <Switch
             accessibilityLabel="允许 AI 查看"
             accessibilityRole="switch"
+            trackColor={{ false: color.border, true: color.primary }}
+            thumbColor={color.onPrimary}
             accessibilityState={{ checked: draft.aiEnabled, disabled: busy }}
             disabled={busy}
             value={draft.aiEnabled}

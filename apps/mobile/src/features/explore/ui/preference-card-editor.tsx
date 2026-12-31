@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Text, TextInput, View } from "react-native";
 
 import { useTheme } from "../../../core/design/theme-provider";
-import { Button } from "../../../core/ui/Button";
 import { StatusBanner } from "../../../core/ui/StatusBanner";
 import {
   emptyPreferenceCard,
@@ -12,6 +11,7 @@ import {
   type PreferenceCardField,
   type PreferenceCardRepository,
 } from "../preference-card";
+import { ReadingButton } from "./reading-theme";
 
 type PreferenceCardEditorProps = {
   ownerId: string;
@@ -128,7 +128,7 @@ export function PreferenceCardEditor({ ownerId, repository, persistence, onDirty
       ))}
       {saveState === "error" ? <StatusBanner message="保存失败，当前画面的文字仍在。请重试。" variant="error" /> : null}
       {saveState === "success" ? <StatusBanner message="偏好卡已保存在本机，可随时回来修改。" variant="success" /> : null}
-      <Button
+      <ReadingButton
         disabled={!dirty}
         label={saveState === "saving" ? "正在保存…" : hasSavedCard ? "保存更改" : "保存偏好卡"}
         loading={saveState === "saving"}

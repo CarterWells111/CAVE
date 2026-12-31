@@ -2,6 +2,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { memo, useMemo, useRef, useState } from "react";
 import { Pressable, Text, useWindowDimensions, View } from "react-native";
 
+import { darkTheme, lightTheme } from "../../core/design/theme";
 import { useTheme } from "../../core/design/theme-provider";
 import { BottomSheet } from "../../core/ui/bottom-sheet";
 import { Card } from "../../core/ui/Card";
@@ -19,8 +20,8 @@ export const GROWTH_RANGES: ReadonlyArray<{ key: GrowthRange; label: string }> =
 ];
 
 const chartColors = {
-  dark: { journal: "#65ADFF", review: "#FFB45B", journey: "#53D6AB", ai: "#BB9AFF" },
-  light: { journal: "#1B69B2", review: "#B45A00", journey: "#087D59", ai: "#814AB7" },
+  dark: { journal: "#65ADFF", review: "#FFB45B", journey: darkTheme.color.primary, ai: "#BB9AFF" },
+  light: { journal: "#1B69B2", review: "#B45A00", journey: lightTheme.color.primary, ai: "#814AB7" },
 };
 
 export function GrowthChart({ data, now }: { data: GrowthData; now?: Date }) {

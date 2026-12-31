@@ -62,15 +62,14 @@ function StepHeader({ step, onBack, onSkip, saving }: {
 }
 
 function TopicDeck({ topic, select, compact }: { topic: Topic; select(topic: Topic): void; compact: boolean }) {
-  const { color, name, space, typography, radius, border } = useTheme();
+  const { color, space, typography, radius, border } = useTheme();
   const { width } = useWindowDimensions();
   const [focus, setFocus] = useState<Topic | null>(null);
   return (
     <View style={{ flexGrow: 1, justifyContent: "center", gap: space.compact }}>
       {topics.map((item, index) => {
         const selected = topic === item;
-        const badgeColor = index === 0 ? (name === "light" ? "#386154" : "#B4DCCB") : index === 1 ? color.primary : color.textSecondary;
-        const badge = index === 0 ? (name === "light" ? "#E5EEE8" : "#263C35") : index === 1 ? color.surface : (name === "light" ? "#F0E8DC" : "#3B3532");
+        const badge = index === 0 ? color.surfaceAccent : index === 1 ? color.surface : color.surfaceMuted;
         return (
           <Pressable
             key={item.number}
@@ -89,7 +88,7 @@ function TopicDeck({ topic, select, compact }: { topic: Topic; select(topic: Top
             })}
           >
             <View style={{ backgroundColor: badge, minWidth: width <= 330 ? 32 : 39, minHeight: 44, borderRadius: 24, justifyContent: "center", alignItems: "center" }}>
-              <Text style={{ ...heading, fontStyle: "italic", fontSize: 21, lineHeight: 29, color: badgeColor }}>{item.number}</Text>
+              <Text style={{ ...heading, fontStyle: "italic", fontSize: 21, lineHeight: 29, color: color.primary }}>{item.number}</Text>
             </View>
             <Text style={{ ...typography.cardTitle, fontSize: 16, color: color.text, flex: 1 }}>
               {compact ? item.title.replace("，", "，\n") : item.title}
@@ -103,9 +102,8 @@ function TopicDeck({ topic, select, compact }: { topic: Topic; select(topic: Top
 }
 
 function ChatPreview({ topic, address }: { topic: Topic; address: string }) {
-  const { color, typography, space, radius, name } = useTheme();
+  const { color, typography, space, radius } = useTheme();
   const { width } = useWindowDimensions();
-  const pine = name === "light" ? "#386154" : "#B4DCCB";
   return (
     <View style={{ flexGrow: 1, justifyContent: "center", gap: space.compact }}>
       <View style={{ backgroundColor: color.surface, borderWidth: 1, borderColor: color.borderSoft, borderRadius: radius.lg, gap: space.compact, padding: width <= 330 ? space.compact : space.md }}>
@@ -124,12 +122,12 @@ function ChatPreview({ topic, address }: { topic: Topic; address: string }) {
           </View>
           <Text style={{ ...typography.body, fontSize: 15, color: color.text }}>{topic.reply(address)}</Text>
         </View>
-        <View style={{ backgroundColor: name === "light" ? "#E5EEE8" : "#263C35", borderRadius: radius.md, padding: space.compact, gap: space.xs }}>
+        <View style={{ backgroundColor: color.surfaceAccent, borderRadius: radius.md, padding: space.compact, gap: space.xs }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: space.xs }}>
-            <Ionicons accessible={false} name="layers-outline" size={16} color={pine} />
-            <Text style={{ ...typography.label, color: pine, flexShrink: 1 }}>记忆卡片 · 示例</Text>
+            <Ionicons accessible={false} name="layers-outline" size={16} color={color.primary} />
+            <Text style={{ ...typography.label, color: color.primary, flexShrink: 1 }}>记忆卡片 · 示例</Text>
           </View>
-          <Text style={{ ...typography.button, fontSize: 15, color: pine }}>{topic.memory}</Text>
+          <Text style={{ ...typography.button, fontSize: 15, color: color.primary }}>{topic.memory}</Text>
         </View>
       </View>
       <Text style={{ ...typography.caption, fontSize: 13, color: color.textSecondary, textAlign: "center" }}>

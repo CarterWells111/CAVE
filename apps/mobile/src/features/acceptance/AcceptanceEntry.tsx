@@ -2,6 +2,7 @@ import { useContext, useEffect, useState, type PropsWithChildren } from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaInsetsContext, SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import Constants from 'expo-constants';
+import { lightTheme } from '../../core/design/theme';
 import { isAcceptanceToolsEnabled } from './acceptance-harness';
 import { AcceptancePanel } from './AcceptancePanel';
 import { getNativeAcceptanceHarness, startNativeAcceptanceTools } from './native-acceptance';
@@ -34,7 +35,7 @@ function EnabledAcceptanceEntry({ children }: PropsWithChildren) {
 }
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  entry: { position: 'absolute', backgroundColor: '#355744', paddingVertical: 10, paddingHorizontal: 12, borderRadius: 8, zIndex: 100 },
+  entry: { position: 'absolute', backgroundColor: lightTheme.color.primary, paddingVertical: 10, paddingHorizontal: 12, borderRadius: 8, zIndex: 100 },
   entryText: { color: '#ffffff', fontSize: 12, fontWeight: '600' },
   modal: { flex: 1, backgroundColor: '#f4f0e8' },
 });

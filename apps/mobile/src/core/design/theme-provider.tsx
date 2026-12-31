@@ -35,6 +35,8 @@ type ThemeProviderProps = PropsWithChildren<{
 }>;
 
 const ThemeContext = createContext<AppTheme>(darkTheme);
+// Local visual overrides leave the saved preference and navigation theme intact.
+export const ThemeScope = ThemeContext.Provider;
 const ThemePreferenceContext = createContext<ThemePreferenceContextValue | null>(null);
 
 export function resolveTheme(
