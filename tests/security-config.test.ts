@@ -57,12 +57,14 @@ describe("repository security configuration", () => {
 
     expect(parsed.overrides).toMatchObject({
       "decode-uri-component": "0.5.1",
-      "node-forge@>=1 <1.4.1": "1.4.1",
+      "node-forge@>=1 <1.5.0": "1.5.0",
       "cross-spawn@>=7 <7.1.1": "7.1.1",
       "undici@>=8 <9": "8.12.2",
       "vite@>=8.2.0 <8.2.6": "8.2.6",
-      "ws@>=7 <7.5.14": "7.5.14",
-      "ws@>=8 <8.23.0": "8.23.0",
+      "ws@>=7 <7.5.16": "7.5.16",
+      "ws@>=8 <8.23.4": "8.23.4",
+      "js-yaml@>=3 <4": "3.15.3",
+      "js-yaml@>=4 <5": "4.3.3",
       postcss: "8.5.26",
       uuid: "11.1.1",
       "http-cache-semantics": "4.3.0",
