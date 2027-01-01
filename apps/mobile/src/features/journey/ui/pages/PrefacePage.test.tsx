@@ -45,7 +45,7 @@ test("the topic prompt and example heading stay concise on a 320 point screen at
   try {
     render(<PrefacePage actionLabel="我已了解" onConfirm={jest.fn()} />);
     expect(screen.getByRole("header", { name: "从你在意的事开始" })).toBeTruthy();
-    expect(screen.getByText("六段旅程，任选一个话题试试。")).toBeTruthy();
+    expect(screen.getByText("七段旅程，任选一个话题试试。")).toBeTruthy();
     expect(screen.getByText("亲密之后，听听自己")).toHaveProp("children", "亲密之后，听听自己");
     press("看看怎么聊");
     expect(screen.getByRole("header", { name: "有些话，先在这里试试" })).toBeTruthy();
@@ -59,7 +59,7 @@ test.each(["妳", "你"] as const)("a narrow screen at 1.5× uses 你 for %s and
   try {
     render(<PrefacePage legacyAddress={address} actionLabel="我已了解" onConfirm={jest.fn()} />);
     expect(screen.getByRole("header", { name: `你在意什么？` })).toBeTruthy();
-    expect(screen.getByText("六段旅程，任选一个话题。")).toBeTruthy();
+    expect(screen.getByText("七段旅程，任选一个话题。")).toBeTruthy();
     expect(screen.getByText(/亲密之后，\s*听听自己/u)).toHaveProp("children", "亲密之后，\n听听自己");
     press("亲密之后，听听自己");
     press("看看怎么聊");

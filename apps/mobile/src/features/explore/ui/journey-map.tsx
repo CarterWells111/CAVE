@@ -168,26 +168,28 @@ export function JourneyMap({
       testID="journey-map"
     >
       {node(0)}
+      <Trail />
+      {node(1)}
       <Trail from={50} to={side} />
       <View
         style={{ alignItems: "center", flexDirection: flowLayout ? "column" : "row", gap: theme.space.lg, width: "100%" }}
         testID="journey-map-scenario-branch"
       >
         <View style={{ width: flowLayout ? "100%" : "34%" }}>
-          <SampleNode journey={SAMPLE_JOURNEYS[1]!} onOpen={onOpenSample} />
-          <Trail />
           <SampleNode journey={SAMPLE_JOURNEYS[2]!} onOpen={onOpenSample} />
+          <Trail />
+          <SampleNode journey={SAMPLE_JOURNEYS[3]!} onOpen={onOpenSample} />
         </View>
         <View style={{ flex: flowLayout ? undefined : 1, minWidth: 0, width: flowLayout ? "100%" : undefined }}>
           <ScenarioNode error={scenarioError} onOpen={onOpenScenario} pending={scenarioPending} />
         </View>
       </View>
       <Trail from={side} to={100 - side} />
-      {node(3, "flex-end")}
-      <Trail from={100 - side} to={100 - side} />
       {node(4, "flex-end")}
+      <Trail from={100 - side} to={100 - side} />
+      {node(5, "flex-end")}
       <Trail from={100 - side} to={50} />
-      {node(5)}
+      {node(6)}
     </View>
   );
 }

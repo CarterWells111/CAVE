@@ -39,9 +39,13 @@ beforeEach(() => {
   mockShellLoad.mockReset().mockResolvedValue(null);
 });
 
-test("real dynamic sample route pages through and exits to the map", async () => {
-  const view = open("/explore/journey-02");
-  await screen.findByText("旅程 02");
+test.each([
+  ["/explore/desire", "旅程 02", "你会有「想要」的时候吗？"],
+  ["/explore/journey-02", "旅程 03", "亲密没有固定顺序"],
+])("real dynamic route %s pages through and exits to the map", async (path, title, firstPage) => {
+  const view = open(path);
+  await screen.findByText(title);
+  expect(screen.getByText(firstPage)).toBeTruthy();
   expect(screen.getByText("1 / 3")).toBeTruthy();
   fireEvent.press(screen.getByRole("button", { name: "下一页" }));
   expect(screen.getByText("2 / 3")).toBeTruthy();
@@ -85,10 +89,10 @@ test("revocation hides active and retained sample screens", async () => {
   open("/explore/journey-01");
   await screen.findByText("旅程 01");
   await act(async () => { router.push({ pathname: "/explore/[journeyId]", params: { journeyId: "journey-02" } }); });
-  await screen.findByText("旅程 02");
+  await screen.findByText("旅程 03");
   await act(async () => { mockRuntime = null; rerenderRoot(); });
   await screen.findByTestId("adult-gate");
-  expect(screen.queryAllByText(/旅程 0[12]/u, { includeHiddenElements: true })).toHaveLength(0);
+  expect(screen.queryAllByText(/旅程 0[123]/u, { includeHiddenElements: true })).toHaveLength(0);
 });
 
 test("switching IDs and reopening a sample both start at page one", async () => {
@@ -97,7 +101,7 @@ test("switching IDs and reopening a sample both start at page one", async () => 
   await screen.findByText("旅程 01");
   fireEvent.press(screen.getByRole("button", { name: "下一页" }));
   await act(async () => { router.setParams({ journeyId: "journey-02" }); });
-  await screen.findByText("旅程 02");
+  await screen.findByText("旅程 03");
   expect(screen.getByText("1 / 3")).toBeTruthy();
   fireEvent.press(screen.getByRole("button", { name: "退出旅程" }));
   fireEvent.press(await screen.findByRole("button", { name: "进入样板" }));

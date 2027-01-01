@@ -3,14 +3,14 @@ import { HomeAvatar, HomeScreen } from "./HomeScreen";
 
 const actions = () => ({ onOpenSample: jest.fn(), onOpenScenario: jest.fn() });
 
-test("shows a compact brand/account header and seven journey destinations without record metadata", () => {
+test("shows a compact brand/account header and eight destinations without record metadata", () => {
   const onOpen = jest.fn();
   const callbacks = actions();
   render(<HomeScreen profileAction={<HomeAvatar onOpen={onOpen} />} {...callbacks} />);
   expect(screen.getByText("CAVE 内界")).toBeTruthy();
   expect(screen.getByText("选择一段旅程")).toBeTruthy();
-  expect(screen.getAllByRole("button")).toHaveLength(9);
-  fireEvent.press(screen.getByRole("button", { name: "打开旅程 03，主动与拒绝" }));
+  expect(screen.getAllByRole("button")).toHaveLength(10);
+  fireEvent.press(screen.getByRole("button", { name: "打开旅程 04，主动与拒绝" }));
   fireEvent.press(screen.getByRole("button", { name: "体验第一次过夜" }));
   fireEvent.press(screen.getByRole("button", { name: "我的" }));
   expect(callbacks.onOpenSample).toHaveBeenCalledWith("journey-03");
@@ -60,7 +60,7 @@ test("map guidance opens and closes without opening or changing a journey", () =
   fireEvent.press(screen.getByRole("button", { name: "选择一段旅程，帮助" }));
   expect(screen.getByText("没有固定顺序，从此刻想探索的地方开始。")).toBeTruthy();
   fireEvent.press(screen.getByRole("button", { name: "关闭选择一段旅程 · 帮助" }));
-  expect(screen.getByText("旅程 06")).toBeTruthy();
+  expect(screen.getByText("旅程 07")).toBeTruthy();
   expect(callbacks.onOpenSample).not.toHaveBeenCalled();
   expect(callbacks.onOpenScenario).not.toHaveBeenCalled();
 });

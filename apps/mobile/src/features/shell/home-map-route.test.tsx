@@ -41,7 +41,7 @@ beforeEach(() => {
 test("onboarding unlocks the map without completing the scenario or loading private records", async () => {
   mockRuntime = runtime(onboarded()); render(<HomeRoute />);
   expect(await screen.findByText("旅程 01")).toBeTruthy();
-  expect(screen.getByText("旅程 06")).toBeTruthy();
+  expect(screen.getByText("旅程 07")).toBeTruthy();
   expect(screen.getByText("第一次过夜")).toBeTruthy();
   expect(screen.queryByText("当前沟通草稿")).toBeNull();
   expect(mockCards).not.toHaveBeenCalled(); expect(mockJournal).not.toHaveBeenCalled();
@@ -71,7 +71,7 @@ test("completed users see map with no active draft", async () => {
 });
 test("opening a sample never replaces or initializes scenario data", async () => {
   const draft = onboarded(); mockRuntime = runtime(draft); render(<HomeRoute />);
-  fireEvent.press(await screen.findByRole("button", { name: "打开旅程 04，边界与选择" }));
+  fireEvent.press(await screen.findByRole("button", { name: "打开旅程 05，边界与选择" }));
   expect(mockRouter.push).toHaveBeenCalledWith({ pathname: "/explore/[journeyId]", params: { journeyId: "journey-04" } });
   expect(mockConfirmAdult).not.toHaveBeenCalled(); expect(mockReplaceReview).not.toHaveBeenCalled(); expect(mockRuntime.snapshot).toBe(draft);
 });
@@ -102,11 +102,11 @@ test("switching accounts clears the previous avatar without blocking profile acc
   expect(mockRouter.push.mock.calls).toEqual([["/(tabs)/profile"], ["/(tabs)/profile"]]);
 });
 
-test("the home map contains only the six journeys and the overnight scenario", async () => {
+test("the home map contains only the seven journeys and the overnight scenario", async () => {
   mockRuntime = runtime(onboarded());
   render(<HomeRoute />);
   await screen.findByText("旅程 01");
-  for (let i = 1; i <= 6; ++i) expect(screen.getByText("旅程 0" + i)).toBeTruthy();
+  for (let i = 1; i <= 7; ++i) expect(screen.getByText("旅程 0" + i)).toBeTruthy();
   expect(screen.getByRole("button", { name: "体验第一次过夜" })).toBeTruthy();
   expect(screen.queryByTestId("journey-map-tools")).toBeNull();
   expect(screen.queryByText(/旅程工具|沟通练习|问问 AI|主题探索：|内界手记/u)).toBeNull();

@@ -3,7 +3,7 @@ import type { SampleJourney } from "./catalog";
 export const LATER_JOURNEYS: readonly SampleJourney[] = [
   {
     id: "journey-03",
-    title: "旅程 03",
+    title: "旅程 04",
     subtitle: "主动与拒绝",
     statusLabel: "关系知识 · 待专业复核",
     helpText: "按自己的节奏阅读。示例对话不要求照着说，也不要求尝试亲密接触。",
@@ -34,7 +34,7 @@ export const LATER_JOURNEYS: readonly SampleJourney[] = [
   },
   {
     id: "journey-04",
-    title: "旅程 04",
+    title: "旅程 05",
     subtitle: "边界与选择",
     statusLabel: "安全与边界 · 待专业复核",
     helpText: "你可以只阅读，也可以在末页制作仅保存在本机的个人偏好卡。",
@@ -66,7 +66,7 @@ export const LATER_JOURNEYS: readonly SampleJourney[] = [
   },
   {
     id: "journey-05",
-    title: "旅程 05",
+    title: "旅程 06",
     subtitle: "照顾彼此",
     statusLabel: "事后照顾 · 待专业复核",
     helpText: "可按需要展开实用卡；出现健康疑虑时，及时向当地医疗或性健康服务咨询。",
@@ -97,7 +97,7 @@ export const LATER_JOURNEYS: readonly SampleJourney[] = [
   },
   {
     id: "journey-06",
-    title: "旅程 06",
+    title: "旅程 07",
     subtitle: "回顾与交流",
     statusLabel: "感受回顾 · 待专业复核",
     helpText: "可以先读，也可以在有亲密经历之后回来；不需要为了完成旅程而有一次经历。",
@@ -117,7 +117,7 @@ export const LATER_JOURNEYS: readonly SampleJourney[] = [
       {
         kind: "end",
         title: "把答案留给下一次选择",
-        body: "你可以记下“我喜欢的”“我不喜欢的”“我还没想清楚的”，并在需要时修改旅程 04 的个人偏好卡。过去喜欢的事，下次也可以不想做；过去不确定的事，也不需要赶快决定。一次经历无需被评成成功或失败，它可以帮助你更清楚地认识自己的选择。",
+        body: "你可以记下“我喜欢的”“我不喜欢的”“我还没想清楚的”，并在需要时修改旅程 05 的个人偏好卡。过去喜欢的事，下次也可以不想做；过去不确定的事，也不需要赶快决定。一次经历无需被评成成功或失败，也可以帮助你更清楚地认识自己的选择。",
         preferenceCard: true,
       },
     ],

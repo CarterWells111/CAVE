@@ -1,14 +1,14 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import { Alert } from "react-native";
 
-import { SAMPLE_JOURNEYS } from "./catalog";
+import { getSampleJourney } from "./catalog";
 import { InMemoryPreferenceCardRepository } from "./preference-card";
 import { SampleJourneyScreen } from "./ui/sample-journey-screen";
 
 const next = () => fireEvent.press(screen.getByRole("button", { name: "下一页" }));
 
-it("opens the 05 practical cards only when requested", () => {
-  render(<SampleJourneyScreen journey={SAMPLE_JOURNEYS[4]!} onExit={jest.fn()} />);
+it("opens the care cards only when requested", () => {
+  render(<SampleJourneyScreen journey={getSampleJourney("journey-05")!} onExit={jest.fn()} />);
   next();
   expect(screen.getByText("照顾身体，处理意外")).toBeTruthy();
   expect(screen.queryByText(/紧急避孕有时间窗口/u)).toBeNull();
@@ -19,7 +19,7 @@ it("opens the 05 practical cards only when requested", () => {
   expect(screen.queryByText(/紧急避孕有时间窗口/u)).toBeNull();
 });
 
-it("saves a private preference card in 04 and lets 06 edit the same account's copy", async () => {
+it("saves a private preference card in 05 and lets 07 edit the same account's copy", async () => {
   const repository = new InMemoryPreferenceCardRepository();
   const shared = {
     onExit: jest.fn(),
@@ -27,7 +27,7 @@ it("saves a private preference card in 04 and lets 06 edit the same account's co
     preferenceCardOwner: "account-a",
     preferenceCardPersistence: "sqlcipher-secure-store" as const,
   };
-  const first = render(<SampleJourneyScreen journey={SAMPLE_JOURNEYS[3]!} {...shared} />);
+  const first = render(<SampleJourneyScreen journey={getSampleJourney("journey-04")!} {...shared} />);
   next();
   next();
   await screen.findByLabelText("愿意了解或尝试的方式");
@@ -38,7 +38,7 @@ it("saves a private preference card in 04 and lets 06 edit the same account's co
   expect(screen.getByText("先讨论屏障方式")).toBeTruthy();
   first.unmount();
 
-  render(<SampleJourneyScreen journey={SAMPLE_JOURNEYS[5]!} {...shared} />);
+  render(<SampleJourneyScreen journey={getSampleJourney("journey-06")!} {...shared} />);
   next();
   next();
   expect(await screen.findByDisplayValue("先讨论屏障方式")).toBeTruthy();
@@ -55,7 +55,7 @@ it("warns before discarding unsaved preference card edits", async () => {
   try {
     const exit = jest.fn();
     render(<SampleJourneyScreen
-      journey={SAMPLE_JOURNEYS[3]!}
+      journey={getSampleJourney("journey-04")!}
       onExit={exit}
       preferenceCards={new InMemoryPreferenceCardRepository()}
       preferenceCardOwner="account-a"
